@@ -39,19 +39,6 @@ defmodule SpectreCanonicalValueTest do
              Value.decode(encoded)
   end
 
-  test "legacy Stack codec reads the same portable data and digests as ExGAM" do
-    alias Spectre.GAM.Canonical.Value, as: Legacy
-
-    value = %{operation: :deliver, args: %{"body" => "portable"}}
-    assert :ok = Legacy.validate(value)
-    assert {:ok, bytes} = Legacy.encode(value)
-    assert bytes == Legacy.encode!(value)
-    assert {:ok, ^value} = Legacy.decode(bytes)
-    assert {:ok, digest} = Legacy.digest(value)
-    assert digest == Legacy.digest!(value)
-    assert digest == ExGAM.Canonical.Value.digest!(value)
-  end
-
   test "checkpoint wire tags must map uniquely to allowlisted struct modules" do
     options = [
       allowed_structs: [Subject, ExGAM.Row],

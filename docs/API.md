@@ -30,8 +30,7 @@ atom/string keys. Unknown fields and conflicting aliases are rejected; business
 metadata and provider credentials are not identity fields.
 
 Input returns an acceptance/id, not the completed answer. Configure a consumer
-for response and preview events; see [AgentServer](AGENT_SERVER.md). Do not mix
-this asynchronous protocol with a legacy `Spectre.Turn` result.
+for response and preview events; see [AgentServer](AGENT_SERVER.md).
 
 ## Address Skill Servers under the same GAM
 
@@ -206,17 +205,6 @@ snapshot and restore. These store labeled intent examples, not answers or
 authority. Text-only rows are useful; the semantic index uses compatible vectors
 only. Export, embedding preparation and classifier training remain separate
 commands, documented in [Training](TRAINING.md).
-
-## Retained compatibility API
-
-The checked manifest also lists `ask`, `turn`, Instance, State, Run, Effect,
-legacy policy/Action execution, Work/Vigil, reflection, Morph and related
-interfaces. They remain for existing applications. Their state, checkpoints and
-continuations are not interchangeable with Server or GAM, and their continued
-availability does not mean all paths now pass through GAM.
-
-The complete [0.3 API guide](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/API_0_3.md) is retained for those applications.
-Use [migration](MIGRATING_TO_0_4.md) before changing ownership or effect execution.
 
 ## Submit from an application actor
 

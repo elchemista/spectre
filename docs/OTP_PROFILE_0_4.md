@@ -97,14 +97,6 @@ selects the alternative history backend. From `spectre_ecosystem/integration/sta
 ERL_FLAGS='+S 4:4' mix run bench/profile_stack.exs
 ```
 
-The existing Instance compatibility profiler runs separately:
-
-```sh
-mix spectre.profile --iterations 3
-mix spectre.profile --scenario restore_runs --runs 64 --iterations 5
-```
-
-It reports median owner/total reductions, post-GC footprint, startup duration
-and an OTP `:tprof` allocation breakdown. Keep RAM, database, native providers
+Keep RAM, database, native providers
 and toolchain versions explicit when comparing results. A slower database can
 still delay serialized Domain commits and checkpoint durability barriers.

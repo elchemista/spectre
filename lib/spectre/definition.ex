@@ -34,8 +34,7 @@ defmodule Spectre.Definition do
             injections: [],
             requirements: [],
             skills: [],
-            extensions: [],
-            change_surface: nil
+            extensions: []
 
   @type kind :: :agent | :skill
   @type scope :: :agent | {:skill, term()}
@@ -58,8 +57,7 @@ defmodule Spectre.Definition do
           injections: [term()],
           requirements: [map()],
           skills: [Mount.t()],
-          extensions: [ExtensionMount.t()],
-          change_surface: Spectre.Morph.Surface.t() | nil
+          extensions: [ExtensionMount.t()]
         }
 
   @doc """
@@ -67,6 +65,10 @@ defmodule Spectre.Definition do
   """
   @spec new(map() | keyword()) :: t()
   def new(attrs) when is_list(attrs), do: attrs |> Map.new() |> new()
+
+  def new(%{change_surface: surface}) when not is_nil(surface) do
+    raise ArgumentError, "unsupported definition component: spectre.definition.change-surface/1"
+  end
 
   def new(attrs) when is_map(attrs) do
     attrs = Map.take(attrs, fields())

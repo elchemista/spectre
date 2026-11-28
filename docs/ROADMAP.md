@@ -29,9 +29,7 @@ flows and on-demand OTP work. [Examples](EXAMPLES.md).
 
 ## Compatibility and future changes
 
-Instance/Run remains a supported compatibility runtime. Any future removal or
-persisted-format change needs an explicit migration and versioned contract.
-See [Compatibility](COMPATIBILITY.md).
+The development branch removes the Instance/Run runtime. Applications can keep their previous release pin while migrating stored data and callers. See [Compatibility](COMPATIBILITY.md).
 
 Production adapters, remote services and application retention policies remain
 host choices. Further work should follow measured workloads and concrete

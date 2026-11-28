@@ -3,7 +3,6 @@ defmodule SpectreCompatibilityFixtureTest do
 
   alias Spectre.Awaitable
   alias Spectre.Effect
-  alias Spectre.Run
   alias Spectre.State
   alias Spectre.State.Codec
 
@@ -32,20 +31,6 @@ defmodule SpectreCompatibilityFixtureTest do
     :telegram,
     :via,
     :waiting
-  ]
-
-  @run_fixture_atoms [
-    :authenticated?,
-    :baseline,
-    :beam,
-    :checkpoint,
-    :compatibility,
-    :fixture,
-    :locale,
-    :ready,
-    :request,
-    :role,
-    :telegram
   ]
 
   test "the permanent State v5 fixture restores its lifecycle ownership" do
@@ -90,50 +75,5 @@ defmodule SpectreCompatibilityFixtureTest do
            ] = state.awaitables
 
     assert [%{event: :policy_opened, run_id: "run-compat-001"}] = state.trace
-  end
-
-  test "the permanent Run v1 checkpoint restores through the public codec" do
-    _loaded_atoms = @run_fixture_atoms
-    checkpoint = read_base64_fixture("run-v1.checkpoint.base64")
-
-    assert {:ok,
-            %Run{
-              run_version: 3,
-              id: "run-0.1.6-ready",
-              agent: Spectre,
-              status: :ready,
-              cursor: :turn,
-              revision: 0,
-              trace_id: "trace-0.1.6-ready",
-              causation_id: "cause-0.1.6",
-              correlation_id: "correlation-0.1.6"
-            } = run} = Run.restore(checkpoint)
-
-    assert %Spectre.Definition.Ref{} = run.definition_ref
-    assert run.activation_generation == 0
-    assert run.authority_epoch == 0
-    assert is_binary(run.closure_digest)
-
-    assert run.input.text == "resume the 0.1.6 baseline"
-    assert run.input.raw == nil
-    assert run.input.meta == %{locale: "it", request: {:compatibility, 16}}
-    assert run.input.source.mount == :telegram
-    assert run.state.state_version == 5
-    assert run.state.revision == 7
-    assert run.state.data == %{checkpoint: :ready}
-    assert run.metadata == %{fixture: "0.1.6", role: :baseline}
-    refute run.start_continuation.recoverable?
-    assert run.start_continuation.reason == :legacy_ready_run_without_start_continuation
-
-    assert {:ok, reencoded} = Run.checkpoint(run)
-    assert {:ok, ^run} = Run.restore(reencoded)
-  end
-
-  defp read_base64_fixture(name) do
-    @fixtures
-    |> Path.join(name)
-    |> File.read!()
-    |> String.replace(~r/\s+/, "")
-    |> Base.decode64!()
   end
 end

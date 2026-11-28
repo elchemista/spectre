@@ -293,7 +293,7 @@ All nine libraries are optional. Install only the capabilities your Stack needs.
 Related tools: [spectre_ecosystem](https://github.com/elchemista/spectre_ecosystem)
 runs compatibility checks across packages;
 [spectre_studio](https://github.com/elchemista/spectre_studio) provides a LiveView
-control panel for the retained Instance runtime.
+control panel for deployments pinned to the earlier Instance runtime.
 
 ## From conversation to governed work
 
@@ -368,8 +368,7 @@ connects website inspection, drafting, refusal and failure handling.
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |
 
 The [documentation index](docs/START_HERE.md) links the full 0.4 reference.
-Earlier Instance/Run APIs remain supported through the
-[compatibility reference](docs/COMPATIBILITY.md).
+Applications moving from Instance or Run should follow the [migration guide](docs/COMPATIBILITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) ·
 [Application authoring reference](LLMS.md)

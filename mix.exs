@@ -72,7 +72,6 @@ defmodule Spectre.MixProject do
       elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      elixirc_paths: elixirc_paths(Mix.env()),
       test_ignore_filters: [
         &String.contains?(&1, "/support/"),
         &String.ends_with?(&1, "/helper.exs")
@@ -95,7 +94,7 @@ defmodule Spectre.MixProject do
   def application do
     [
       mod: {Spectre.Application, []},
-      extra_applications: [:logger, :eex, :crypto, :mnesia]
+      extra_applications: [:logger, :eex, :crypto]
     ]
   end
 
@@ -130,16 +129,6 @@ defmodule Spectre.MixProject do
       {:stream_data, "~> 1.4", only: :test, runtime: false}
     ] ++ real_embedding_test_deps()
   end
-
-  defp elixirc_paths(:test) do
-    if System.get_env("SPECTRE_PERF_TESTS") in ["1", "true"] do
-      ["lib", "test/support"]
-    else
-      ["lib"]
-    end
-  end
-
-  defp elixirc_paths(_env), do: ["lib"]
 
   defp real_embedding_test_deps do
     case real_embedding_test_path() do
@@ -243,22 +232,12 @@ defmodule Spectre.MixProject do
         "Canonical definitions and projections": [
           Spectre.Authority.Envelope,
           Spectre.Canonical.Value,
-          Spectre.Definition.Candidate,
-          Spectre.Definition.Candidate.Ref,
           Spectre.Definition.Canonical,
           Spectre.Definition.Component,
           Spectre.Definition.ContractRegistry,
           Spectre.Definition.Manifest,
           Spectre.Definition.Ref,
-          Spectre.Definition.Resolver,
-          Spectre.Definition.Store,
-          Spectre.Definition.Store.Conformance,
-          Spectre.Definition.Store.Memory,
-          Spectre.Foundation.Conformance,
-          Spectre.Execution.Closure,
-          Spectre.Projection,
-          Spectre.Projection.Audit,
-          Spectre.Projection.Reflection
+          Spectre.Execution.Closure
         ],
         "Core API": [
           Spectre,
@@ -268,44 +247,13 @@ defmodule Spectre.MixProject do
           Spectre.Turn.Handler,
           Spectre.Turn.Handler.Request,
           Spectre.Turn.Handler.Reply,
-          Spectre.Turn.Dispatcher,
           Spectre.Reply.Sanitizer,
           Spectre.Skill,
-          Spectre.Turn,
-          Spectre.Run,
-          Spectre.Run.Ref,
-          Spectre.Run.Boundary,
-          Spectre.Run.Request,
-          Spectre.Run.StartContinuation,
-          Spectre.Run.InferenceContinuation,
-          Spectre.Invocation,
-          Spectre.Runtime,
           Spectre.AgentRef,
           Spectre.Subject,
-          Spectre.ExternalIdentity,
-          Spectre.LinkIntent,
-          Spectre.SubjectLink,
-          Spectre.Subject.Registry,
-          Spectre.Event.Envelope,
-          Spectre.Instance,
-          Spectre.Instance.Activation,
-          Spectre.Instance.Erasure.Proof,
-          Spectre.Instance.Erasure.Request,
-          Spectre.Instance.Erasure.Status,
-          Spectre.Instance.Owner,
-          Spectre.Instance.Owner.Conformance,
-          Spectre.Instance.Owner.Lease,
-          Spectre.Instance.Owner.Local,
-          Spectre.Instance.Ref,
-          Spectre.Instance.Registry,
-          Spectre.Privacy,
-          Spectre.Privacy.ErasurePlan,
-          Spectre.Session,
           Spectre.Supervisor
         ],
         "Lifecycle and state": [
-          Spectre.Instance.Lifecycle,
-          Spectre.Skill.StateBinding,
           Spectre.Lifecycle,
           Spectre.Transition,
           Spectre.State,
@@ -314,47 +262,7 @@ defmodule Spectre.MixProject do
           Spectre.Result,
           Spectre.Effect,
           Spectre.Awaitable,
-          Spectre.Policy,
-          Spectre.Policy.Matcher,
           Spectre.Policy.Resolution
-        ],
-        Governance: [
-          Spectre.Morph,
-          Spectre.Morph.Change,
-          Spectre.Morph.DSL,
-          Spectre.Morph.Surface,
-          Spectre.Governance.ChangeSet,
-          Spectre.Governance.ChangeSet.Operation,
-          Spectre.Governance.ChangeSet.Handler,
-          Spectre.Governance.ChangeSet.Registry,
-          Spectre.Governance.Composition,
-          Spectre.Governance.Composer,
-          Spectre.Governance.CandidateState,
-          Spectre.Gate.Receipt,
-          Spectre.Gate.Receipt.Ref,
-          Spectre.Governance.EvaluationDelta,
-          Spectre.Governance.Review,
-          Spectre.Governance.Approval,
-          Spectre.Governance.Approval.Policy,
-          Spectre.Projection.HumanReport,
-          Spectre.Governance.GC,
-          Spectre.Governance.GC.Plan
-        ],
-        "Reflection and Forge": [
-          Spectre.Experience,
-          Spectre.Experience.Evidence,
-          Spectre.Experience.Evidence.Ref,
-          Spectre.Experience.Redactor,
-          Spectre.Experience.Store,
-          Spectre.Experience.Store.Memory,
-          Spectre.Reflection,
-          Spectre.Reflection.Policy,
-          Spectre.Reflection.Operation,
-          Spectre.Forge,
-          Spectre.Forge.Critic,
-          Spectre.Forge.Critique,
-          Spectre.Forge.OracleApproval,
-          Spectre.Forge.Proposal
         ],
         Routing: [
           Spectre.Router,
@@ -383,29 +291,18 @@ defmodule Spectre.MixProject do
         ],
         "Inference and boundary evidence": [
           Spectre.Inference,
-          Spectre.Inference.Budget,
-          Spectre.Inference.BudgetSnapshot,
           Spectre.Inference.Descriptor,
-          Spectre.Inference.Event,
-          Spectre.Inference.Events,
           Spectre.Inference.FrozenSelection,
           Spectre.Inference.Profile,
           Spectre.Inference.Prepared,
-          Spectre.Inference.Progress,
           Spectre.Inference.ProviderEvent,
           Spectre.Inference.Request,
           Spectre.Inference.Response,
           Spectre.Inference.Selection,
           Spectre.Inference.Selector,
-          Spectre.Inference.Stream,
           Spectre.Inference.StreamAdapter,
           Spectre.Inference.StreamAdapter.Conformance,
-          Spectre.Inference.StreamEvent,
           Spectre.Inference.Usage,
-          Spectre.Receipt.Envelope,
-          Spectre.Receipt.Sink,
-          Spectre.Receipt.Sink.Conformance,
-          Spectre.Receipt.Sink.Memory,
           Spectre.Determinism,
           Spectre.Determinism.Source
         ],
@@ -417,68 +314,20 @@ defmodule Spectre.MixProject do
           Spectre.Action.Provider.Local,
           Spectre.Action.Planner,
           Spectre.ActionConfig,
-          Spectre.ActionDispatcher,
-          Spectre.ActionExecutor,
-          Spectre.ActionHooks,
           Spectre.ActionPlanner,
-          Spectre.ActionProtection,
-          Spectre.Execution
+          Spectre.ActionProtection
         ],
         "Operational loops": [
           Spectre.Execution.Expression,
           Spectre.Execution.Program,
-          Spectre.Execution.Work,
-          Spectre.Execution.Materialization,
-          Spectre.Execution.Materializer,
-          Spectre.Execution.Runtime,
-          Spectre.Execution.Handoff,
-          Spectre.Execution.Migration,
-          Spectre.Execution.Migration.Receipt,
-          Spectre.Execution.Rehearsal,
-          Spectre.Execution.Rehearsal.Report,
-          Spectre.Projection.Execution,
           Spectre.Prompt.Materializer,
           Spectre.Prompt.Receipt,
-          Spectre.Work,
-          Spectre.Vigil,
-          Spectre.Operation.Controller,
           Spectre.Operation.Definition,
           Spectre.Operation.Spec,
           Spectre.Operation.Registry,
-          Spectre.Operation.Runtime,
-          Spectre.Operation.Loop,
-          Spectre.Operation.Ref,
-          Spectre.Operation.View,
-          Spectre.Operation.Request,
-          Spectre.Operation.Wait,
-          Spectre.Operation.Attempt,
-          Spectre.Operation.Result,
-          Spectre.Operation.Progress,
-          Spectre.Operation.Execution,
-          Spectre.Operation.ExecutionContext,
-          Spectre.Operation.Executor,
-          Spectre.Operation.Runner,
-          Spectre.Operation.RunnerSupervisor,
-          Spectre.Operation.Monitor,
-          Spectre.Operation.Control,
-          Spectre.Operation.Control.Command,
           Spectre.Operation.Budget,
           Spectre.Operation.Retry,
-          Spectre.Operation.Outcome,
-          Spectre.Operation.Update,
-          Spectre.Operation.Artifact,
-          Spectre.Operation.Event,
-          Spectre.Operation.Events,
-          Spectre.Operation.Memory,
-          Spectre.Operation.Policy,
-          Spectre.Operation.Validator,
-          Spectre.Operation.Delivery,
-          Spectre.Operation.Delivery.Consent,
-          Spectre.Operation.Delivery.Policy,
-          Spectre.Operation.Delivery.Receipt,
-          Spectre.Instance.CheckpointStore,
-          Spectre.Instance.CheckpointStore.Conformance,
-          Spectre.Instance.CheckpointStore.ErasureConformance
+          Spectre.Operation.Validator
         ],
         Extensions: [
           Spectre.Extension,
@@ -508,7 +357,6 @@ defmodule Spectre.MixProject do
           Spectre.Journal.Record,
           Spectre.Journal.Recorder,
           Spectre.Journal.Store,
-          Spectre.Journal.Store.ErasureConformance,
           Spectre.Monitor,
           Spectre.Telemetry
         ],

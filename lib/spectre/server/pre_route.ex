@@ -57,6 +57,5 @@ defmodule Spectre.Server.PreRoute do
     |> Keyword.put(:current_flow, context.current_flow)
     |> Keyword.put(:current_scope, context.current_scope)
     |> Keyword.put(:history, context.history)
-    |> Keyword.put(:instance_run_lifecycle?, false)
   end
 end

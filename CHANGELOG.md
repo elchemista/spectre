@@ -7,6 +7,18 @@ preserve the documented safe contract; they may tighten behavior that violated
 an already-published security or privacy invariant, with the correction and
 migration called out explicitly below.
 
+## Unreleased
+
+- Breaking change: AgentServer owns all conversations. Remove Instance, Session,
+  Run, Work/Vigil, and their execution, reflection and definition-activation
+  APIs. The agent generator now creates an AgentServer by default. Port callers
+  and migrate legacy checkpoints before upgrading. See [migration](docs/COMPATIBILITY.md).
+
+- Remove the built-in Morph DSL and runtime. The default registry rejects
+  stored Definitions that require the retired change-surface contract.
+- Stack integrations use ExGAM directly for canonical values, ledger access
+  and projection storage. The old kernel adapter modules have been removed.
+
 ## 0.4.2 — 2026-11-27
 
 - Run the Governed Act Model through the Hex dependency `ex_gam` and its OTP
@@ -194,7 +206,7 @@ migration called out explicitly below.
   distributed profiles for portable leases, Ref binding, fencing floors,
   monotonic supersession, cross-Ref isolation, and concurrent claims.
 - Added fenced offline configured-data erasure through
-  `Spectre.erase_instance/3`. Erasure requires exact stable-key confirmation,
+  [`Spectre.erase_instance/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#erase_instance/3). Erasure requires exact stable-key confirmation,
   refuses a live local Instance, uses a non-preemptive maintenance claim,
   orders configured Journal records, pending receipt payloads, and stable plus
   legacy checkpoint keys, verifies marker read-back, and returns a
@@ -280,7 +292,7 @@ migration called out explicitly below.
   now commit model selection and dispatch intent, execute one-shot attempts
   outside the mailbox, and accept only generation/Run/invocation/dispatch-
   fenced terminal receipts before post-processing the Run.
-- Added Instance-owned streaming through `Spectre.stream/3`. The public handle
+- Added Instance-owned streaming through [`Spectre.stream/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#stream/3). The public handle
   is a one-shot pull Enumerable backed by a supervised `:gen_statem`, with
   bounded transport/event buffering, correlated cancellation, restart-based
   steering, aggregate and per-attempt budgets, liveness deadlines, terminal
@@ -394,7 +406,7 @@ migration called out explicitly below.
   consumers that matched the unsafe 0.3.0 payload shape must read identifiers
   and reason classes from metadata instead of relying on raw terms or
   non-numeric measurements.
-- Made `Spectre.Instance.info/1` and `Spectre.checkpoint_status/1` passive
+- Made `Spectre.Instance.info/1` and [`Spectre.checkpoint_status/1`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#checkpoint_status/1) passive
   monitoring reads. Checkpoint status now exposes a redacted error class and
   reconciliation projection instead of raw adapter reasons; Monitor logs also
   classify failures and digest caller identifiers. Code that matched a raw
@@ -525,7 +537,7 @@ migration called out explicitly below.
   Human Report projection, separate review and approval commits, and risk-based
   human approval.
 - Added governed activation/recovery verification and ancestor-only
-  `Spectre.rollback/3` through the existing owner fence and activation-generation
+  [`Spectre.rollback/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#rollback/3) through the existing owner fence and activation-generation
   CAS.
 - Added conservative administered GC plans that retain by default, verify a
   complete ancestry-closed inventory, and leave deletion to a revalidated
@@ -595,7 +607,7 @@ migration called out explicitly below.
   route, continuation, plan, receipt, and budget lineage before execution.
 - Added effective `Spectre.Prompt.Receipt` evidence and safe scalar-only
   `Spectre.Prompt.Materializer` rendering for inference nodes.
-- Added `Spectre.start_execution/3` and Instance integration on the existing
+- Added [`Spectre.start_execution/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#start_execution/3) and Instance integration on the existing
   fenced operation runtime, including normal pause/amend/resume/stop, query,
   checkpoint, retry, and recovery behavior.
 - Added typed Flow ↔ Work and Work → Work handoffs, pure registered state
@@ -1031,7 +1043,7 @@ migration called out explicitly below.
 - `Spectre.Journal.Record.to_json_map/1` renders a journal record as a
   JSON-safe, string-keyed map (atoms→strings, tuples→lists, calendar types→
   ISO-8601, fallback `inspect/2`) for direct persistence by store adapters.
-- `Spectre.ensure_instance/4` starts or reuses an Instance and always returns
+- [`Spectre.ensure_instance/4`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#ensure_instance/4) starts or reuses an Instance and always returns
   `{:ok, pid}` or `{:error, reason}`, normalizing the supervisor's richer
   start shapes. `Spectre.Instance.trace_id/1` exposes the per-generation
   trace identifier without reaching into `info/1`.
@@ -1221,7 +1233,7 @@ migration called out explicitly below.
 - State schema v5 persists Run ownership and supports bounded collections of
   independent pending Effects and Awaitables. Schema v2-v4 snapshots remain
   readable and legacy unowned lifecycle is claimed by its first Instance Run.
-- `Spectre.Context.lifecycle_run_id/1` and `Spectre.Effect.bind_run/2` give
+- [`Spectre.Context.lifecycle_run_id/1`](https://hexdocs.pm/spectre/0.3.4/Spectre.Context.html#lifecycle_run_id/1) and `Spectre.Effect.bind_run/2` give
   extension-owned Effect builders the same per-Run lifecycle contract used by
   core Actions.
 
@@ -1267,7 +1279,7 @@ migration called out explicitly below.
   `Spectre.Subject.Registry` for explicit Agent-scoped identity resolution,
   bounded one-time challenges, optional source confirmation, conflict
   rejection, revocation, and privacy-safe Journal commits.
-- Public `Spectre.instance/4`, `lookup_instance/3`, and `resume/4` APIs.
+- Public [`Spectre.instance/4`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#instance/4), `lookup_instance/3`, and `resume/4` APIs.
   `Spectre.summon/1,3` select the Instance runtime when an explicit `:subject`
   is supplied.
 
@@ -1319,7 +1331,7 @@ migration called out explicitly below.
   conversational runtimes. Open Spectre policies retain precedence; typed
   replies cannot replace state, routes, effects, or awaitables; failures and
   timeouts fail closed.
-- Integration guidance that defines `Spectre.turn/3` as the canonical local
+- Integration guidance that defines [`Spectre.turn/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#turn/3) as the canonical local
   host contract while keeping input decoding, Skills, memory, actions,
   pre-route ownership, telemetry/journaling, durable workflows, and
   agent-protocol transport on separate extension surfaces.

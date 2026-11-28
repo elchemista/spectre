@@ -498,59 +498,6 @@ defmodule Spectre.Server.UnifiedStoreTest do
              })
   end
 
-  test "legacy projection and ledger readers use the same ExGAM records and cursors", c do
-    alias Spectre.GAM.Domain.Projection.{IndexRows, Rows, Store}
-    alias Spectre.GAM.Ledger.{Entry, Reader}
-    alias Spectre.GAM.Ledger.Store, as: History
-
-    domain = "legacy-reader"
-    config = {ProjectionMemory, server: c.ref.projection}
-    history = {LedgerDisk, server: c.ref.ledger}
-    cursor = %{revision: 0, head_digest: Entry.genesis_digest()}
-    key = {:evidence_revisions, 1}
-    row = %ExGAM.Row{write: true}
-    next = %{cursor | revision: 1}
-
-    assert :not_found = History.head(history, domain)
-
-    assert :not_found =
-             Reader.reduce(history, domain, cursor, [], fn _, state -> {:ok, state} end)
-
-    assert Spectre.GAM.Portable.sha256_digest?(cursor.head_digest)
-
-    assert {:ok, handle} = ProjectionStore.open(config, domain)
-    assert :ok = ProjectionStore.commit(config, handle, cursor, next, [{:put, key, row}])
-    assert {:ok, %{handle: ^handle, cursor: ^next}} = Store.head(config, domain)
-    assert {:ok, %{^key => bytes}} = Store.fetch(config, handle, next, [key])
-    assert {:ok, [{^key, ^bytes}], nil} = Store.page(config, handle, next, :evidence_revisions)
-    assert {:ok, ^bytes} = Rows.encode(row)
-    assert {:ok, ^row} = Rows.decode(bytes)
-    assert :evidence_revisions in Rows.collections()
-    assert IndexRows.position(:evidence_revisions, 1) == 1
-    assert IndexRows.group(:act_declassifications, {"act", "record"}) == "act"
-  end
-
-  test "legacy PostgreSQL configuration and callbacks forward to ExGAM" do
-    alias Spectre.GAM.Ledger.Store.Postgres
-
-    opts = [table_prefix: "spectre_gam"]
-    assert {:ok, %{table_prefix: "spectre_gam"}} = Postgres.namespace(opts)
-    assert Postgres.migration_sql(opts) == ExGAM.Ledger.Store.Postgres.migration_sql(opts)
-
-    for {callback, args} <- [
-          append: ["legacy", "batch", [], 0],
-          load: ["legacy"],
-          load_from: ["legacy", 0],
-          head: ["legacy"],
-          read_batch: ["legacy", 1],
-          lookup_batch: ["legacy", "batch"],
-          export: ["legacy"]
-        ] do
-      assert {:error, {:missing_ledger_postgres_option, :repo}} =
-               apply(Postgres, callback, args ++ [[]])
-    end
-  end
-
   test "the translating ledger retains guarded ambiguity and native suffix options" do
     store = {Spectre.Server.Store.Ledger, store: {Faults, self()}}
     assert {:error, :ambiguous} = Ledger.Store.append(store, "faults", "batch", [%{}], 0, [])

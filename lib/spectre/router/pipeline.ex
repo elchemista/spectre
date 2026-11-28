@@ -119,7 +119,6 @@ defmodule Spectre.Pipeline do
   """
   @spec run(Spectre.Router.Context.t(), [plug_spec()]) ::
           {:ok, Spectre.Router.Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   def run(%Spectre.Router.Context{} = context, specs) when is_list(specs) do
     Enum.reduce_while(specs, {:ok, context}, fn spec, {:ok, context} ->
@@ -158,7 +157,6 @@ defmodule Spectre.Pipeline do
           {:cont, {:ok, Spectre.Router.Context.t()}}
           | {:halt,
              {:ok, Spectre.Router.Context.t()}
-             | {:inference, Spectre.Inference.Prepared.t()}
              | {:error, term()}}
   defp run_plug(module, state, context) do
     case module.call(context, state) do
@@ -167,9 +165,6 @@ defmodule Spectre.Pipeline do
 
       {:halt, %Spectre.Router.Context{} = context} ->
         {:halt, {:ok, %{context | halted?: true}}}
-
-      {:inference, %Spectre.Inference.Prepared{} = prepared} ->
-        {:halt, {:inference, prepared}}
 
       {:error, reason} ->
         {:halt, {:error, {module, reason}}}

@@ -4,12 +4,7 @@ defmodule Spectre.Inference.Prepared do
 
   A prepared inference binds the portable descriptor and frozen selection to
   the provider options and optional streaming adapter selected for the current
-  process. It can appear in the return value of routing and runner APIs when an
-  Instance owns the remaining lifecycle.
-
-  This value is process-local dispatch material, not a durable checkpoint.
-  `Spectre.Run.InferenceContinuation` stores the portable descriptor and frozen
-  selection needed to reconstruct it during recovery.
+  process. The Server stream worker uses this binding to open the transport.
   """
 
   alias Spectre.Inference.Descriptor

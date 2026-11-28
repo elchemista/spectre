@@ -11,7 +11,7 @@ defmodule Spectre.Server.Planning do
 
   @spec prepare(String.t(), map()) :: {:ok, map()} | {:error, term()}
   def prepare(text, service_context) when is_binary(text) and is_map(service_context) do
-    context = ServiceContext.legacy(service_context, service_context.input, [], %{})
+    context = ServiceContext.build(service_context, service_context.input, [], %{})
     prepare_context(text, context)
   end
 

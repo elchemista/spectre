@@ -29,6 +29,32 @@ defmodule Spectre.Server.Registry do
   def lookup(agent, subject, registry \\ __MODULE__),
     do: lookup_key(registry, key(agent, subject))
 
+  @doc "Lists up to the requested number of registered subject owners for an agent."
+  def owners(agent, registry, limit) when is_integer(limit) and limit > 0 do
+    agent_key = agent |> AgentRef.new() |> AgentRef.key()
+
+    entries =
+      Registry.select(registry, [
+        {{{agent_key, :_}, :"$1", :"$2"}, [{:is_map, :"$2"}], [{{:"$1", :"$2"}}]}
+      ])
+
+    {:ok, entries |> Enum.sort_by(fn {_, ref} -> ref.subject.id end) |> Enum.take(limit)}
+  rescue
+    ArgumentError -> {:error, :server_registry_unavailable}
+  end
+
+  @doc false
+  def register_identity(opts) do
+    case {opts[:subject], opts[:name]} do
+      {subject, {:via, Registry, {registry, key}}} when not is_nil(subject) ->
+        ref = Spectre.Server.Ref.new(Keyword.fetch!(opts, :agent), subject, opts)
+        Registry.update_value(registry, key, fn _ -> ref end)
+
+      _ ->
+        :ok
+    end
+  end
+
   defp lookup_key(registry, key) do
     case Registry.lookup(registry, key) do
       [{pid, _}] -> live_owner(pid)
@@ -49,15 +75,16 @@ defmodule Spectre.Server.Registry do
   to `Spectre.Server.start_link/1`. Set `:server_registry` to use a custom
   local Registry. An explicit `:name` must match `via/3` for the same owner.
   """
-  @spec ensure_started(Supervisor.supervisor(), module(), term(), keyword()) ::
+  @spec ensure_started(Supervisor.supervisor(), module() | AgentRef.t(), term(), keyword()) ::
           {:ok, pid()} | {:error, term()}
   def ensure_started(supervisor, agent, subject, opts \\ []) do
     registry = Keyword.get(opts, :server_registry, __MODULE__)
     subject = Subject.new(subject)
-    name = via(agent, subject, registry)
+    ref = Spectre.Server.Ref.new(agent, subject, opts).agent_ref
+    name = via(ref, subject, registry)
 
     case Keyword.get(opts, :name, name) do
-      ^name -> ensure_owner(supervisor, agent, subject, name, registry, opts)
+      ^name -> ensure_owner(supervisor, ref, subject, name, registry, opts)
       _ -> {:error, :subject_server_name_conflict}
     end
   end
@@ -73,7 +100,8 @@ defmodule Spectre.Server.Registry do
   defp start_owner(supervisor, agent, subject, name, registry, opts) do
     opts =
       opts
-      |> Keyword.put(:agent, agent)
+      |> Keyword.put(:agent, agent.definition)
+      |> Keyword.put(:agent_id, agent.id)
       |> Keyword.put(:subject, subject)
       |> Keyword.put(:name, name)
 

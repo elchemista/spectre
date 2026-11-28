@@ -72,6 +72,7 @@ defmodule Spectre.Server.Runtime do
 
   def init(opts) do
     Process.flag(:trap_exit, true)
+    Spectre.Server.Registry.register_identity(opts)
 
     state =
       opts
@@ -745,6 +746,14 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
+  def handle_call({__MODULE__, :identity}, {caller, _}, state) do
+    ref =
+      if subject = state.opts[:subject],
+        do: Spectre.Server.Ref.new(state.agent, subject, state.opts)
+
+    {:reply, %{agent: state.agent, ref: ref, consumer?: caller == state.consumer}, state}
+  end
+
   def handle_call({__MODULE__, :status}, _from, state) do
     {:reply,
      %{
@@ -760,6 +769,12 @@ defmodule Spectre.Server.Runtime do
        resetting: not is_nil(state.reset_request)
      }, state}
   end
+
+  def handle_call({__MODULE__, :cancel, id}, from, %{current: %{id: id}} = state),
+    do: handle_call({__MODULE__, :cancel}, from, state)
+
+  def handle_call({__MODULE__, :cancel, _id}, _from, state),
+    do: {:reply, {:error, :not_current}, state}
 
   def handle_call({__MODULE__, :cancel}, _from, state) do
     state = cancel_current(state)
@@ -3562,6 +3577,7 @@ defmodule Spectre.Server.Runtime do
     if busy do
       state
     else
+      if state.opts[:notify_turn_completion], do: notify(state, {:turn_finished, id})
       send(self(), {__MODULE__, state.control, :pump})
 
       state

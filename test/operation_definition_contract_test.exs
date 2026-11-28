@@ -116,62 +116,6 @@ defmodule SpectreOperationDefinitionContractTest.RaisingRegistryAgent do
   def __spectre_config__, do: raise("registry failed")
 end
 
-defmodule SpectreOperationDefinitionContractTest.Work do
-  @moduledoc false
-
-  use Spectre.Work, id: :definition_work, version: 1, imports: [:configured_shared]
-
-  operation(:keyword_operation,
-    executor: {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    input: :map
-  )
-
-  operation(
-    :explicit_operation,
-    {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    output: :map
-  )
-
-  uses_operation(:shared)
-
-  @impl true
-  def init(input, _context), do: {:ok, input}
-
-  @impl true
-  def next(_state, _context), do: complete(:done)
-
-  @impl true
-  def apply_result(state, _request, _result, _context), do: {:ok, state}
-
-  @impl true
-  def complete(_state, _context), do: complete(:done)
-end
-
-defmodule SpectreOperationDefinitionContractTest.Vigil do
-  @moduledoc false
-
-  use Spectre.Vigil, id: :definition_vigil, version: 1, imports: [:configured_shared]
-
-  operation(:keyword_observation,
-    executor: {SpectreOperationDefinitionContractTest.Callbacks, :execute}
-  )
-
-  operation(:explicit_observation, {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    output: :map
-  )
-
-  uses_operation(:shared)
-
-  @impl true
-  def init(input, _context), do: {:ok, input}
-
-  @impl true
-  def next(_state, context), do: wait_for(5, context)
-
-  @impl true
-  def apply_result(state, _request, _result, _context), do: {:ok, state}
-end
-
 defmodule SpectreOperationDefinitionContractTest do
   use ExUnit.Case, async: true
 
@@ -503,45 +447,6 @@ defmodule SpectreOperationDefinitionContractTest do
              Registry.all(
                SpectreOperationDefinitionContractTest.MissingRegistryAgent,
                Definition.new(id: :missing, kind: :work)
-             )
-  end
-
-  test "Work and Vigil expose every declaration and helper form" do
-    work = SpectreOperationDefinitionContractTest.Work.__spectre_loop_definition__()
-    vigil = SpectreOperationDefinitionContractTest.Vigil.__spectre_loop_definition__()
-
-    assert Map.keys(work.operations) |> Enum.sort() == [:explicit_operation, :keyword_operation]
-    assert work.imports == [:shared, :configured_shared]
-
-    assert Map.keys(vigil.operations) |> Enum.sort() == [
-             :explicit_observation,
-             :keyword_observation
-           ]
-
-    assert vigil.imports == [:shared, :configured_shared]
-
-    assert {:run, %{operation: :one}} = Spectre.Work.run(:one, %{})
-    assert {:wait, %{kind: :external}} = Spectre.Work.wait(:external)
-    assert {:blocked, :approval} = Spectre.Work.blocked(:approval)
-    assert {:complete, :done} = Spectre.Work.complete(:done)
-    assert {:error, :failed} = Spectre.Work.fail(:failed)
-
-    assert {:run, %{operation: :observe}} = Spectre.Vigil.observe(:observe, %{})
-    assert {:wait, %{kind: :external}} = Spectre.Vigil.wait(:external)
-    assert {:wait, %{kind: :timer, due_at: 15}} = Spectre.Vigil.wait_for(5, %{now: 10})
-    assert {:complete, :done} = Spectre.Vigil.complete(:done)
-    assert {:error, :failed} = Spectre.Vigil.fail(:failed)
-
-    assert :continue = SpectreOperationDefinitionContractTest.Vigil.complete(%{}, %{})
-
-    assert {:error, :vigil_updates_not_supported} =
-             SpectreOperationDefinitionContractTest.Vigil.apply_update(%{}, %{}, %{}, %{})
-
-    assert {:ok, %{kept: true}} =
-             SpectreOperationDefinitionContractTest.Vigil.handle_trigger(
-               %{kept: true},
-               :ignored,
-               %{}
              )
   end
 end

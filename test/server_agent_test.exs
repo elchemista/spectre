@@ -114,6 +114,12 @@ defmodule Spectre.ServerAgentTest do
     end
   end
 
+  test "a Server-bound route cannot silently discard an inline handler" do
+    assert_raise ArgumentError, ~r/handle_flow\/3/, fn ->
+      compile_agent("flow :support do\n on :pricing do\n reply :price\n end\n end")
+    end
+  end
+
   test "conflicting aliases and non boolean collection flags fail explicitly" do
     assert_raise ArgumentError, ~r/conflicting options :collect_intent and :learn/, fn ->
       compile_agent("flow :support do\n on :pricing, collect_intent: true, learn: false\n end")

@@ -122,12 +122,7 @@ defmodule Spectre.Effect do
   end
 
   @doc """
-  Associates an Effect with its owning Instance Run.
-
-  Extension-owned Effect builders should use
-  `Spectre.Context.lifecycle_run_id/1` and bind the returned value before
-  staging. Passing `nil` preserves the stateless and Session compatibility
-  lifecycle.
+  Sets the correlation ID on an effect value.
   """
   @spec bind_run(t(), String.t() | nil) :: t()
   def bind_run(%__MODULE__{} = effect, run_id)

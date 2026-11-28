@@ -49,8 +49,10 @@ The AgentServer calls `Spectre.GAM.submit/4`, `Spectre.GAM.revoke/1` and
 `Spectre.GAM.resolve_duty/4` stay available. For direct kernel calls, use
 `ExGAM` and update aliases, struct patterns, behaviours and configured adapter
 modules together. For example, match `%ExGAM.Presentation{}` in a custom consent
-interpreter. Existing Stack packages can still use their storage and codec
-entry points during this transition.
+interpreter. Stack packages that access storage or canonical values directly
+must use `ExGAM.Ledger`, `ExGAM.Domain.Projection` and `ExGAM.Canonical.Value`.
+Upgrade these packages together with Spectre. Packages that compile against
+`Spectre.Morph` also need to remove that dependency before upgrading.
 
 Stop the old Domain writer before reopening shared history. Keep the Domain
 reference, storage options and authority configuration. ExGAM verifies the

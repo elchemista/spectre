@@ -223,9 +223,7 @@ defmodule Spectre.Server.InterruptEvidenceFailureTest do
     use Spectre.Agent, server: App
     router(strategies: [:regex], pipeline: Pipeline)
 
-    interrupt :cancel, regex: ~r/^cancel$/ do
-      reply(:cancelled)
-    end
+    interrupt(:cancel, regex: ~r/^cancel$/)
 
     flow :test do
       on(:operate, regex: ~r/^operate$/)

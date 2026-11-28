@@ -12,7 +12,7 @@ defmodule Spectre.Server.Memory do
         :error -> resolved
       end
 
-    Spectre.Runtime.Persistence.load_memory(agent, input, state(context), resolved)
+    load_memory(agent, input, state(context), resolved)
   end
 
   def remember(agent, input, text, context, opts) do
@@ -91,5 +91,68 @@ defmodule Spectre.Server.Memory do
       current_scope: Map.get(context, :current_scope),
       data: %{chat_history: Map.get(context, :history, [])}
     }
+  end
+
+  defp load_memory(agent, input, state, opts) do
+    memory_module = Spectre.Definition.fetch!(agent).config[:memory]
+
+    result =
+      cond do
+        Keyword.has_key?(opts, :memory) ->
+          # Memory can be injected for tests or for host applications that have
+          # already performed retrieval before calling Spectre.
+          {:ok, Keyword.get(opts, :memory)}
+
+        is_nil(memory_module) ->
+          {:ok, nil}
+
+        not is_atom(memory_module) ->
+          {:error, {:invalid_memory_adapter, memory_module}}
+
+        not Code.ensure_loaded?(memory_module) ->
+          {:error, {:memory_adapter_unavailable, memory_module}}
+
+        function_exported?(memory_module, :recall, 2) ->
+          memory_opts =
+            opts
+            |> Keyword.put(:state, state)
+            |> Keyword.put(:input, input)
+            |> Keyword.put(:agent, agent)
+
+          Call.run(
+            :memory,
+            fn ->
+              normalize_provider_reply(memory_module.recall(input.text, memory_opts))
+            end,
+            Keyword.put(opts, :purpose, :memory_recall)
+          )
+
+        true ->
+          {:ok, nil}
+      end
+
+    with {:ok, memory} <- result,
+         :ok <- validate_term_size(memory, :memory_recall, opts, :memory_max_bytes, 1_000_000) do
+      {:ok, memory}
+    end
+  end
+
+  defp normalize_provider_reply({:ok, value}), do: {:ok, value}
+  defp normalize_provider_reply({:error, reason}), do: {:error, reason}
+  defp normalize_provider_reply(value), do: {:ok, value}
+
+  @spec validate_term_size(term(), atom(), keyword(), atom(), pos_integer()) ::
+          :ok | {:error, term()}
+  defp validate_term_size(value, boundary, opts, key, default) do
+    max_bytes = Keyword.get(opts, key, default)
+    bytes = :erlang.external_size(value)
+
+    if is_integer(max_bytes) and max_bytes > 0 and bytes <= max_bytes do
+      :ok
+    else
+      {:error, {:payload_too_large, boundary, bytes, max_bytes}}
+    end
+  rescue
+    exception -> {:error, {:payload_size_failed, boundary, exception.__struct__}}
   end
 end

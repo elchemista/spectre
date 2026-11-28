@@ -28,8 +28,6 @@ defmodule Spectre.Stack do
 
   `Spectre.Stack.Runtime` supervises declared resources when explicitly started
   by the host. Pass its stable name as `stack_runtime:` to resource-using Servers.
-  Standalone package APIs and older Instance/Run integrations remain separate
-  compatibility paths.
   """
 
   alias Spectre.Stack.Binding

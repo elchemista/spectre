@@ -203,7 +203,8 @@ defmodule Spectre.Server do
   Starts an AgentServer with its automatically managed GAM Domain.
 
   Pass `agent:` with the module that declares the Server binding and
-  `consumer:` with the PID that receives Server events. Use `init_arg:`
+  `consumer:` with the PID that receives Server events. Set `:notify_turn_completion`
+  to receive `{:turn_finished, interaction_id}` when foreground processing finishes. Use `init_arg:`
   for application initialization and `submitters:` for other trusted PIDs.
   `identity:` holds portable identity data and is required for durable GAM
   storage. A `subject:` gives the Agent a registry key for one local owner.
@@ -381,7 +382,7 @@ defmodule Spectre.Server do
   defp start_subject_owner(opts, subject) do
     name =
       ServerRegistry.via(
-        Keyword.fetch!(opts, :agent),
+        Spectre.Server.Ref.new(Keyword.fetch!(opts, :agent), subject, opts).agent_ref,
         subject,
         Keyword.get(opts, :server_registry, ServerRegistry)
       )
@@ -459,6 +460,10 @@ defmodule Spectre.Server do
   @spec cancel(GenServer.server()) :: :ok
   def cancel(server), do: GenServer.call(server, {Runtime, :cancel})
 
+  @doc "Cancels an interaction only while it is the foreground turn."
+  @spec cancel(GenServer.server(), binary()) :: :ok | {:error, :not_current}
+  def cancel(server, id) when is_binary(id), do: GenServer.call(server, {Runtime, :cancel, id})
+
   @doc """
   Acquires a durable result once per event ID through the configured checkpoint.
 
@@ -478,6 +483,14 @@ defmodule Spectre.Server do
   @spec delegate(Context.t(), term(), term(), keyword()) :: Context.t()
   def delegate(ctx, skill, input, opts \\ []),
     do: command(ctx, :delegate, [skill, input], opts)
+
+  @doc "Returns the agent module, its optional subject reference and whether the caller is its consumer."
+  @spec identity(GenServer.server()) :: %{
+          agent: module(),
+          ref: Spectre.Server.Ref.t() | nil,
+          consumer?: boolean()
+        }
+  def identity(server), do: GenServer.call(server, {Runtime, :identity})
 
   @doc "Returns coordination status, the current session ID and whether a reset is in progress."
   @spec status(GenServer.server()) :: map()

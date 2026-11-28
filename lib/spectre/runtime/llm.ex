@@ -1,6 +1,6 @@
 defmodule Spectre.LLM do
   @moduledoc """
-  Small LLM boundary used by `Spectre.Runner`.
+  Completion boundary used by Spectre model adapters.
 
   The runner sends a typed `Spectre.Prompt.Plan` here. A module that exports
   `complete_plan/2` receives that plan with separate instruction, context, and
@@ -71,7 +71,6 @@ defmodule Spectre.LLM do
     :subject,
     :subject_id,
     :instance_pid,
-    :instance_run_lifecycle?,
     :streaming?,
     :stream_adapter,
     :stream_adapter_opts,

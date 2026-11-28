@@ -57,38 +57,17 @@ defmodule SpectreAgentDSLContractTest.RichAgent do
   end
 end
 
-defmodule SpectreAgentDSLContractTest.HandlerMacros do
-  @moduledoc false
-  require Spectre.Agent
-
-  def values do
-    [
-      Spectre.Agent.ask(:question, temperature: 0.0),
-      Spectre.Agent.run(:work, timeout: 20),
-      Spectre.Agent.reply(:done, locale: :it),
-      Spectre.Agent.action(:deliver, idempotency_key: "stable")
-    ]
-  end
-end
-
 defmodule SpectreAgentDSLContractTest do
   use ExUnit.Case, async: true
 
   alias Spectre.Definition
   alias Spectre.Prompt.Operation
 
-  test "tool requirements and handler macros preserve their complete declarations" do
+  test "tool requirements preserve their complete declarations" do
     skill = Definition.fetch!(SpectreAgentDSLContractTest.ToolSkill)
 
     assert skill.requirements == [
              %{name: :search, mode: :write, opts: [timeout: 250]}
-           ]
-
-    assert SpectreAgentDSLContractTest.HandlerMacros.values() == [
-             {:__spectre_handler__, :ask, :question, [temperature: 0.0]},
-             {:__spectre_handler__, :run, :work, [timeout: 20]},
-             {:__spectre_handler__, :reply, :done, [locale: :it]},
-             {:__spectre_handler__, :action, :deliver, [idempotency_key: "stable"]}
            ]
   end
 
@@ -247,90 +226,6 @@ defmodule SpectreAgentDSLContractTest do
 
     assert [rule] = module.__spectre_rules__()
     assert rule.handler == {:reply, :wrapped, []}
-  end
-
-  test "runtime compilation preserves every closed handler and infrastructure mount" do
-    module = unique_module("RuntimeCompiledSurface")
-
-    assert [{^module, _binary}] =
-             compile_module("""
-             defmodule #{inspect(module)} do
-               use Spectre.Agent, id: :runtime_compiled_surface
-
-               action_provider :local, Spectre.Action.Provider.Local, mode: :strict
-               checkpoint_store Spectre.Instance.CheckpointStore, namespace: "contract"
-               action_planner Spectre.ActionPlanner, strict?: true
-               route_operation_events [:completed, :failed]
-
-               def handlers do
-                 [
-                   ask(:question),
-                   reason(:analysis),
-                   act(:plan),
-                   run(:local),
-                   reply(:done),
-                   work(Spectre.Execution.Work),
-                   action(:deliver),
-                   call_operation(:lookup)
-                 ]
-               end
-             end
-             """)
-
-    config = module.__spectre_config__()
-
-    assert [%Spectre.Action.Provider.Mount{id: :local, module: Spectre.Action.Provider.Local}] =
-             config[:action_providers]
-
-    assert config[:checkpoint_store] ==
-             {Spectre.Instance.CheckpointStore, namespace: "contract"}
-
-    assert config[:action_planner] == {Spectre.ActionPlanner, strict?: true}
-    assert config[:route_operation_events] == [:completed, :failed]
-
-    assert module.handlers() == [
-             {:__spectre_handler__, :ask, :question, []},
-             {:__spectre_handler__, :reason, :analysis, []},
-             {:__spectre_handler__, :act, :plan, []},
-             {:__spectre_handler__, :run, :local, []},
-             {:__spectre_handler__, :reply, :done, []},
-             {:__spectre_handler__, :work, Spectre.Execution.Work, []},
-             {:__spectre_handler__, :action, :deliver, []},
-             {:__spectre_handler__, :operation, :lookup, []}
-           ]
-
-    invalid_events = unique_module("InvalidOperationEvents")
-
-    assert_raise ArgumentError, ~r/route_operation_events expects/, fn ->
-      compile_module("""
-      defmodule #{inspect(invalid_events)} do
-        use Spectre.Agent
-        route_operation_events [:completed, nil]
-      end
-      """)
-    end
-
-    invalid_planner = unique_module("InvalidActionPlanner")
-
-    assert_raise ArgumentError, ~r/action planner must be a module/, fn ->
-      compile_module("""
-      defmodule #{inspect(invalid_planner)} do
-        use Spectre.Agent
-        action_planner nil
-      end
-      """)
-    end
-
-    invalid_planner_opts = unique_module("InvalidActionPlannerOptions")
-
-    assert_raise ArgumentError, ~r/action planner options must be a keyword list/, fn ->
-      compile_module("""
-      defmodule #{inspect(invalid_planner_opts)} do
-        use Spectre.Agent
-        action_planner Spectre.ActionPlanner, %{bad: true}
-      end
-      """)
-    end
   end
 
   defp compile_module(source), do: Code.compile_string(source)

@@ -41,7 +41,7 @@ or `MyApp.Documents` with a module in your application. Use
 
 | Task | Inputs and what it does |
 | --- | --- |
-| `mix spectre.gen.agent MyApp.Agent --server` | Generates Agent and Server modules and a test. `--server` selects the AgentServer architecture. Preview file paths with `--dry-run`. |
+| `mix spectre.gen.agent MyApp.Agent --server` | Generates Agent and Server modules and a test. Preview file paths with `--dry-run`. |
 | `mix spectre.gen.installable MyApp.Documents` | Creates a Stack-installable module and a test that compiles its bindings in a Stack. |
 | `mix spectre.doctor --agent MyApp.Agent --strict` | Validates the compiled Agent, Server and Stack contracts. Strict mode fails on warnings. Use `--format json` for automation. [Diagnostics](DIAGNOSTICS.md). |
 | `mix spectre.routes MyApp.Agent --json` | Lists declared routes, eligible scopes and handler destinations. `--json` switches from terminal text to machine-readable output. |
@@ -51,13 +51,11 @@ or `MyApp.Documents` with a module in your application. Use
 | `mix spectre.classifier.dataset MyApp.Agent training/dataset.json` | Exports labeled inputs for the local classifier. Add `--source FILE` for extra rows. |
 | `mix spectre.classifier.train training/dataset.json artifacts/spectre` | Trains local classifier artifacts from the prepared dataset. `mix spectre.classifier.download_model` prepares the configured model. [Training](TRAINING.md). |
 
-The retained Instance runtime also has `mix spectre.gen.checkpoint_store` and
-`mix spectre.profile`. For AgentServer persistence, implement
+For AgentServer persistence, implement
 `Spectre.Server.Store`. For measuring AgentServer workloads, use the Activity
 and Domain probes. [Storage](DOMAIN_STORAGE.md), [Profiling](OTP_PROFILE_0_4.md).
 
 [GAM](GAM.md) explains the authority model. [Public API](PUBLIC_API.md) lists the
 supported surface; [Changelog](../CHANGELOG.md) records version changes.
-[Compatibility](COMPATIBILITY.md) indexes the retained Instance/Run runtime and
-historical migrations. [Application authoring reference](../LLMS.md) summarizes
+[Compatibility](COMPATIBILITY.md) explains how to migrate an Instance/Run application. [Application authoring reference](../LLMS.md) summarizes
 the contracts for code generation.

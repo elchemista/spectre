@@ -32,13 +32,9 @@ defmodule SpectreHexReleaseContractTest do
     Ecosystem
   )a
   @generator_templates ~w(
-    priv/templates/spectre.gen.agent/agent.ex.eex
-    priv/templates/spectre.gen.agent/agent_test.exs.eex
     priv/templates/spectre.gen.agent/server_agent.ex.eex
     priv/templates/spectre.gen.agent/server.ex.eex
     priv/templates/spectre.gen.agent/server_agent_test.exs.eex
-    priv/templates/spectre.gen.checkpoint_store/checkpoint_store.ex.eex
-    priv/templates/spectre.gen.checkpoint_store/checkpoint_store_test.exs.eex
     priv/templates/spectre.gen.installable/installable.ex.eex
     priv/templates/spectre.gen.installable/installable_test.exs.eex
   )

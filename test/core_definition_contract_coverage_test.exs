@@ -19,287 +19,20 @@ defmodule SpectreCoreDefinitionContractCoverageTest.Agent do
   def pure_condition(_input), do: true
 end
 
-defmodule SpectreCoreDefinitionContractCoverageTest.RawStore do
-  @moduledoc false
-
-  @behaviour Spectre.Definition.Store
-
-  @impl true
-  def identity(_opts), do: :core_definition_contract_coverage_store
-
-  @impl true
-  def durability(_opts), do: :volatile
-
-  @impl true
-  def get(key, opts) do
-    case Keyword.fetch!(opts, :reply) do
-      reply when is_function(reply, 1) -> reply.(key)
-      reply -> reply
-    end
-  end
-
-  @impl true
-  def put(_key, _encoded, _opts), do: :ok
-end
-
-defmodule SpectreCoreDefinitionContractCoverageTest.BadWork do
-  @moduledoc false
-
-  def __spectre_execution_program__, do: %{}
-end
-
-defmodule SpectreCoreDefinitionContractCoverageTest.WorkA do
-  @moduledoc false
-
-  use Spectre.Execution.Work,
-    id: :shared_contract_work,
-    entry: :call,
-    budget: %{steps: 2, attempts: 2}
-
-  step(:call, operation: :lookup, next: :done)
-  finish(:done)
-end
-
-defmodule SpectreCoreDefinitionContractCoverageTest.WorkB do
-  @moduledoc false
-
-  use Spectre.Execution.Work,
-    id: :shared_contract_work,
-    entry: :done,
-    budget: %{steps: 1, attempts: 1}
-
-  finish(:done, output: {:fixed, :different})
-end
-
 defmodule SpectreCoreDefinitionContractCoverageTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Authority.Envelope
-  alias Spectre.Canonical.Value
   alias Spectre.Definition
-  alias Spectre.Definition.Candidate
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Canonical.Lowerer
   alias Spectre.Definition.Canonical.PromptLowerer
-  alias Spectre.Definition.Manifest
-  alias Spectre.Definition.Ref
-  alias Spectre.Definition.Store
-  alias Spectre.Definition.Store.Memory
   alias Spectre.Definition.Validator
-  alias Spectre.Execution.Closure
   alias Spectre.Execution.Program
   alias Spectre.Extension.Mount, as: ExtensionMount
-  alias Spectre.Gate.Receipt.Ref, as: GateReceiptRef
-  alias Spectre.Governance.CandidateState
   alias Spectre.Prompt.Operation
   alias Spectre.Skill.Definition, as: SkillDefinition
 
   alias SpectreCoreDefinitionContractCoverageTest.Agent
-  alias SpectreCoreDefinitionContractCoverageTest.BadWork
-  alias SpectreCoreDefinitionContractCoverageTest.RawStore
-  alias SpectreCoreDefinitionContractCoverageTest.WorkA
-  alias SpectreCoreDefinitionContractCoverageTest.WorkB
-
-  @digest String.duplicate("a", 64)
-
-  test "Definition Store rejects malformed candidate and gate artifacts at the trust boundary" do
-    candidate_ref = "candidate:sha256:" <> @digest
-    gate_ref = "gate:sha256:" <> @digest
-
-    assert :not_found = Store.fetch_candidate(raw_store(:not_found), candidate_ref)
-
-    candidate_mismatch = %{
-      "schema_version" => 1,
-      "candidate_ref" => "candidate:sha256:" <> String.duplicate("b", 64),
-      "candidate" => "unused"
-    }
-
-    assert {:error, :candidate_store_lookup_mismatch} =
-             Store.fetch_candidate(raw_encoded(candidate_mismatch), candidate_ref)
-
-    assert {:error, {:unsupported_candidate_store_artifact_schema, 2}} =
-             Store.fetch_candidate(raw_encoded(%{"schema_version" => 2}), candidate_ref)
-
-    for {value, shape} <- [
-          {"scalar", :binary},
-          {[], :list},
-          {%{}, :map},
-          {{:tuple}, :tuple},
-          {42, :other}
-        ] do
-      assert {:error, {:invalid_candidate_store_artifact, ^shape}} =
-               Store.fetch_candidate(raw_encoded(value), candidate_ref)
-    end
-
-    assert {:error, {:candidate_store_artifact_invalid, _reason}} =
-             Store.fetch_candidate(raw_store({:ok, <<255>>}), candidate_ref)
-
-    gate_mismatch = %{
-      "schema_version" => 1,
-      "gate_receipt_ref" => "gate:sha256:" <> String.duplicate("b", 64),
-      "gate_receipt" => "unused"
-    }
-
-    assert {:error, :gate_receipt_store_lookup_mismatch} =
-             Store.fetch_gate_receipt(raw_encoded(gate_mismatch), gate_ref)
-
-    assert {:error, {:unsupported_gate_receipt_store_artifact_schema, 2}} =
-             Store.fetch_gate_receipt(raw_encoded(%{"schema_version" => 2}), gate_ref)
-
-    assert {:error, {:invalid_gate_receipt_store_artifact, :map}} =
-             Store.fetch_gate_receipt(raw_encoded(%{}), gate_ref)
-
-    assert {:error, {:gate_receipt_store_artifact_invalid, _reason}} =
-             Store.fetch_gate_receipt(raw_store({:ok, <<255>>}), gate_ref)
-  end
-
-  test "Definition Store validates publication headers and receipts after durable read-back" do
-    store = memory_store()
-    canonical = Definition.canonical!(Agent)
-    manifest = Manifest.new!(canonical, Envelope.empty(), closure())
-    ref = Canonical.ref(canonical)
-
-    assert {:ok, _receipt} = Store.publish(store, canonical, manifest)
-    {:ok, encoded} = Memory.get(Ref.to_string(ref), memory_opts(store))
-    {:ok, artifact} = Value.decode(encoded)
-
-    unsupported = artifact |> Map.put("schema_version", 2) |> Value.encode!()
-
-    assert {:error,
-            {:definition_store_artifact_invalid,
-             {:unsupported_definition_store_artifact_schema, 2}}} =
-             Store.fetch(raw_store({:ok, unsupported}), ref)
-
-    invalid_receipt = artifact |> put_in(["receipt", "schema_version"], 2) |> Value.encode!()
-
-    assert {:error,
-            {:definition_store_artifact_invalid,
-             {:invalid_definition_publication_receipt, %{schema_version: 2}}}} =
-             Store.fetch(raw_store({:ok, invalid_receipt}), ref)
-
-    receipt_with_wrong_shape = artifact |> Map.put("receipt", 42) |> Value.encode!()
-
-    assert {:error,
-            {:definition_store_artifact_invalid,
-             {:invalid_definition_publication_receipt, :other}}} =
-             Store.fetch(raw_store({:ok, receipt_with_wrong_shape}), ref)
-  end
-
-  test "Candidate publication never trusts an unresolved or unreadable Definition binding" do
-    {:ok, definition_ref} = Ref.parse("sha256:" <> @digest)
-
-    candidate =
-      Candidate.new!(
-        definition_ref: definition_ref,
-        manifest_digest: @digest,
-        publication_id: "publication:missing",
-        created_at: 0
-      )
-
-    assert {:error, {:candidate_definition_not_found, "sha256:" <> @digest}} =
-             Store.publish_candidate(raw_store(:not_found), candidate)
-
-    assert {:error, {:invalid_definition_store_get_reply, RawStore, :unexpected}} =
-             Store.publish_candidate(raw_store(:unexpected), candidate)
-  end
-
-  test "Definition and Candidate ancestry propagate Store failures without partial publication" do
-    store = memory_store()
-    canonical = Definition.canonical!(Agent)
-    manifest = Manifest.new!(canonical, Envelope.empty(), closure())
-    ref = Canonical.ref(canonical)
-
-    assert {:ok, receipt} = Store.publish(store, canonical, manifest)
-
-    {:ok, missing_parent} =
-      Spectre.Definition.Candidate.Ref.parse("candidate:sha256:" <> @digest)
-
-    child_candidate =
-      Candidate.new!(
-        definition_ref: ref,
-        manifest_digest: Manifest.digest(manifest),
-        publication_id: receipt.publication_id,
-        parent_ref: missing_parent,
-        created_at: 0
-      )
-
-    artifacts_before = memory_count(store)
-
-    assert {:error, {:missing_candidate_parent, "candidate:sha256:" <> @digest}} =
-             Store.publish_candidate(store, child_candidate)
-
-    assert memory_count(store) == artifacts_before
-
-    parent_key = "candidate/" <> to_string(missing_parent)
-    assert {:ok, :created} = Memory.put(parent_key, <<255>>, memory_opts(store))
-    artifacts_with_parent = memory_count(store)
-
-    assert {:error, {:candidate_store_artifact_invalid, _reason}} =
-             Store.publish_candidate(store, child_candidate)
-
-    assert memory_count(store) == artifacts_with_parent
-
-    child = Canonical.new!(%{canonical | id: :definition_child, declared_version: 2})
-    child_manifest = Manifest.new!(child, Envelope.empty(), closure(), parent_refs: [ref])
-
-    assert {:error, {:invalid_definition_store_get_reply, RawStore, :unexpected}} =
-             Store.publish(raw_store(:unexpected), child, child_manifest)
-
-    assert {:error, {:invalid_definition_store_get_reply, RawStore, :unexpected}} =
-             Store.publish(raw_store(:unexpected), canonical, manifest)
-
-    invalid_gate_ref = %GateReceiptRef{algorithm: :sha256, digest: "bad"}
-
-    assert {:error, {:invalid_gate_receipt_store_ref, ^invalid_gate_ref}} =
-             Store.fetch_gate_receipt(raw_store(:not_found), invalid_gate_ref)
-  end
-
-  test "governed Candidate publication re-reads every declared gate receipt" do
-    store = memory_store()
-    canonical = Definition.canonical!(Agent)
-    manifest = Manifest.new!(canonical, Envelope.empty(), closure())
-    definition_ref = canonical |> Canonical.ref() |> Ref.to_string()
-    gate_ref = "gate:sha256:" <> @digest
-
-    assert {:ok, receipt} = Store.publish(store, canonical, manifest)
-
-    governance =
-      CandidateState.new!(%{
-        change_set_digest: @digest,
-        base_activation_receipt: "activation:base",
-        base_candidate_ref: "candidate:sha256:" <> @digest,
-        parent_definition_ref: definition_ref,
-        candidate_definition_ref: definition_ref,
-        observed_authority_epoch: 0,
-        observed_evidence_digest: @digest,
-        closure_digest: @digest,
-        evaluation_cases_digest: @digest,
-        protected_cases_digest: @digest,
-        risk: :low,
-        required_gates: CandidateState.constitutional_gates(:low),
-        state: :composed,
-        gate_receipt_refs: [gate_ref]
-      })
-
-    candidate =
-      Candidate.new!(
-        definition_ref: Canonical.ref(canonical),
-        manifest_digest: Manifest.digest(manifest),
-        publication_id: receipt.publication_id,
-        source: :governed_host,
-        governance: governance,
-        created_at: 0
-      )
-
-    assert {:error, {:candidate_gate_receipt_not_found, ^gate_ref}} =
-             Store.publish_candidate(store, candidate)
-
-    gate_key = "gate-receipt/" <> gate_ref
-    assert {:ok, :created} = Memory.put(gate_key, <<255>>, memory_opts(store))
-
-    assert {:error, {:gate_receipt_store_artifact_invalid, _reason}} =
-             Store.publish_candidate(store, candidate)
-  end
 
   test "Canonical public constructors return stable errors for malformed transport data" do
     assert {:error, {:invalid_canonical_definition, :binary}} = Canonical.new("bad")
@@ -340,40 +73,9 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
              )
   end
 
-  test "compiled lowering fails closed for invalid and conflicting Work programs" do
-    invalid = definition(rules: [%{label: :bad, handler: {:work, BadWork, []}}])
-
-    assert {:error, {:invalid_compiled_execution_program, BadWork, _reason}} =
-             Lowerer.lower(invalid)
-
-    conflicting =
-      definition(
-        rules: [
-          %{label: :first, handler: {:work, WorkA, []}},
-          %{label: :second, handler: {:work, WorkB, []}}
-        ]
-      )
-
-    assert {:error, {:conflicting_compiled_execution_program, "shared_contract_work"}} =
-             Lowerer.lower(conflicting)
-
-    requirement = %{kind: :operation, name: :lookup, mode: :read, opts: []}
-
-    fixed_input =
-      definition(
-        requirements: [42, requirement],
-        rules: [%{label: :fixed, handler: {:work, WorkA, input: {:fixed, %{safe: true}}}}]
-      )
-
-    assert {:ok, _canonical} = Lowerer.lower(fixed_input)
-
-    implicit_fixed =
-      definition(
-        requirements: [requirement],
-        rules: [%{label: :implicit, handler: {:work, WorkA, input: %{safe: true}}}]
-      )
-
-    assert {:ok, _canonical} = Lowerer.lower(implicit_fixed)
+  test "compiled definitions reject retired Work handlers" do
+    assert {:error, :unsupported_work_handler} =
+             Lowerer.lower(definition(rules: [%{label: :old, handler: {:work, __MODULE__, []}}]))
   end
 
   test "compiled prompt lowering rejects executable and unregistered conditions" do
@@ -451,11 +153,6 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
     assert_invalid(
       definition(config: [turn_handlers: [:handler, 42]]),
       "invalid_turn_handler"
-    )
-
-    assert_invalid(
-      definition(kind: :skill, change_surface: %{}),
-      "skill_cannot_declare_morph_surface"
     )
 
     extension = %ExtensionMount{id: :duplicate, module: __MODULE__}
@@ -608,38 +305,6 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
              attrs
              |> Map.put(:flows, [%{flow | routes: [operation_route]}])
              |> SkillDefinition.new()
-  end
-
-  defp raw_store(reply), do: {RawStore, reply: reply}
-  defp raw_encoded(value), do: value |> Value.encode!() |> then(&raw_store({:ok, &1}))
-
-  defp memory_store do
-    id = {:definition_contract_coverage, System.unique_integer([:positive])}
-    server = start_supervised!({Memory, id: id})
-    {Memory, server: server}
-  end
-
-  defp memory_opts({Memory, opts}), do: opts
-
-  defp memory_count({Memory, opts}) do
-    opts |> Keyword.fetch!(:server) |> Memory.count()
-  end
-
-  defp closure do
-    Closure.new!(%{
-      stack_ref: "spectre.stack:none",
-      package_refs: [],
-      contract_refs: [],
-      prompt_fragment_digests: [],
-      projection_generators: [%{id: "spectre.projection.audit", version: 1}],
-      state_schema_ref: "spectre.instance.canonical/1",
-      state_codec_ref: "spectre.instance.canonical.codec/1",
-      model_profile_refs: [],
-      recording_refs: [],
-      build_fingerprints: %{"beam:Agent" => @digest},
-      evaluation_corpus_digest: nil,
-      compatibility_mode: :adapted_v1
-    })
   end
 
   defp definition(overrides) do

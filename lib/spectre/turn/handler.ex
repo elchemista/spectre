@@ -9,12 +9,7 @@ defmodule Spectre.Turn.Handler do
   cannot inject Spectre state, routes, effects, or awaitables; it can only
   provide a typed `Spectre.Turn.Handler.Reply`.
 
-  This is a chain-of-responsibility extension, not Spectre's universal turn
-  protocol. `Spectre.turn/3` and `Spectre.Turn.decision()` are the canonical
-  local host contract. A Directive mission, FSM, GenServer, or other stateful
-  runtime should implement this behaviour only when it temporarily owns the
-  user dialogue. Specialized integrations should still prefer Spectre's
-  narrower memory, action, prompt, input, Skill, and telemetry/journal ports.
+  AgentServer invokes the pipeline before routing normal input.
 
   Distributed protocol concerns such as sender and recipient addresses,
   correlation, task identity, retries, and delivery guarantees deliberately do

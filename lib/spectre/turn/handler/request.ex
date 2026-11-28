@@ -2,10 +2,7 @@ defmodule Spectre.Turn.Handler.Request do
   @moduledoc """
   Loaded request presented to an optional `Spectre.Turn.Handler`.
 
-  This struct belongs to the pre-route handler boundary; it is not a transport
-  envelope and it is not the result of a complete Spectre turn. The canonical
-  local host boundary remains `Spectre.turn/3`, which returns a
-  `Spectre.Turn`.
+  AgentServer passes this request to configured pre-route handlers.
 
   A request is created only after Spectre has normalized input and loaded the
   authoritative state and recalled memory. Remote sender/recipient addresses,

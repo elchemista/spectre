@@ -107,10 +107,6 @@ Read [Managed GAM](docs/MANAGED_GAM.md), [Skills](docs/SKILLS.md),
 [External approval](docs/EXTERNAL_APPROVALS.md), [Domain storage](docs/DOMAIN_STORAGE.md)
 and [Payload storage](docs/PAYLOAD_STORAGE.md) for these contracts.
 
-## Examples and retained APIs
+## Examples and migration
 
-[Examples](docs/EXAMPLES.md) links executable workflows; [Demo](docs/DEMO.md)
-describes the LiveView application. Existing Instance/Run APIs are indexed in
-[Compatibility](docs/COMPATIBILITY.md). Their checkpoint/Effect lifecycle must
-be migrated explicitly before using the Server/GAM execution loop. Use
-[Migration](docs/MIGRATING_TO_0_4.md) and [Public API](docs/PUBLIC_API.md).
+[Examples](docs/EXAMPLES.md) links executable workflows. [Demo](docs/DEMO.md) describes the LiveView application. To port an Instance application and its stored data, see [Migration](docs/MIGRATING_TO_0_4.md) and the [current public APIs](docs/PUBLIC_API.md).

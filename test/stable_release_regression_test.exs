@@ -60,14 +60,6 @@ defmodule SpectreStableReleaseRegressionTest.NonportableAgent do
   end
 end
 
-defmodule SpectreStableReleaseRegressionTest.Delivery do
-  @moduledoc false
-  @behaviour Spectre.Turn.Dispatcher
-
-  @impl true
-  def deliver_reply(text, _result, _opts), do: {:ok, text}
-end
-
 defmodule SpectreStableReleaseRegressionTest.DispatcherActions do
   @moduledoc false
 
@@ -116,135 +108,19 @@ end
 defmodule SpectreStableReleaseRegressionTest do
   use ExUnit.Case, async: false
 
-  alias Spectre.Action
-  alias Spectre.ActionGuards
-  alias Spectre.Effect
-  alias Spectre.Execution
-  alias Spectre.Instance
-  alias Spectre.Instance.Canonical
-  alias Spectre.Instance.Canonical.Codec, as: CanonicalCodec
-  alias Spectre.Journal.Record
-  alias Spectre.Lifecycle
   alias Spectre.Operation.Budget
-  alias Spectre.Result
   alias Spectre.Router.Arbitration
   alias Spectre.Router.Arbitrators.Default
   alias Spectre.Router.Candidate
-  alias Spectre.Run.Value
   alias Spectre.State
-  alias Spectre.Subject
-  alias Spectre.Turn
-  alias Spectre.Turn.Dispatcher
-  alias SpectreStableReleaseRegressionTest.AllGuardAgent
-  alias SpectreStableReleaseRegressionTest.Delivery
-  alias SpectreStableReleaseRegressionTest.DispatcherAgent
   alias SpectreStableReleaseRegressionTest.EmbeddingAgent
   alias SpectreStableReleaseRegressionTest.GuardedAgent
-  alias SpectreStableReleaseRegressionTest.NonportableAgent
-
-  test "provider-qualified before_action refs match without tuple string conversion" do
-    effect = provider_effect("run-a")
-    ctx = %{agent: GuardedAgent, opts: [run_id: "run-a", instance_run_lifecycle?: true]}
-
-    assert {:suppress, "blocked by provider guard"} = ActionGuards.check(effect, ctx, [])
-  end
-
-  test "before_action :all guards provider-qualified actions" do
-    effect =
-      :navigate
-      |> Action.new(via: :lens)
-      |> Action.to_effect_attrs()
-      |> Effect.stage_action(AllGuardAgent, :agent)
-      |> Effect.bind_run("run-all")
-
-    ctx = %{agent: AllGuardAgent, opts: [run_id: "run-all", instance_run_lifecycle?: true]}
-
-    assert {:suppress, "blocked by provider guard"} = ActionGuards.check(effect, ctx, [])
-  end
-
-  test "suppression cancels only the owning run's lifecycle work" do
-    first = provider_effect("run-a")
-    second = provider_effect("run-b")
-
-    {:ok, first_transition} = Lifecycle.stage(%State{}, first)
-    {:ok, second_transition} = Lifecycle.stage(first_transition.to, second)
-
-    ctx = %{
-      agent: GuardedAgent,
-      input: Spectre.Input.new("navigate"),
-      opts: [run_id: "run-a", instance_run_lifecycle?: true]
-    }
-
-    assert {:ok, %Result{} = result} = Execution.execute_pending(second_transition.to, ctx)
-    assert result.reply_text == "blocked by provider guard"
-    assert [%Effect{run_id: "run-b", id: second_id}] = result.state.pending_effects
-    assert second_id == second.id
-    assert hd(result.events).effect_id == first.id
-  end
 
   test "protect and after_action metadata retain declaration order" do
     definition = GuardedAgent.__spectre_definition__()
 
     assert Enum.map(definition.protections, & &1.policy) == [:first_policy, :second_policy]
     assert Enum.map(definition.after_actions, & &1.run) == [:first_hook, :second_hook]
-  end
-
-  test "canonical and journal JSON codecs wrap JSONB-hostile binaries" do
-    opaque = <<0, 255, 128, 1>>
-    nul_atom = :erlang.binary_to_atom(<<0>>, :utf8)
-
-    assert {:ok, encoded_value} = Value.encode(%{opaque: opaque})
-    assert {:ok, %{opaque: ^opaque}} = Value.decode(encoded_value)
-    assert {:ok, _json} = Spectre.JSON.encode(encoded_value)
-
-    assert {:ok, encoded_atom} = Value.encode(nul_atom)
-    assert {:ok, ^nul_atom} = Value.decode(encoded_atom)
-    assert {:ok, atom_json} = Spectre.JSON.encode(encoded_atom)
-    refute atom_json =~ "\\u0000"
-
-    assert {:ok, state_json} =
-             Spectre.State.Codec.encode_json(%State{data: %{hostile_atom: nul_atom}})
-
-    refute state_json =~ "\\u0000"
-
-    assert {:ok, %State{data: %{hostile_atom: ^nul_atom}}} =
-             Spectre.State.Codec.decode(state_json)
-
-    {:ok, canonical} =
-      Canonical.new(%{
-        flow: %State{data: %{opaque: opaque}},
-        work: %{},
-        vigil: %{},
-        directive: %{},
-        control: %{},
-        correlations: %{instance_key: "jsonb-regression"},
-        events: %{records: [], ids: %{}}
-      })
-
-    assert {:ok, json} = CanonicalCodec.encode_json(canonical)
-    assert {:ok, restored_canonical} = CanonicalCodec.decode(json)
-    assert {:ok, %State{data: %{opaque: ^opaque}}} = Canonical.fetch(restored_canonical, :flow)
-
-    record =
-      Record.new(
-        agent: __MODULE__,
-        phase: :policy,
-        metadata: %{opaque => :hostile_key, opaque: opaque, nul_atom: nul_atom}
-      )
-
-    persisted = record |> Record.to_json_map() |> Spectre.JSON.encode!() |> Spectre.JSON.decode!()
-
-    assert {:ok, restored_record} = Record.restore(persisted)
-    assert restored_record.phase == :policy
-    assert restored_record.metadata["opaque"] == opaque
-
-    assert restored_record.metadata[
-             "$spectre:binary-key:" <> Base.url_encode64(opaque, padding: false)
-           ] ==
-             "hostile_key"
-
-    assert restored_record.metadata["nul_atom"] == <<0>>
-    assert %DateTime{} = restored_record.occurred_at
   end
 
   test "semantic-cache evidence outranks bag similarity" do
@@ -282,56 +158,6 @@ defmodule SpectreStableReleaseRegressionTest do
     assert second.label == :CACHED_EXAMPLE
     assert_receive {:embedding_regression_call, "second query"}
     refute_receive {:embedding_regression_call, "fixed rule example"}, 50
-  end
-
-  test "the final allowed dispatcher transition can deliver its terminal decision" do
-    effects =
-      Enum.map(1..4, fn step ->
-        :step
-        |> Action.new(args: %{step: step})
-        |> Action.to_effect_attrs()
-        |> Effect.stage_action(DispatcherAgent, :agent)
-        |> Effect.bind_run("dispatcher-run")
-      end)
-
-    # A restored/extension-owned queue can expose more than one sequential
-    # effect for the same lifecycle run. Each execution is one dispatcher step.
-    state = %State{pending_effects: effects, planned_effects: effects}
-
-    result = %Result{
-      input: Spectre.Input.new("navigate"),
-      state: state,
-      effects: effects,
-      metadata: %{lifecycle_run_id: "dispatcher-run"},
-      reply_text: "queued"
-    }
-
-    turn = %Turn{
-      agent: DispatcherAgent,
-      input: result.input,
-      opts: [],
-      result: result,
-      decision: {:needs, hd(state.pending_effects), result}
-    }
-
-    assert {:ok, "%{step: 4}"} = Dispatcher.dispatch(turn, Delivery, test_pid: self())
-    assert_received {:dispatcher_step, 1}
-    assert_received {:dispatcher_step, 2}
-    assert_received {:dispatcher_step, 3}
-    assert_received {:dispatcher_step, 4}
-  end
-
-  test "a nonportable Flow result fails its run without terminating the Instance" do
-    subject = Subject.new("stable-nonportable-#{System.unique_integer([:positive, :monotonic])}")
-
-    instance =
-      start_supervised!({Instance, agent: NonportableAgent, subject: subject, idle: false})
-
-    assert {:error, {:canonical_flow_commit_failed, _reason}} =
-             Instance.ask(instance, "bad state")
-
-    assert Process.alive?(instance)
-    assert %State{data: %{}} = Spectre.state(instance)
   end
 
   test "stable API edge contracts fail closed and match their docs" do
@@ -376,14 +202,6 @@ defmodule SpectreStableReleaseRegressionTest do
       end
       """)
     end
-  end
-
-  defp provider_effect(run_id) do
-    :navigate
-    |> Action.new(via: :lens)
-    |> Action.to_effect_attrs()
-    |> Effect.stage_action(GuardedAgent, :agent)
-    |> Effect.bind_run(run_id)
   end
 
   defp candidate(label, provider, score) do

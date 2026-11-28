@@ -58,7 +58,6 @@ defmodule Spectre.Router do
   """
   @spec route_context(Input.t(), Spectre.Context.t()) ::
           {:ok, Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   def route_context(%Input{} = input, %{agent: agent, state: %State{} = state, opts: opts} = ctx) do
     rules =
@@ -95,7 +94,6 @@ defmodule Spectre.Router do
 
       case route_with_pipeline(context, pipeline(router_opts, rules)) do
         {:ok, %Context{} = context} -> Recorder.record_routing(context)
-        {:inference, %Spectre.Inference.Prepared{} = prepared} -> {:inference, prepared}
         {:error, _reason} = error -> error
       end
     end
@@ -172,7 +170,6 @@ defmodule Spectre.Router do
 
   @spec route_with_pipeline(Context.t(), module() | [Spectre.Pipeline.plug_spec()] | nil) ::
           {:ok, Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   defp route_with_pipeline(%Context{} = context, nil), do: {:ok, context}
 
@@ -194,7 +191,6 @@ defmodule Spectre.Router do
 
   @spec run_mixed_pipeline(Context.t(), [term()]) ::
           {:ok, Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   defp run_mixed_pipeline(%Context{} = context, steps) do
     Enum.reduce_while(steps, {:ok, context}, fn step, {:ok, context} ->
@@ -206,7 +202,6 @@ defmodule Spectre.Router do
 
   @spec run_mixed_step(term(), Context.t()) ::
           {:ok, Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   defp run_mixed_step({:plug, spec}, context), do: Spectre.Pipeline.run(context, [spec])
 
@@ -221,37 +216,21 @@ defmodule Spectre.Router do
   defp reduce_mixed_reply({:ok, %Context{halted?: true}} = result), do: {:halt, result}
   defp reduce_mixed_reply({:ok, %Context{}} = result), do: {:cont, result}
 
-  defp reduce_mixed_reply({:inference, %Spectre.Inference.Prepared{}} = result),
-    do: {:halt, result}
-
   defp reduce_mixed_reply({:error, _reason} = error), do: {:halt, error}
 
   @spec protected_pipeline(Context.t(), (-> term())) ::
           {:ok, Context.t()}
-          | {:inference, Spectre.Inference.Prepared.t()}
           | {:error, term()}
   defp protected_pipeline(%Context{} = context, callback) do
-    result =
-      Call.run(
-        :router,
-        fn -> callback.() |> normalize_pipeline_reply() end,
-        context.opts |> Call.adapter_opts() |> Keyword.put(:purpose, :router_pipeline)
-      )
-
-    case result do
-      {:ok, {:inference, %Spectre.Inference.Prepared{} = prepared}} ->
-        {:inference, prepared}
-
-      other ->
-        other
-    end
+    Call.run(
+      :router,
+      fn -> callback.() |> normalize_pipeline_reply() end,
+      context.opts |> Call.adapter_opts() |> Keyword.put(:purpose, :router_pipeline)
+    )
   end
 
   @spec normalize_pipeline_reply(term()) :: {:ok, Context.t()} | {:error, term()}
   defp normalize_pipeline_reply({:ok, %Context{}} = result), do: result
-
-  defp normalize_pipeline_reply({:inference, %Spectre.Inference.Prepared{} = prepared}),
-    do: {:ok, {:inference, prepared}}
 
   defp normalize_pipeline_reply({:error, _reason} = error), do: error
 

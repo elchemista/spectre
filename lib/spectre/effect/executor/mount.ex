@@ -22,7 +22,7 @@ defmodule Spectre.Effect.Executor.Mount do
       do: raise(ArgumentError, "effect executor options must be a keyword list")
 
     if kind == :action,
-      do: raise(ArgumentError, ":action is owned by Spectre.ActionDispatcher")
+      do: raise(ArgumentError, ":action is reserved for action providers")
 
     %__MODULE__{kind: kind, module: module, opts: opts}
   end

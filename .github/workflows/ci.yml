@@ -113,41 +113,6 @@ jobs:
       - name: Run Dialyzer
         run: mix dialyzer
 
-  performance:
-    name: Instance performance budgets
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      MIX_ENV: test
-      MIX_BUILD_PATH: _build/performance
-      SPECTRE_PERF_TESTS: "1"
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Set up Elixir and Erlang/OTP
-        id: beam
-        uses: erlef/setup-beam@v1
-        with:
-          elixir-version: "1.20.x"
-          otp-version: "29.x"
-
-      - name: Restore performance build cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            deps
-            _build/performance
-          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-performance-${{ hashFiles('mix.lock') }}
-
-      - name: Install dependencies
-        run: mix deps.get
-
-      - name: Run pinned Instance budgets
-        run: mix test test/instance_performance_test.exs --include perf
-
   package:
     name: Package dry-run
     runs-on: ubuntu-24.04
@@ -189,15 +154,11 @@ jobs:
 
       - name: Verify packaged runtime and documentation contracts
         run: |
-          test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/agent.ex.eex"
-          test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/agent_test.exs.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/server_agent.ex.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/server.ex.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/server_agent_test.exs.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.installable/installable.ex.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.installable/installable_test.exs.eex"
-          test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.checkpoint_store/checkpoint_store.ex.eex"
-          test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.checkpoint_store/checkpoint_store_test.exs.eex"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/run.exs"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/core_agents.exs"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/prompts/chat.text.heex"

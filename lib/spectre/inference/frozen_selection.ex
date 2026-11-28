@@ -4,7 +4,7 @@ defmodule Spectre.Inference.FrozenSelection do
 
   The executable model binding is deliberately absent. `model_ref` is a
   digest used to verify that a binding resolved locally at dispatch still
-  denotes the selection committed with the Run.
+  denotes the selected model.
   """
 
   alias Spectre.Inference.ModelIdentity
@@ -49,7 +49,7 @@ defmodule Spectre.Inference.FrozenSelection do
       attempt: selection.attempt,
       # Executable fallback bindings can contain clients or credentials. The
       # durable selection keeps only their stable identities; live retries
-      # resolve the actual binding again through the Instance runtime opts.
+      # resolve the actual binding again from the local provider options.
       fallback_chain: Enum.map(selection.fallback_chain, &model_ref/1),
       metadata: portable_metadata(selection.metadata)
     }

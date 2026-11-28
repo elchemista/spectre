@@ -1,30 +1,14 @@
-# Retained Instance/Run compatibility
+# Migrating an Instance application
 
-Spectre 0.4 retains the Instance/Run runtime and its documented APIs for existing
-applications. New AgentServer applications use a different owner, checkpoint and
-GAM execution loop. Installing 0.4 does not automatically migrate an old effect
-or convert a persisted checkpoint. Start with [Migration](MIGRATING_TO_0_4.md).
+The current development version runs conversations through AgentServer. It removes the Instance, Session, Run, Work and Vigil runtimes and the associated definition activation and reflection APIs.
 
-The compatibility guides remain in the repository under `docs/legacy/`. They are
-kept out of the primary 0.4 guide navigation and package documentation.
-
-## Find the contract for an existing application
-
-| Concern | Retained guide |
+| Previous entry point | Migration |
 | --- | --- |
-| Earlier tutorial and ownership model | [0.3 tutorial](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/GETTING_STARTED_0_3.md), [architecture](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/ARCHITECTURE_0_3.md) |
-| Instances, Runs and Work/Vigil | [Instances](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/INSTANCES.md), [Runs](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/RUNS.md), [Operations](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/OPERATIONS.md) |
-| Canonical Definitions and activation | [Definitions](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/CANONICAL_DEFINITIONS.md), [Store](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/DEFINITION_STORE.md), [Identity](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/IDENTITY_ACTIVATION.md) |
-| Governed definition changes and Skill state | [Governance](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/GOVERNANCE.md), [Skill state](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/SKILL_STATE.md), [Runtime Skills](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/RUNTIME_SKILLS.md) |
-| Required receipts and legacy journal | [Receipts](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/RECEIPTS.md), [Journal](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/JOURNAL.md) |
-| Deployment, ownership and offline erasure | [Production](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/PRODUCTION_0_3.md), [Data lifecycle](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/DATA_LIFECYCLE.md), [Erasure](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/ERASURE.md) |
-| Adapter conformance and immutable formats | [Foundation](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/FOUNDATION_CONFORMANCE.md), [Testing](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/TESTING_0_3.md) |
+| `Spectre.instance` and `ensure_instance` | Bind the Agent with `server:` and call `Spectre.summon(agent: Agent, subject: subject, consumer: consumer)`. |
+| `ask`, `turn` and `stream` | Submit input with `Spectre.Server.input/2` and receive responses through the configured consumer. |
+| `execute`, policy continuations and direct effects | Implement Server callbacks and declare consequential operations through managed GAM. |
+| Work and Vigil controllers | Port the application workflow to Server callbacks or supervised Activities. |
 
-[The archive index](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/README.md)
-links earlier authoring guides and version-specific migrations. Apply historical
-upgrade steps only to their stated source format. Keep immutable compatibility
-fixtures unchanged and rehearse recovery with the same adapter contracts.
+Existing Instance checkpoints require an application-specific data migration. AgentServer checkpoint migration covers the Server format. Keep a dependency pin to the release that currently runs your application until its integrations and data have been migrated. Pulse and Ledger integrations that still call Instance APIs also need to move to AgentServer.
 
-For current Server callbacks, storage, consent and diagnostics, use
-[Server](AGENT_SERVER.md), [Managed GAM](MANAGED_GAM.md),
-[Domain storage](DOMAIN_STORAGE.md) and [Production](PRODUCTION.md).
+See the [migration walkthrough](MIGRATING_TO_0_4.md), [Server recovery](AGENT_SERVER.md#checkpoints-and-reconciliation) and [archived Instance reference](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/README.md).

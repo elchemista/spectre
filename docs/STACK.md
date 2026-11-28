@@ -398,10 +398,6 @@ configuration. For subject-isolated memory, the Server and admitted executor
 must resolve the same named runtime and the executor must use the authenticated
 partition frozen by the host candidate. See [Memory](MEMORY.md).
 
-The retained Instance runtime also accepts `stack_runtime:`. Its older nested
-options, metadata filtering and ownership rules are documented in the legacy
-API/reference pages; they are not a Server checkpoint migration mechanism.
-
 ## Journal identity
 
 When a Journal recorder is configured, routing, runtime, persistence, and

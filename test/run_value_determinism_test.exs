@@ -3,13 +3,8 @@ defmodule SpectreRunValueDeterminismTest do
 
   alias Spectre.Run.Value
 
-  @instance_fixture Path.expand(
-                      "fixtures/compatibility/0.3.0/instance-v2.json",
-                      __DIR__
-                    )
   @state_fixture Path.expand("fixtures/compatibility/0.1.6/state-v5.json", __DIR__)
 
-  @instance_digest "530073ac9229e8a393a34a8d86010a3d2e928da5e37960e1538c70090b188a9f"
   @state_digest "de63f859b1814a815a7e7a83baa20a1990cb73cbaab784b85d2b8afb85602b6c"
 
   @child_script ~S"""
@@ -39,10 +34,10 @@ defmodule SpectreRunValueDeterminismTest do
     end
   end
 
-  [order, instance_path, state_path] = System.argv()
+  [order, state_path] = System.argv()
 
   spectre_module_names = [
-    "Elixir.Spectre.Foundation.Conformance",
+    "Elixir.Spectre.Canonical.Value",
     "Elixir.Spectre.Run.Value",
     "Elixir.Spectre.Stack.Value",
     "Elixir.Spectre.State.Codec"
@@ -53,11 +48,10 @@ defmodule SpectreRunValueDeterminismTest do
       do: raise("Spectre module loaded before child atom-order setup: #{module_name}")
   end)
 
-  instance_checkpoint = File.read!(instance_path)
   state_checkpoint = File.read!(state_path)
 
   fixture_atom_names =
-    [instance_checkpoint, state_checkpoint]
+    [state_checkpoint]
     |> Enum.flat_map(fn checkpoint ->
       checkpoint
       |> Spectre.JSON.decode!()
@@ -80,22 +74,16 @@ defmodule SpectreRunValueDeterminismTest do
       {String.to_existing_atom(name), %{"name" => name}}
     end)
 
-  [foundation, _run_value, stack_value, _state_codec] =
+  [canonical_value, _run_value, stack_value, state_codec] =
     Enum.map(spectre_module_names, &String.to_atom/1)
 
-  {:ok, instance_report} =
-    apply(foundation, String.to_atom("verify_instance_checkpoint"), [
-      instance_checkpoint,
-      "instance-v2:fixture"
-    ])
-
-  {:ok, state_report} =
-    apply(foundation, String.to_atom("verify_state"), [state_checkpoint])
+  {:ok, state} = apply(state_codec, :decode, [state_checkpoint])
+  {:ok, encoded} = apply(state_codec, :encode, [state])
+  state_digest = apply(canonical_value, :digest!, [encoded])
 
   stack_digest = apply(stack_value, String.to_atom("digest"), [large_atom_map])
-  digest_key = String.to_existing_atom("digest")
 
-  result = [Map.fetch!(instance_report, digest_key), Map.fetch!(state_report, digest_key), stack_digest]
+  result = [state_digest, stack_digest]
   payload = result |> :erlang.term_to_binary([:deterministic]) |> Base.encode64()
   IO.puts("SPECTRE_RUN_VALUE_DETERMINISM=" <> payload)
   """
@@ -124,7 +112,7 @@ defmodule SpectreRunValueDeterminismTest do
     reverse = run_in_fresh_beam!("reverse")
 
     assert forward == reverse
-    assert [@instance_digest, @state_digest, stack_digest] = forward
+    assert [@state_digest, stack_digest] = forward
     assert byte_size(stack_digest) == 64
   end
 
@@ -139,7 +127,6 @@ defmodule SpectreRunValueDeterminismTest do
           @child_script,
           "--",
           order,
-          @instance_fixture,
           @state_fixture
         ]
 

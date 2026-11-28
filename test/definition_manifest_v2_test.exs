@@ -249,6 +249,31 @@ defmodule SpectreDefinitionManifestV2Test do
              Enum.find(snapshot, &(&1.schema_ref == "spectre.future.authority/1"))
   end
 
+  test "a retired change surface cannot silently lose its constraints" do
+    schema = "spectre.definition.change-surface/1"
+    canonical = Definition.canonical!(Agent)
+
+    component =
+      Component.new!(
+        component_type: :change_surface,
+        schema_ref: schema,
+        criticality: :must_understand,
+        payload: %{}
+      )
+
+    assert {:error, {:unknown_must_understand_component, ^schema}} =
+             ContractRegistry.validate(ContractRegistry.default(), %{
+               canonical
+               | components: [component | canonical.components]
+             })
+
+    assert_raise ArgumentError, ~r/unsupported definition component/, fn ->
+      Definition.new(change_surface: %{})
+    end
+
+    assert Definition.new(change_surface: nil) == Definition.new([])
+  end
+
   test "trusted validators are registered out of band and failure-safe" do
     component =
       Component.new!(

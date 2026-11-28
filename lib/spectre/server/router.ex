@@ -61,7 +61,6 @@ defmodule Spectre.Server.Router do
     opts =
       agent.__spectre_config__()
       |> Keyword.merge(opts)
-      |> Keyword.put(:instance_run_lifecycle?, false)
       |> Keyword.put_new(
         :regex_strength,
         Keyword.get(agent.__spectre_router__(), :regex_strength, :hard)

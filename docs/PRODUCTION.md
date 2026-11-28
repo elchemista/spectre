@@ -139,6 +139,6 @@ pins, then rehearse backup/restore and ambiguous-effect reconciliation using the
 production adapters. [Testing](TESTING.md) and [Release checks](RELEASE_0_4.md)
 list the commands and handoff.
 
-Retained Instance/Run deployments have different checkpoint, receipt, ownership
+Older Instance/Run deployments have different checkpoint, receipt, ownership
 and erasure contracts. Use the [compatibility reference](COMPATIBILITY.md) for
 those runbooks rather than applying them to a Server checkpoint.

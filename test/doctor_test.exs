@@ -29,60 +29,9 @@ defmodule SpectreDoctorTest.Stack do
   install(SpectreDoctorTest.Package)
 end
 
-defmodule SpectreDoctorTest.CheckpointStore do
-  @moduledoc false
-  @behaviour Spectre.Instance.CheckpointStore
-  @impl true
-  def load(_ref, _opts), do: raise("doctor must not read")
-  @impl true
-  def compare_and_swap(_ref, _checkpoint, _expected, _revision, _opts),
-    do: raise("doctor must not write")
-end
-
-defmodule SpectreDoctorTest.EmptyCheckpointStore do
-  @moduledoc false
-end
-
-defmodule SpectreDoctorTest.ErasureReadyCheckpointStore do
-  @moduledoc false
-  @behaviour Spectre.Instance.CheckpointStore
-  def load(_ref, _opts), do: raise("doctor must not read")
-
-  def compare_and_swap(_ref, _checkpoint, _expected, _revision, _opts),
-    do: raise("doctor must not write")
-
-  def erase(_ref, _request, _opts), do: raise("doctor must not erase")
-  def erasure_status(_ref, _opts), do: raise("doctor must not read markers")
-end
-
-defmodule SpectreDoctorTest.ErasureReadyJournalStore do
-  @moduledoc false
-  @behaviour Spectre.Journal.Store
-  def append(_record, _opts), do: raise("doctor must not append")
-  def erase_instance(_ref, _opts), do: raise("doctor must not erase journal")
-end
-
-defmodule SpectreDoctorTest.ErasureReadyReceiptSink do
-  @moduledoc false
-  @behaviour Spectre.Receipt.Sink
-  def append(_envelope, _opts), do: raise("doctor must not append receipts")
-  def lookup(_id, _opts), do: raise("doctor must not read receipts")
-  def delete_payload(_ref, _opts), do: raise("doctor must not erase payloads")
-end
-
 defmodule SpectreDoctorTest.Agent do
   @moduledoc false
   use Spectre.Agent, id: :doctor_agent, version: 1, stack: SpectreDoctorTest.Stack
-
-  checkpoint_store(SpectreDoctorTest.CheckpointStore,
-    diagnostic_marker: "super-secret-store-option"
-  )
-end
-
-defmodule SpectreDoctorTest.BrokenAgent do
-  @moduledoc false
-  use Spectre.Agent, id: :doctor_broken_agent, version: 1
-  checkpoint_store(SpectreDoctorTest.EmptyCheckpointStore)
 end
 
 defmodule SpectreDoctorTest.SecurityProvider do
@@ -237,7 +186,6 @@ defmodule SpectreDoctorTest do
   alias Mix.Tasks.Spectre.Doctor, as: DoctorTask
   alias Spectre.Doctor
   alias Spectre.Doctor.Report
-  alias Spectre.Operation.Delivery.Consent
 
   setup do
     shell = Mix.shell()
@@ -249,47 +197,18 @@ defmodule SpectreDoctorTest do
     assert {:ok, report} =
              Doctor.run(agent: SpectreDoctorTest.Agent, packages: [SpectreDoctorTest.Package])
 
-    assert report.status == :warning
+    assert report.status == :ok
     checks = Map.new(report.checks, &{&1.id, &1})
-    assert checks["foundation.contract"].code == :foundation_contract_valid
     assert checks["agent.definition"].code == :agent_definition_valid
     assert checks["agent.manifest"].code == :agent_manifest_verified
     assert checks["stack.compatibility"].code == :stack_definition_valid
     assert checks["packages.compatibility"].code == :packages_matrix_valid
-    assert checks["checkpoint_store.config"].code == :checkpoint_store_callbacks_valid
-    assert checks["privacy.checkpoint_erasure"].code == :checkpoint_erasure_unsupported
-    assert checks["privacy.journal_erasure"].code == :journal_erasure_not_configured
-
-    assert checks["privacy.receipt_payload_erasure"].code ==
-             :receipt_payload_erasure_not_configured
-
-    refute Map.has_key?(checks, "foundation.roundtrip")
     refute Enum.any?(Map.keys(checks), &String.starts_with?(&1, "ecosystem."))
 
     json = Report.format(report, :json)
     refute json =~ "super-secret"
     refute json =~ "doctor must not"
-    assert Spectre.JSON.decode!(json)["status"] == "warning"
-  end
-
-  test "privacy posture verifies erasure callbacks without invoking adapters" do
-    assert {:ok, report} =
-             Doctor.run(
-               checkpoint_store: SpectreDoctorTest.ErasureReadyCheckpointStore,
-               journal: SpectreDoctorTest.ErasureReadyJournalStore,
-               receipt_sink: SpectreDoctorTest.ErasureReadyReceiptSink
-             )
-
-    assert %{status: :ok, code: :checkpoint_erasure_ready} =
-             find(report, "privacy.checkpoint_erasure")
-
-    assert %{status: :ok, code: :journal_erasure_ready} =
-             find(report, "privacy.journal_erasure")
-
-    assert %{status: :ok, code: :receipt_payload_erasure_ready} =
-             find(report, "privacy.receipt_payload_erasure")
-
-    refute Report.format(report, :json) =~ "doctor must not"
+    assert Spectre.JSON.decode!(json)["status"] == "ok"
   end
 
   test "failures and option validation expose stable codes without reasons" do
@@ -303,33 +222,19 @@ defmodule SpectreDoctorTest do
     assert %{code: :packages_matrix_invalid} = find(crashing, "packages.compatibility")
     refute Report.format(crashing, :json) =~ "super-secret-package-callback"
 
-    assert {:ok, broken_store} =
-             Doctor.run(checkpoint_store: SpectreDoctorTest.EmptyCheckpointStore)
-
-    assert %{code: :checkpoint_store_load_missing} =
-             find(broken_store, "checkpoint_store.config")
-
     missing_agent = Module.concat(__MODULE__, MissingAgent)
     assert {:ok, invalid_agent} = Doctor.run(agent: missing_agent)
     assert %{status: :error, code: :agent_not_loaded} = find(invalid_agent, "agent.definition")
 
     assert {:error, :unknown_doctor_options} = Doctor.run(satellites: [secret: "hidden"])
     assert {:error, {:invalid_doctor_option, :packages}} = Doctor.run(packages: %{})
-    assert {:error, {:invalid_doctor_option, :consents}} = Doctor.run(consents: %{})
+    assert {:error, :unknown_doctor_options} = Doctor.run(consents: %{})
     assert {:error, :invalid_doctor_options} = Doctor.run([:not_a_keyword])
   end
 
-  test "security diagnostics report planner, egress, sanitization, and consent gaps" do
-    consent =
-      Consent.new(
-        id: "doctor-unbounded-consent",
-        subject_id: "subject-one",
-        destination: :inbox,
-        granted_at: 10
-      )
-
+  test "security diagnostics report planner, egress and sanitization gaps" do
     assert {:ok, report} =
-             Doctor.run(agent: SpectreDoctorTest.SecurityAgent, consents: [consent])
+             Doctor.run(agent: SpectreDoctorTest.SecurityAgent)
 
     assert report.status == :warning
 
@@ -350,18 +255,6 @@ defmodule SpectreDoctorTest do
 
     assert %{status: :warning, code: :reply_sanitization_disabled} =
              find(report, "agent.reply_sanitization")
-
-    assert %{
-             status: :warning,
-             code: :delivery_consent_expiry_missing,
-             details: %{consent_count: 1, unbounded_count: 1}
-           } = find(report, "delivery.consent_expiry")
-
-    expiring = %{consent | expires_at: 20}
-    assert {:ok, expiring_report} = Doctor.run(consents: [expiring])
-
-    assert %{status: :ok, code: :delivery_consents_expiring} =
-             find(expiring_report, "delivery.consent_expiry")
 
     assert {:ok, bounded} = Doctor.run(agent: SpectreDoctorTest.BoundedSecurityAgent)
 
@@ -398,22 +291,6 @@ defmodule SpectreDoctorTest do
                closure_scope: :declared_object_schemas
              }
            } = find(permissive_schema, "agent.planner_action_schema")
-
-    assert {:ok, invalid_consent} =
-             Doctor.run(
-               consents: [
-                 %{
-                   id: "invalid-consent",
-                   subject_id: "subject-one",
-                   destination: :inbox,
-                   granted_at: 10,
-                   expires_at: 5
-                 }
-               ]
-             )
-
-    assert %{status: :error, code: :delivery_consents_invalid} =
-             find(invalid_consent, "delivery.consent_expiry")
   end
 
   test "Report contract v1 is fixture-pinned, redacted, and strict-aware" do
@@ -465,7 +342,7 @@ defmodule SpectreDoctorTest do
     end
 
     assert_raise Mix.Error, ~r/\[spectre_doctor_failed\]/, fn ->
-      DoctorTask.run(["--agent", "SpectreDoctorTest.BrokenAgent"])
+      DoctorTask.run(["--agent", "SpectreDoctorTest.CrashingPackage"])
     end
   end
 

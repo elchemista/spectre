@@ -3,11 +3,8 @@ defmodule Spectre.AgentRef do
   Stable logical identity of a Spectre Agent.
 
   An Agent reference is process-, node-, Definition-, and Stack-independent.
-  The compiled module, declared Definition version, and Stack digest are kept
-  only as resolver hints for the 0.2 boundary; they never participate in the
-  stable key. `legacy_key/1` exposes the former key explicitly so a
-  Checkpoint Store can perform a controlled migration instead of silently
-  creating or merging Instances.
+  The compiled module, declared version and Stack digest are resolver hints.
+  The subject-scoped AgentServer registry uses only the stable logical key.
   """
 
   alias Spectre.Definition
@@ -86,25 +83,11 @@ defmodule Spectre.AgentRef do
     |> validate!()
   end
 
-  @doc "Returns the stable opaque key used by Instance routing and storage."
+  @doc "Returns the stable opaque key used by the AgentServer registry."
   @spec key(t()) :: String.t()
   def key(%__MODULE__{} = ref) do
     ref = validate!(ref)
     Value.token("agent-ref-v2", {@schema_version, ref.id})
-  end
-
-  @doc """
-  Returns the pre-0.2.3 key when the resolver hints needed to reproduce it are
-  present.
-
-  The legacy key is never selected automatically as the current identity.
-  It exists only for explicit Checkpoint Store migration.
-  """
-  @spec legacy_key(t()) :: {:ok, String.t()} | {:error, term()}
-  def legacy_key(%__MODULE__{} = ref) do
-    with :ok <- validate!(ref) |> legacy_source_available() do
-      {:ok, Value.token("agent-ref", {ref.id, ref.definition, ref.version, ref.stack_digest})}
-    end
   end
 
   @doc "Returns the portable stable identity without making source hints authoritative."
@@ -246,13 +229,6 @@ defmodule Spectre.AgentRef do
     do: {:error, :agent_ref_source_version_missing}
 
   defp validate_source_pair(%__MODULE__{}), do: :ok
-
-  defp legacy_source_available(%__MODULE__{definition: definition, version: version})
-       when is_atom(definition) and not is_nil(definition) and is_integer(version) and version > 0,
-       do: :ok
-
-  defp legacy_source_available(%__MODULE__{}),
-    do: {:error, :legacy_agent_ref_source_unavailable}
 
   defp shape(value), do: Spectre.ValueShape.of(value, [:map, :list, :binary, :tuple])
 end

@@ -393,8 +393,7 @@ and metadata as application data when logging. Test deterministic fixtures with
 ### Router plugs and custom pipelines
 
 A plug implements `Spectre.Router.Plug`: `init(keyword)` returns its state;
-`call(context, state)` returns `{:cont, context}`, `{:halt, context}`,
-`{:inference, prepared}` or `{:error, reason}`. Plugs work with the full router
+`call(context, state)` returns `{:cont, context}`, `{:halt, context}` or `{:error, reason}`. Plugs work with the full router
 context and are trusted application code. Use a native adapter for the narrower
 read-only evidence contract.
 
@@ -416,8 +415,7 @@ router pipeline: MyApp.SupportPipeline
 ```
 
 An explicit `pipeline:` owns the complete ordering; generated stages are not
-appended. It accepts a pipeline module with `call/1` returning `{:ok, context}`,
-`{:inference, prepared}` or `{:error, reason}`, or a list of plug modules and
+appended. It accepts a pipeline module with `call/1` returning `{:ok, context}` or `{:error, reason}`, or a list of plug modules and
 `{module, opts}` specs. Include the arbitration/terminalization stages you need.
 For a native adapter in a custom pipeline, register it with `strategies:` and
 call `Spectre.Router.Adapter.run(context, :commands)` from a plug.
@@ -434,7 +432,7 @@ Return `{:ok, route}`, `{:llm, arbitration}`, `{:clarify, text}` or
 arbitration.labels)` to convert a chosen candidate. The same arbitrator runs
 again after LLM evidence is added, so it must handle that second decision and
 empty candidate lists. The [detailed arbitration reference](https://github.com/elchemista/spectre/blob/109684e/docs/legacy/ROUTING_0_3.md#custom-arbitrator)
-contains further examples; its older handler bodies use the compatibility runtime.
+contains further examples; its older handler bodies require the historical runtime.
 
 ## Evaluate without running a handler
 

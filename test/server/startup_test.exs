@@ -16,6 +16,17 @@ defmodule Spectre.Server.StartupTest do
     end
   end
 
+  defmodule Unbound do
+    use Spectre.Agent
+  end
+
+  test "an unbound Agent cannot start a legacy owner" do
+    assert {:error, {:agent_server_binding_required, Unbound}} = Spectre.summon(agent: Unbound)
+
+    assert {:error, {:agent_server_binding_required, Unbound}} =
+             Spectre.summon(Spectre.Server.Supervisor, Unbound, subject: "unbound")
+  end
+
   test "both public summon forms select the new owner from the Agent binding" do
     {:ok, supervisor} = start_supervised({DynamicSupervisor, strategy: :one_for_one})
     assert {:ok, server} = Spectre.summon(supervisor, Definition, consumer: self())

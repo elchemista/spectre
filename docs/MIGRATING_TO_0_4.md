@@ -32,9 +32,7 @@ the host's declared consequences**. The kernel follows the
 | Direct package or legacy planner integration | Declare scoped tools with `Spectre.Integration`. Use package descriptor helpers where the package supplies them. |
 | Instance checkpoint/Run continuation | Server checkpoint + command outbox and GAM journal; no automatic format conversion |
 
-These are authoring changes, not a claim that all older modules were removed.
-Existing Instance/Run APIs remain for compatibility. An application still using
-them has not automatically moved to the Server/GAM loop.
+The current source removes the Instance and Run execution APIs. Port each caller before updating its Spectre dependency. Keep legacy checkpoints with the release that wrote them until the application has migrated its data.
 
 ## What remains
 
@@ -274,5 +272,4 @@ Governed proposals from new Activities use the same Domain.
 default. This prevents an approximate cache/classifier hit from replacing a
 command such as “mappa memoria”. Route `strength:`/`regex_strength:` declarations
 can explicitly weaken a rule; `router regex_strength: :weak` keeps the old
-normal-rule precedence for the new Server. The legacy 0.3 routing entry point
-keeps its previous defaults.
+normal-rule precedence for the Server.

@@ -144,8 +144,4 @@ connected deliberately by the host.
 
 ## Migration boundary
 
-0.4 does not remove every historical module. `Instance`, `Run`, the older
-`turn`/`execute` APIs and their documents remain for compatibility. Their
-checkpoints are not Server checkpoints and their policy DSL is not a GAM
-mandate. New applications use [Getting started](GETTING_STARTED.md); existing
-applications follow [Migration](MIGRATING_TO_0_4.md).
+AgentServer owns the conversation. Applications that called Instance, Run, `turn` or `execute` must migrate their callbacks and persisted data before upgrading. See [Migration](MIGRATING_TO_0_4.md) and [Getting started](GETTING_STARTED.md).

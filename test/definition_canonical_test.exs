@@ -57,22 +57,6 @@ defmodule SpectreDefinitionCanonicalTest.UnsafePromptAgent do
   inject(:unsafe, into: :instructions)
 end
 
-defmodule SpectreDefinitionCanonicalTest.AuditV2 do
-  @moduledoc false
-  @behaviour Spectre.Projection
-
-  alias Spectre.Definition.Canonical
-
-  @impl true
-  def id, do: "spectre.projection.audit"
-
-  @impl true
-  def version, do: 2
-
-  @impl true
-  def project(canonical, _opts), do: {:ok, Canonical.to_data(canonical)}
-end
-
 defmodule SpectreDefinitionCanonicalTest.InvalidProjection do
   @moduledoc false
   def id, do: :invalid
@@ -87,12 +71,8 @@ defmodule SpectreDefinitionCanonicalTest do
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Component
   alias Spectre.Definition.Ref
-  alias Spectre.Projection
-  alias Spectre.Projection.Audit
   alias Spectre.Prompt.Fragment
   alias SpectreDefinitionCanonicalTest.Agent
-  alias SpectreDefinitionCanonicalTest.AuditV2
-  alias SpectreDefinitionCanonicalTest.InvalidProjection
   alias SpectreDefinitionCanonicalTest.UnsafePromptAgent
 
   test "release identifies the complete reflective runtime" do
@@ -393,34 +373,6 @@ defmodule SpectreDefinitionCanonicalTest do
                source: %{},
                trust: :data
              })
-  end
-
-  test "Audit projection is exact and generator identity participates in its digest" do
-    canonical = Canonical.lower!(Agent)
-
-    assert {:ok, audit} = Projection.generate(canonical)
-    assert audit.content == Canonical.to_data(canonical)
-    assert audit.generator_id == Audit.id()
-    assert audit.generator_version == Audit.version()
-    assert audit.definition_ref == Canonical.ref(canonical)
-    assert :ok = Projection.verify(audit, canonical)
-
-    assert {:ok, with_evidence} = Projection.generate(canonical, Audit, evidence: %{case: 1})
-    assert with_evidence.input_evidence_digest
-    refute with_evidence.digest == audit.digest
-
-    assert {:ok, changed_generator} = Projection.generate(canonical, AuditV2)
-    assert changed_generator.content == audit.content
-    refute changed_generator.digest == audit.digest
-
-    tampered = %{audit | digest: String.duplicate("0", 64)}
-    assert {:error, :projection_digest_mismatch} = Projection.verify(tampered, canonical)
-
-    assert {:error, {:invalid_projection_generator_id, InvalidProjection, :invalid}} =
-             Projection.generate(canonical, InvalidProjection)
-
-    assert {:error, {:invalid_projection_generator, String}} =
-             Projection.generate(canonical, String)
   end
 
   defp contains_runtime_value?(value)

@@ -27,36 +27,20 @@ defmodule SpectreInferenceCoreEdgeContractTest do
   use ExUnit.Case, async: true
 
   alias Spectre.Determinism
-  alias Spectre.Effect
-  alias Spectre.Inference.Budget
-  alias Spectre.Inference.BudgetSnapshot
   alias Spectre.Inference.Constraints
   alias Spectre.Inference.Descriptor
-  alias Spectre.Inference.Event
-  alias Spectre.Inference.Events
   alias Spectre.Inference.Failure
   alias Spectre.Inference.FrozenSelection
   alias Spectre.Inference.IncrementalSanitizer
   alias Spectre.Inference.Profile
-  alias Spectre.Inference.Progress
   alias Spectre.Inference.Request
   alias Spectre.Inference.Response
   alias Spectre.Inference.Selection
-  alias Spectre.Inference.StreamEvent
   alias Spectre.Input
   alias Spectre.Input.Source, as: InputSource
-  alias Spectre.Invocation
   alias Spectre.Prompt.Plan
   alias Spectre.Route
-  alias Spectre.Run
-  alias Spectre.Run.InferenceContinuation
-  alias Spectre.Run.Value, as: RunValue
-  alias Spectre.State
-  alias Spectre.Subject
-
   @source SpectreInferenceCoreEdgeContractTest.Source
-  @agent SpectreInferenceCoreEdgeContractTest.Agent
-
   describe "the deterministic boundary port" do
     test "uses normal clock and random sources outside an active capture" do
       assert is_integer(Determinism.system_time(:millisecond))
@@ -382,40 +366,6 @@ defmodule SpectreInferenceCoreEdgeContractTest do
       assert {:error, :invalid_input_source} = Input.validate(%Input{source: :legacy})
     end
 
-    test "observer subscriptions share the committed operation event lane" do
-      ref = Spectre.Instance.Ref.new(@agent, Subject.new("inference-events-edge"))
-
-      assert {:ok, _registration} = Events.subscribe(ref)
-      assert :ok = Events.unsubscribe(ref)
-    end
-
-    test "budget snapshots retain unlimited fields and reject malformed accounting" do
-      snapshot =
-        BudgetSnapshot.new(
-          inference_id: "inference",
-          attempt_id: "attempt",
-          remaining: %{output_tokens: nil}
-        )
-
-      assert :ok = BudgetSnapshot.validate(snapshot)
-
-      assert_raise ArgumentError, ~r/invalid budget snapshot/, fn ->
-        BudgetSnapshot.new(
-          inference_id: "inference",
-          attempt_id: "attempt",
-          remaining: :unbounded
-        )
-      end
-
-      budget = Budget.new("inference")
-
-      assert {:error, :invalid_inference_budget_accounting} =
-               Budget.validate(%{budget | reservations: %{"attempt" => :invalid}})
-
-      assert {:error, :invalid_inference_budget_accounting} =
-               Budget.validate(%{budget | settlements: %{"attempt" => :invalid}})
-    end
-
     test "constraint merging keeps existing optional limits when the stronger layer omits them" do
       base =
         Constraints.new(
@@ -435,47 +385,7 @@ defmodule SpectreInferenceCoreEdgeContractTest do
              } = Constraints.merge(base, %Constraints{})
     end
 
-    test "observer values validate constructor failures and optional fences" do
-      progress = progress()
-
-      assert {:error, :invalid_inference_progress_identity} =
-               Progress.validate(%{progress | inference_id: ""})
-
-      assert_raise ArgumentError, ~r/invalid inference progress/, fn ->
-        Progress.new(progress_opts(state: :invalid))
-      end
-
-      event =
-        Event.new(:terminal_committed,
-          instance_key: "instance",
-          inference_id: "inference",
-          invocation_id: "invocation",
-          canonical_revision: 1,
-          timestamp: 1
-        )
-
-      assert :ok = Event.validate(event)
-
-      assert_raise ArgumentError, ~r/invalid inference event/, fn ->
-        Event.new(:progress_committed, progress,
-          instance_key: "",
-          canonical_revision: 1,
-          timestamp: 1
-        )
-      end
-
-      assert_raise ArgumentError, ~r/invalid inference event/, fn ->
-        Event.new(:stream_interrupted,
-          instance_key: "instance",
-          inference_id: "inference",
-          invocation_id: "invocation",
-          canonical_revision: 1,
-          timestamp: -1
-        )
-      end
-    end
-
-    test "responses and stream events reject untrusted runtime shapes" do
+    test "responses reject untrusted runtime shapes" do
       assert {:error, :invalid_inference_response} = Response.validate(:invalid)
 
       assert {:error, :invalid_inference_response_selection} =
@@ -483,40 +393,6 @@ defmodule SpectreInferenceCoreEdgeContractTest do
 
       assert {:error, :invalid_inference_response_usage} =
                Response.validate(%Response{text: "ok", usage: %{input_tokens: self()}})
-
-      assert {:error, :invalid_stream_event} = StreamEvent.validate(:invalid)
-
-      valid_event =
-        StreamEvent.new(:delta,
-          inference_id: "inference",
-          invocation_id: "invocation",
-          attempt_id: "attempt",
-          run_revision: 1,
-          generation: "generation",
-          dispatch_id: "dispatch",
-          control_revision: 0,
-          stream_epoch: "epoch",
-          sequence: 1,
-          payload: "text"
-        )
-
-      assert {:error, :invalid_stream_event_usage_quality} =
-               StreamEvent.validate(%{valid_event | usage_quality: :guessed})
-
-      assert_raise ArgumentError, ~r/invalid stream event/, fn ->
-        StreamEvent.new(:delta,
-          inference_id: "inference",
-          invocation_id: "invocation",
-          attempt_id: "attempt",
-          run_revision: 1,
-          generation: "generation",
-          dispatch_id: "dispatch",
-          control_revision: 0,
-          stream_epoch: "epoch",
-          sequence: 1,
-          payload: :not_text
-        )
-      end
     end
 
     test "request builders normalize explicit and source-derived modalities" do
@@ -556,87 +432,6 @@ defmodule SpectreInferenceCoreEdgeContractTest do
       assert Profile.compatible?(profile, constrained, [profile])
     end
 
-    test "continuations validate optional selection, budget, and history fences" do
-      descriptor = Descriptor.from_request(request("continuation-defaults"))
-      continuation = InferenceContinuation.new(descriptor)
-
-      assert continuation.frozen_selection == nil
-      assert :ok = InferenceContinuation.validate(continuation)
-
-      assert_raise ArgumentError, ~r/invalid inference continuation/, fn ->
-        InferenceContinuation.new(%{descriptor | id: ""})
-      end
-
-      {_run, selected} = inference_context("continuation-fences")
-
-      mismatched_selection = %{
-        selected.frozen_selection
-        | request_id: "another-inference"
-      }
-
-      assert {:error, :inference_selection_fence_mismatch} =
-               InferenceContinuation.validate(%{
-                 selected
-                 | frozen_selection: mismatched_selection
-               })
-
-      invalid_selection = %{selected.frozen_selection | request_id: ""}
-
-      assert {:error, :invalid_frozen_selection_request_id} =
-               InferenceContinuation.validate(%{selected | frozen_selection: invalid_selection})
-
-      assert {:error, :inference_budget_id_mismatch} =
-               InferenceContinuation.validate(%{
-                 selected
-                 | budget: Budget.new("another-inference")
-               })
-
-      assert {:error, :invalid_inference_budget} =
-               InferenceContinuation.validate(%{selected | budget: :invalid})
-
-      assert {:error, :invalid_inference_previous_attempts} =
-               InferenceContinuation.validate(%{selected | previous_attempts: :invalid})
-    end
-
-    test "the portable Run codec rejects malformed nested tags without creating atoms" do
-      assert {:error, {:unknown_run_value_tag, "unknown"}} =
-               RunValue.decode(%{
-                 "$spectre" => "map",
-                 "entries" => [[1, %{"$spectre" => "unknown"}]]
-               })
-
-      missing_module = Module.concat(__MODULE__, MissingPortableStruct) |> Atom.to_string()
-
-      assert {:error, {:unknown_run_module, ^missing_module}} =
-               RunValue.decode(%{
-                 "$spectre" => "struct",
-                 "module" => missing_module,
-                 "fields" => %{}
-               })
-
-      assert {:ok, empty_fields} = RunValue.encode(%{})
-
-      assert {:error,
-              {:invalid_run_struct, "Elixir.SpectreInferenceCoreEdgeContractTest",
-               UndefinedFunctionError}} =
-               RunValue.decode(%{
-                 "$spectre" => "struct",
-                 "module" => "Elixir.SpectreInferenceCoreEdgeContractTest",
-                 "fields" => empty_fields
-               })
-
-      assert {:error, {:invalid_encoded_run_list, {:improper_tail, 1}}} =
-               RunValue.prepare([:head | :tail])
-
-      assert {:error, {:unknown_run_value_tag, "unknown"}} =
-               RunValue.decode(%{"plain" => %{"$spectre" => "unknown"}})
-
-      assert {:error, {:invalid_encoded_run_binary, "%"}} =
-               RunValue.decode(%{"$spectre" => "binary", "value" => "%"})
-
-      assert {:error, {:invalid_encoded_run_value, :other}} = RunValue.decode(<<1::1>>)
-    end
-
     test "frozen selection metadata and semantic failures never retain unsafe details" do
       selection =
         Selection.new(
@@ -671,86 +466,6 @@ defmodule SpectreInferenceCoreEdgeContractTest do
   end
 
   describe "inference and effect Invocations" do
-    test "constructors reject non-portable boundary state" do
-      {run, continuation} = inference_context("constructor")
-
-      assert_raise ArgumentError, ~r/non-portable Invocation/, fn ->
-        Invocation.from_inference(run, continuation, attempt: 0)
-      end
-
-      effect = Effect.stage(%{id: "effect", kind: :action, name: :execute})
-
-      assert_raise ArgumentError, ~r/non-portable Invocation/, fn ->
-        Invocation.from_effect(run, %{effect | mode: self()}, "effect-invocation")
-      end
-    end
-
-    test "validates inference identity, fencing, binding, metadata, and portability" do
-      {run, continuation} = inference_context("validation")
-      invocation = Invocation.from_inference(run, continuation, streaming?: true)
-
-      assert :ok = Invocation.validate(invocation)
-      assert {:error, :invalid_invocation} = Invocation.validate(%{})
-
-      invalid = [
-        {%{invocation | id: ""}, :invalid_invocation_identity},
-        {%{invocation | run_revision: -1}, :invalid_invocation_run_revision},
-        {%{invocation | kind: :other}, :invalid_invocation_kind},
-        {%{invocation | status: :complete}, :invalid_invocation_status},
-        {%{invocation | operation: :invalid}, :invalid_invocation_operation},
-        {%{invocation | metadata: %URI{}}, :invalid_invocation_metadata},
-        {%{invocation | ref: nil}, :invalid_invocation_ref},
-        {%{invocation | inference_id: nil}, :invalid_inference_invocation_identity},
-        {%{invocation | owner: @agent}, :invalid_inference_invocation_binding},
-        {%{invocation | metadata: %{model_ref: nil, profile_hash: nil, streaming?: true}},
-         :invalid_inference_invocation_metadata},
-        {%{invocation | metadata: %{model_ref: "model", profile_hash: "", streaming?: true}},
-         :invalid_inference_invocation_metadata},
-        {%{invocation | metadata: %{model_ref: "model", profile_hash: nil, streaming?: :yes}},
-         :invalid_inference_invocation_metadata},
-        {%{invocation | attempt: 0}, :invalid_invocation_attempt},
-        {%{invocation | control_revision: -1}, :invalid_invocation_control_revision}
-      ]
-
-      Enum.each(invalid, fn {candidate, reason} ->
-        assert {:error, ^reason} = Invocation.validate(candidate)
-      end)
-
-      assert {:error, {:nonportable_run_value, [:invocation, :metadata, :runtime], :pid}} =
-               Invocation.validate(%{
-                 invocation
-                 | metadata: Map.put(invocation.metadata, :runtime, self())
-               })
-    end
-
-    test "effect Invocations reject inference-only fences" do
-      run = Run.new(@agent, Input.new("effect"), State.new(nil), run_id: "effect-run")
-      effect = Effect.stage(%{id: "effect", kind: :action, name: :execute})
-      invocation = Invocation.from_effect(run, effect, "effect-invocation")
-
-      assert :ok = Invocation.validate(invocation)
-
-      assert {:error, :invalid_effect_invocation_fences} =
-               Invocation.validate(%{invocation | stream_epoch: "inference-only"})
-    end
-  end
-
-  defp inference_context(id) do
-    request = request(id)
-    descriptor = Descriptor.from_request(request)
-
-    frozen = %FrozenSelection{
-      request_id: id,
-      level: :default,
-      model_ref: FrozenSelection.model_ref(:model),
-      reason: :explicit_model_override,
-      selector_ref: Atom.to_string(Spectre.Inference.Selector.Default),
-      attempt: 1
-    }
-
-    continuation = InferenceContinuation.new(descriptor, frozen_selection: frozen)
-    run = Run.new(@agent, Input.new(id), State.new(nil), run_id: "run-#{id}")
-    {run, continuation}
   end
 
   defp request(id) do
@@ -765,27 +480,5 @@ defmodule SpectreInferenceCoreEdgeContractTest do
   defp plan(text) do
     {:ok, plan} = Plan.compose(text, [], [:agent])
     plan
-  end
-
-  defp progress do
-    progress_opts() |> Progress.new()
-  end
-
-  defp progress_opts(overrides \\ []) do
-    [
-      inference_id: "inference",
-      invocation_id: "invocation",
-      attempt_id: "attempt",
-      run_revision: 1,
-      generation: "generation",
-      dispatch_id: "dispatch",
-      control_revision: 0,
-      stream_epoch: "epoch",
-      sequence: 1,
-      state: :terminal,
-      at: 1,
-      canonical_revision: 1
-    ]
-    |> Keyword.merge(overrides)
   end
 end

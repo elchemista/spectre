@@ -798,12 +798,7 @@ instead; those preserve the running application's session state. See
 
 ## Migration boundaries
 
-Existing Instance/Run, Session, Work/Vigil and reflection APIs remain supported.
-They have different checkpoint and execution contracts. Inventory an application's
-effects, hooks and stored continuations before changing its owner; installing
-0.4 does not automatically put old direct effects behind GAM.
+Applications built on Instance or Run must port their callbacks and migrate persisted data before switching to AgentServer. See [Migration](MIGRATING_TO_0_4.md) and [Compatibility](COMPATIBILITY.md).
 
-Use [Migration](MIGRATING_TO_0_4.md) for the Server conversion and
-[Compatibility](COMPATIBILITY.md) for the retained runtime's guide archive.
 The [Stack integration](https://github.com/elchemista/spectre_ecosystem/tree/main/integration/stack_tools)
 exercises the current Server/tool/GAM contracts with deterministic providers.

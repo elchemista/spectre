@@ -126,12 +126,17 @@ defmodule Spectre.ServerPromptTest do
       options: [prompt_root: server_root, runtime_scope: {:skill, :billing}]
     }
 
-    legacy = Spectre.Server.ServiceContext.legacy(context, context.input, [], %{})
+    provider_ctx = Spectre.Server.ServiceContext.build(context, context.input, [], %{})
 
     assert {:ok, "server prompt"} =
-             Spectre.Prompt.render_asset(agent, :answer, legacy, legacy.opts)
+             Spectre.Prompt.render_asset(agent, :answer, provider_ctx, provider_ctx.opts)
 
     assert {:error, {:prompt_outside_root, _, _}} =
-             Spectre.Prompt.resolve(agent, "../outside.text.heex", legacy, legacy.opts)
+             Spectre.Prompt.resolve(
+               agent,
+               "../outside.text.heex",
+               provider_ctx,
+               provider_ctx.opts
+             )
   end
 end

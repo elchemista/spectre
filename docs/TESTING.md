@@ -86,8 +86,7 @@ mix test test/real_ex_fastembed_semantic_cache_test.exs --include real_ex_fastem
 
 Use the dedicated lockfile selected by that profile; keep native builds separate
 from ordinary test builds. [Profiling](OTP_PROFILE_0_4.md) describes memory and
-reduction probes. [Compatibility](COMPATIBILITY.md) links the retained adapter
-conformance and immutable fixture contracts.
+reduction probes. The [migration guide](COMPATIBILITY.md) covers earlier Instance deployments.
 
 ## Package checks
 

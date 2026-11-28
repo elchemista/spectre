@@ -2,10 +2,16 @@ defmodule Spectre.GAM do
   @moduledoc """
   Host-facing governance operations for an AgentServer.
 
-  Use `ExGAM` to work directly with Domains and governed records.
+  Storage integrations use `Spectre.GAM.History` and `Spectre.GAM.Projection`.
   """
 
   alias ExGAM.Proposal.Result, as: ProposalResult
+
+  @doc "Returns the version of the governance engine used by Spectre."
+  def engine_version, do: to_string(Application.spec(:ex_gam, :vsn))
+
+  @doc "Records evidence through the ingress adapter of an authenticated governance scope."
+  defdelegate observe(scope, input), to: ExGAM
 
   @doc """
   Submits an operation from a trusted application process to an AgentServer.
