@@ -1,45 +1,41 @@
 # Spectre
 
-Spectre is an Elixir framework for agents that can answer a message, keep working
-in the background and ask a human before taking an action. A simple agent needs
-two modules. The **Agent** declares the messages it recognizes. The **Server**
-owns the conversation and decides how to respond. Models, tools and reusable
-workflows can be added through a **Stack**.
+Spectre is an ecosystem of Elixir libraries for orchestrating agents and
+governing the actions they take. Its OTP runtime coordinates work across
+supervised processes. Its **Governed Act Model (GAM)** defines the protocol for
+checking who authorized a proposed operation, committing it before execution,
+and recording what happened afterward.
 
-Consider a parcel support desk. “What are your prices?” can get a fixed answer
-from a local rule. “My parcel arrived damaged” can open a supervised **Activity**
-to collect evidence. While that case waits for a photo, the same conversation
-can open a second case or answer “status”. If resolving a case involves a
-refund, the Server can propose the exact amount to **GAM** for authorization.
-A photo, a routing score and a model's recommendation each play a different
-role. The host decides who may approve the refund.
+An application assembles its libraries in a **Stack**. Prism selects models,
+Directive turns goals into executable missions, and Ledger persists checkpoints
+and governance history. The core defines the contracts these libraries use to
+select a model, start an Activity or store an event. Your own libraries can
+implement those contracts or register new tools. A deterministic rule and a
+model can initiate the same workflow, and the same authority checks apply to
+its effects.
+[Ecosystem libraries](#satellite-libraries) · [Integrate your own library](#extend-spectre-with-your-own-library).
 
-| What you want to change | What you implement | Example |
-| --- | --- | --- |
-| How the agent recognizes a request | Configure local rules, embeddings or classifiers in the Agent. A Router Adapter can contribute scores from your own Elixir code. | [Extend routing with a small decision graph](docs/ROUTING.md#implement-a-decision-graph-in-your-application) |
-| How it answers | Return a fixed reply or ask a configured model to generate one. Both use the same Server callback. | [Local rules and model-backed chat](docs/EXAMPLES.md#chat-and-reusable-documents-flow) |
-| What can run concurrently | Start Activities with independent state and execution references. The Root can receive their messages, signal one and cancel another. | [Run two parcel cases](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation) |
-| Which capabilities other agents can reuse | Package a tool, a Flow or an Activity type and install it in a Stack. | [Wrap an existing invoice client](docs/CUSTOM_STACK_TOOLS.md) |
-| What survives a restart and who can act | Choose a coordination store, register governed effects and configure consent. A recorded admission and an observed result answer different questions. | [Storage and recovery](docs/DOMAIN_STORAGE.md) · [Human approval from a second agent](docs/EXTERNAL_APPROVALS.md) |
-
-**Upgrading to 0.4.2?** Mounted and on-demand work now share the Activity API.
-Applications using 0.4.1 mounts or persistent state should check the migration
-guide before opening their stores. [Upgrade from 0.4.1](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
+In the website-to-email demo, Directive runs a mission as a supervised
+**Activity**. The mission uses Lens to find a contact and prepares a draft.
+Saving the draft and sending the email are two separate operations, each with
+its own approval. While the mission waits, the **AgentServer** can handle
+another request. Each Activity has its own state and execution reference, so
+the Server can signal, revise or stop one mission while the others continue.
+[Follow the mission from request to delivery](docs/DEMO.md#chat-and-native-website-missions).
 
 ## What is GAM?
 
-**GAM stands for Governed Act Model.** It defines how an agent's proposal becomes
-an authorized operation. Your application declares which operations are governed,
-who may authorize them and when human consent is required. Spectre checks that
-authority and records the decision before allowing execution, then tracks the
-observed result separately.
+GAM separates three questions a production system needs to answer. Who gave
+the agent authority to act? Which operation did that authority cover? What
+actually happened when it ran?
 
-For example, an agent can prepare an email, but sending it must pass through the
-application's configured permissions and consent checks. Approval applies to the
-specific operation shown to the person, including its recipient and content.
-
-Read the [GAM manifesto](https://spectre.guide/en/governed-act-model) for the model's
-principles and [GAM in Spectre](docs/GAM.md) for their implementation.
+For the email above, the application registers the send operation and requires
+human consent. The reviewer sees the exact recipient and message. GAM checks
+that consent against the proposal and the agent's **Mandate**, then records an
+**Act** before the mail adapter may send. An **Outcome** records what the
+adapter observed. If the connection drops during delivery, the application can
+use the Act and its attempt history to reconcile that send before trying again.
+[GAM in Spectre](docs/GAM.md) · [GAM manifesto](https://spectre.guide/en/governed-act-model).
 
 ## Stack → Agent → Server
 
@@ -56,6 +52,14 @@ principles and [GAM in Spectre](docs/GAM.md) for their implementation.
   changes and commands. Workers run model and tool calls. A process-backed Activity can start with the Agent or on demand.
   Each execution uses the Root's GAM Domain.
 
+| What you want to change | What you implement | Example |
+| --- | --- | --- |
+| How the agent recognizes a request | Configure local rules, embeddings or classifiers in the Agent. A Router Adapter can contribute scores from your own Elixir code. | [Extend routing with a small decision graph](docs/ROUTING.md#implement-a-decision-graph-in-your-application) |
+| How it answers | Return a fixed reply or ask a configured model to generate one. Both use the same Server callback. | [Local rules and model-backed chat](docs/EXAMPLES.md#chat-and-reusable-documents-flow) |
+| What can run concurrently | Start Activities with independent state and execution references. The Root can receive their messages, signal one and cancel another. | [Run two parcel cases](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation) |
+| Which capabilities other agents can reuse | Package a tool, a Flow or an Activity type and install it in a Stack. | [Wrap an existing invoice client](docs/CUSTOM_STACK_TOOLS.md) |
+| What survives a restart and who can act | Choose a coordination store, register governed effects and configure consent. A recorded admission and an observed result answer different questions. | [Storage and recovery](docs/DOMAIN_STORAGE.md) · [Human approval from a second agent](docs/EXTERNAL_APPROVALS.md) |
+
 ## Install
 
 Requires Elixir `~> 1.19`.
@@ -66,6 +70,10 @@ Requires Elixir `~> 1.19`.
 
 Run `mix deps.get` and commit `mix.lock`. [Installation](docs/INSTALLATION.md)
 covers optional packages, source dependencies and supervision.
+
+**Upgrading to 0.4.2?** Mounted and on-demand work now share the Activity API.
+Applications using 0.4.1 mounts or persistent state should check the migration
+guide before opening their stores. [Upgrade from 0.4.1](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
 
 ## Build a deterministic agent
 
