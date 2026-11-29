@@ -50,51 +50,6 @@ defmodule Spectre.GAM.Projection do
   defdelegate commit(store, handle, before, after_cursor, changes), to: Store
   defdelegate page(store, handle, cursor, collection, opts \\ []), to: Store
 
-  # Archived sessions can retain their last projection indefinitely. These
-  # are the record types that Spectre 0.4.1 allowed in those rows.
-  @legacy_records [
-    ExGAM.Act,
-    ExGAM.Attempt,
-    ExGAM.Condition,
-    ExGAM.Consequence.Contract,
-    ExGAM.Decision,
-    ExGAM.Declassification,
-    ExGAM.Definition,
-    ExGAM.Disclosure,
-    ExGAM.Domain.Event.Metadata,
-    ExGAM.Duty,
-    ExGAM.Erasure,
-    ExGAM.Evidence,
-    ExGAM.Fallback.Policy,
-    ExGAM.Genesis,
-    ExGAM.HostProfile,
-    ExGAM.Kernel.Meter.Account,
-    ExGAM.Label,
-    ExGAM.Mandate,
-    ExGAM.Mandate.Revocation,
-    ExGAM.Outcome,
-    ExGAM.Presentation,
-    ExGAM.Principal,
-    ExGAM.Row,
-    ExGAM.Scope.Opening,
-    ExGAM.Surface
-  ]
-  @legacy_tags Map.new(@legacy_records, fn module ->
-                 "Elixir.ExGAM." <> name = Atom.to_string(module)
-                 {module, "Elixir.Spectre.GAM." <> name}
-               end)
-
   @doc "Decodes a current or archived GAM projection row using the fixed governance record set."
-  def decode(bytes) do
-    case Rows.decode(bytes) do
-      {:error, {:disallowed_canonical_struct, _, "Elixir.Spectre.GAM." <> _}} ->
-        Spectre.Canonical.Value.decode_checked(bytes,
-          allowed_structs: @legacy_records,
-          struct_tags: @legacy_tags
-        )
-
-      result ->
-        result
-    end
-  end
+  defdelegate decode(bytes), to: Rows, as: :decode_archived
 end

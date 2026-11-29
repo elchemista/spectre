@@ -42,7 +42,7 @@ the originating version before starting a fresh session. [Migration and recovery
 
 ## Upgrading GAM to ExGAM
 
-Spectre depends on `{:ex_gam, "~> 0.1.0"}` and manages the Domain for the
+Spectre depends on `{:ex_gam, "~> 0.1.1"}` and manages the Domain for the
 AgentServer. Applications submit, revoke and resolve Duties through
 `Spectre.GAM`. A storage integration uses `Spectre.Server.Store` for the host
 contract, `Spectre.GAM.History` for canonical history, `Spectre.GAM.Projection`

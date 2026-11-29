@@ -127,8 +127,9 @@ mix spectre.classifier.train training/support/dataset.json priv/spectre/support
 | `spectre.classifier.download_model` | Optional `--model` chooses the encoder model ID. Otherwise the task uses the configured classifier encoder. |
 | `spectre.classifier.train` | Dataset path and output directory. Override the encoder with `--model`. `--accept-threshold` sets the minimum top score, `--margin-threshold` sets its gap over the second score, and `--high-confidence-threshold` lets a sufficiently strong score pass the classifier's margin rule. |
 
-With the ExFastembed encoder, add the optional `:ex_fastembed` dependency to
-your application before downloading or training. The trainer writes
+With the ExFastembed encoder, add `{:ex_fastembed, "~> 0.1.1"}` to your
+application before downloading or training. Hex resolves ExFastembed 0.1.1
+with Vettore 0.3.7 because both use `rustler_precompiled` 0.9. The trainer writes
 classifier artifacts and a `semantic_cache.jsonl` companion containing the
 training rows and saved vectors. Runtime filtering respects route eligibility
 and reuses compatible vectors on load.

@@ -20,8 +20,10 @@ constraint and opening existing stores.
   mounts and retains their outstanding reply correlation.
 - AgentServer owns conversations. The Instance, Session, Run, Work/Vigil and
   Morph APIs are retired. The generator creates an Agent and Server by default.
-- Spectre runs the Governed Act Model through its `ex_gam` dependency.
-  Integrations use the Spectre history, projection and canonical-value APIs.
+- Spectre runs the Governed Act Model through ExGAM 0.1.1. The Spectre
+  history, projection and canonical-value APIs remain the integration boundary.
+  ExGAM reads archived projection rows.
+- Require Vettore 0.3.7 for vector search, including its concurrent indexing fixes.
 - Reopening incompatible 0.4.1 mounted work reports an explicit error.
   A compatible Root checkpoint still uses the existing fingerprint and
   migration mechanism. [Upgrade guide](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).

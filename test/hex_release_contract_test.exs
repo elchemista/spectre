@@ -109,10 +109,10 @@ defmodule SpectreHexReleaseContractTest do
     assert ex_doc_opts[:only] == :dev
     assert ex_doc_opts[:runtime] == false
 
-    assert {:vettore, "~> 0.3.6"} =
+    assert {:vettore, "~> 0.3.7"} =
              Enum.find(config[:deps], &match?({:vettore, _requirement}, &1))
 
-    assert {:ex_gam, "~> 0.1.0"} in config[:deps]
+    assert {:ex_gam, "~> 0.1.1"} in config[:deps]
     assert :ex_gam in Application.spec(:spectre, :applications)
 
     refute Enum.any?(config[:deps], fn
@@ -140,7 +140,7 @@ defmodule SpectreHexReleaseContractTest do
 
   test "release CI covers the supported BEAM matrix and can never publish" do
     workflow = File.read!(@workflow)
-    assert workflow =~ ~s(branches: ["#{@release}"])
+    assert workflow =~ "branches: [main]"
 
     assert workflow =~
              ~r/elixir: "1\.19\.x"\s+otp: "28\.x"\s+test_args: ""/u
