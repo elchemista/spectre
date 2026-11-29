@@ -51,17 +51,69 @@ From the Core checkout, run the Activity profile in an isolated VM. Set the
 temporary directory to a physical disk when measuring writes.
 
 ```sh
-ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 256
+ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 1024 12
+PROFILE_GC=auto ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 4096 16
 mkdir -p tmp
 TMPDIR="$PWD/tmp" ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs disk 16
 ```
 
 The profile starts a real AgentServer, opens a foreground wait, holds two
 provider workers while serving unrelated Root turns, and repeats start/cancel
-in three batches. It samples GC'd process memory, reductions, mailbox depth,
-turn latency, worker lifetimes, checkpoint bytes and storage writes.
+in batches. The arguments select the backend, cycles per batch and batch
+count (default 3). Each sample follows 24 timed Root turns and a 100 ms
+settling period. By default the probe collects the observer and additional
+processes before reading memory. `PROFILE_GC=auto` leaves collection to the
+BEAM. The script drains its own lifecycle notifications between cycles.
 
-#### Spectre 0.4.2 RAM sample
+#### Sustained Activity churn on 0.4.2
+
+The same local Linux host ran Elixir 1.19.5 / OTP 28.5 with two schedulers,
+an ephemeral GAM store and a test provider. One Root served the whole run.
+The before/after comparison used the same notification handling, sampling
+and workload on Core revisions `0c51112` and `c78cf43`.
+
+| Matched RAM runs, 12,288 start/cancel cycles each | Before | After |
+| --- | ---: | ---: |
+| Mean VM reductions per cycle | 122,804 | 82,030 |
+| Mean elapsed time per cycle | 3.788 ms | 2.979 ms |
+| Additional process memory at cycle 12,288, after collection | 1.007 MiB | 0.860 MiB |
+| Whole VM memory at that sample | 64.14 MiB | 63.50 MiB |
+| Whole VM ETS memory at that sample | 2.071 MiB | 2.000 MiB |
+| Linux resident set at that sample | 123.29 MiB | 119.43 MiB |
+| Root reply p95 with two held workers | 3.689 ms | 2.395 ms |
+| Root reply p95 at cycle 12,288 | 1.440 ms | 1.998 ms |
+
+The optimized run used 33.2% fewer VM reductions per cycle. The checkpoint
+codec orders encoded map keys directly. Common lowercase identifiers take a
+shorter path through the sensitive-field check. Updating an existing store key
+reuses the ordering index. Finished Activities release worker-only state,
+while failed retryable executions retain the arguments needed for a restart.
+Root reply timings vary with host load and the 24-turn sample. The final
+reply p95 increased in this comparison.
+
+A separate run used **65,536 cycles with automatic GC**, in 16 batches of
+4,096. The cycles occupied about 195 seconds. The last six observations
+cover cycles 45,056–65,536.
+
+| Late samples with automatic GC | Minimum | Maximum |
+| --- | ---: | ---: |
+| Additional process memory | 2.45 MiB | 3.09 MiB |
+| Whole VM memory (`:erlang.memory(:total)`) | 65.19 MiB | 66.16 MiB |
+| Whole VM ETS memory | 2.000 MiB | 2.001 MiB |
+| Whole VM binary memory | 0.32 MiB | 0.66 MiB |
+| Linux resident set (`VmRSS`) | 123.75 MiB | 126.50 MiB |
+| Root reply p95 per batch | 2.066 ms | 6.217 ms |
+| Store entries | 257 | 257 |
+
+Every late sample had nine additional live processes and an empty sampled
+mailbox in each. Stopping the Root left zero additional processes. The VM
+still held 62.34 MiB and Linux reported 123.75 MiB resident. RSS includes
+memory retained by the allocator. These are periodic observations on one
+machine. An hours-long deployment, persistent storage and live model calls
+need their own measurements.
+[Per-batch measurements in bytes and microseconds](benchmarks/activity-0.4.2.csv).
+
+#### Earlier 0.4.2 RAM sample
 
 A local run on Elixir 1.19.5 / OTP 28.5 used two schedulers and 256
 start/cancel cycles per batch. The probe timed 24 Root requests per phase.
