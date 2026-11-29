@@ -268,6 +268,31 @@ defmodule Spectre.Server.GAMConsentBoundariesTest do
   end
 
   @tag :tmp_dir
+  test "a 0.4.1 mounted journal cannot be resumed as either the root or a current mount", c do
+    alias Spectre.Server.Store.Disk
+    store = start_supervised!({Disk, path: Path.join(c.tmp_dir, "journal")})
+    key = {:spectre_gam_command, "pending"}
+    mount = %{id: :accounts, module: __MODULE__}
+
+    saved = %{
+      skill: mount,
+      domain_ref: Scope.domain_ref(c.scope),
+      scope_ref: Scope.ref(c.scope),
+      principal_ref: c.scope.context.authenticated_principal_ref
+    }
+
+    assert {:ok, revision} = Disk.put_new(store, key, saved)
+    opts = bridge(Keyword.put(c.config, :store, store))
+
+    for context <- [c.context, Map.put(c.context, :activity_mount, mount)] do
+      assert {:error, :incompatible_0_4_1_mount_journal} =
+               Bridge.recover_command("pending", context, opts)
+    end
+
+    assert {:ok, %{value: ^saved, revision: ^revision}} = Disk.fetch(store, key)
+  end
+
+  @tag :tmp_dir
   test "journal capacity failures never acquire the effect or hide recovery errors", c do
     store =
       start_supervised!(

@@ -1,19 +1,30 @@
 # Spectre
 
-Spectre is an Elixir framework for building agents that understand messages,
-use models and tools, and carry out work in supervised OTP processes. You choose
-the recognition strategies, model providers and capabilities your application needs.
+Spectre is an Elixir framework for agents that can answer a message, keep working
+in the background and ask a human before taking an action. A simple agent needs
+two modules. The **Agent** declares the messages it recognizes. The **Server**
+owns the conversation and decides how to respond. Models, tools and reusable
+workflows can be added through a **Stack**.
 
-**Upgrading from 0.3?** Spectre 0.4 introduces substantial changes to agent
-definitions, conversation ownership and tool execution. Follow the
-[0.3 → 0.4 migration guide](docs/MIGRATING_TO_0_4.md) before upgrading an existing
-application.
+Consider a parcel support desk. “What are your prices?” can get a fixed answer
+from a local rule. “My parcel arrived damaged” can open a supervised **Activity**
+to collect evidence. While that case waits for a photo, the same conversation
+can open a second case or answer “status”. If resolving a case involves a
+refund, the Server can propose the exact amount to **GAM** for authorization.
+A photo, a routing score and a model's recommendation each play a different
+role. The host decides who may approve the refund.
 
-Spectre 0.4.1 adds supervised background Activities and a Stack integration API.
-An agent can keep chatting while a mission runs. The host can inspect or revise
-that mission by its execution reference, and its governed operations use the
-same GAM Domain. [Run a background Activity](docs/AGENT_SERVER.md#run-a-background-activity).
-For persisted sessions, see [upgrading a durable AgentServer](docs/INSTALLATION.md#upgrading-a-durable-agentserver).
+| What you want to change | What you implement | Example |
+| --- | --- | --- |
+| How the agent recognizes a request | Configure local rules, embeddings or classifiers in the Agent. A Router Adapter can contribute scores from your own Elixir code. | [Extend routing with a small decision graph](docs/ROUTING.md#implement-a-decision-graph-in-your-application) |
+| How it answers | Return a fixed reply or ask a configured model to generate one. Both use the same Server callback. | [Local rules and model-backed chat](docs/EXAMPLES.md#chat-and-reusable-documents-flow) |
+| What can run concurrently | Start Activities with independent state and execution references. The Root can receive their messages, signal one and cancel another. | [Run two parcel cases](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation) |
+| Which capabilities other agents can reuse | Package a tool, a Flow or an Activity type and install it in a Stack. | [Wrap an existing invoice client](docs/CUSTOM_STACK_TOOLS.md) |
+| What survives a restart and who can act | Choose a coordination store, register governed effects and configure consent. A recorded admission and an observed result answer different questions. | [Storage and recovery](docs/DOMAIN_STORAGE.md) · [Human approval from a second agent](docs/EXTERNAL_APPROVALS.md) |
+
+**Upgrading to 0.4.2?** Mounted and on-demand work now share the Activity API.
+Applications using 0.4.1 mounts or persistent state should check the migration
+guide before opening their stores. [Upgrade from 0.4.1](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
 
 ## What is GAM?
 
@@ -42,8 +53,8 @@ principles and [GAM in Spectre](docs/GAM.md) for their implementation.
 - **Agent** declares which routes the router can choose and which Stack flows
   are visible. A route names the handler that will receive the message.
 - **Server** owns the conversation. Callbacks return a Context with state
-  changes and commands. Workers run model and tool calls. An Activity gets a
-  supervised process on demand and uses the Root's GAM Domain.
+  changes and commands. Workers run model and tool calls. A process-backed Activity can start with the Agent or on demand.
+  Each execution uses the Root's GAM Domain.
 
 ## Install
 
@@ -113,87 +124,73 @@ The same example is available with `mix run docs/examples/agent_server_quickstar
 In an application, supervise the Server or use `Spectre.summon/1`
 for per-subject ownership. [Getting started](docs/GETTING_STARTED.md).
 
+## Trace a message through the runtime
+
+Run `mix run docs/examples/parcel_support.exs` from this checkout. It uses a
+few local rules and ordinary Elixir processes. No account or model key is needed.
+
+1. The Agent exposes two case routes. An application-defined adapter walks a small
+   decision graph and scores a visible route for “My parcel arrived damaged”.
+2. The Server receives `handle_flow({:support, :damage_case}, input, ctx)` and
+   starts a case Activity. The Activity stores its issue and calls
+   `message_parent/2`. The Root consumer receives the opening event with that case's ref.
+3. “My parcel is late” opens another case. The Root answers `status` while
+   both are live. A signal carrying a photo finding completes the first case.
+   Cancelling the second produces a separate terminal event.
+
+The decision graph and its traversal are ordinary Elixir written by the
+application. The example uses
+the public Adapter behaviour for that one decision. The same Server and
+Activity also work if a regex or a classifier selects either case route.
+[Graph implementation](docs/ROUTING.md#implement-a-decision-graph-in-your-application) ·
+[Example and expected output](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation).
+
+## Add model-backed chat to the same agent
+
+Keep the pricing route and its fixed reply. Configure a model in the Agent and
+change the Server's unmatched clause to request generation. The classifier
+that selects a route and the model that writes an answer can be configured
+independently.
+
+```elixir
+# In the Agent
+model(MyApp.ChatModel)
+
+# In the Server, alongside the existing pricing handler
+def handle_flow(:unmatched, _input, ctx), do: generate(ctx, :chat)
+```
+
+Supply a `:chat` prompt and a module implementing `Spectre.LLM`. A worker calls
+the model. The default result handler sends the generated reply to the consumer.
+Run `mix run docs/examples/core_agents/run.exs` to try this with a local
+provider fixture. The same script adds a Documents Flow whose lookup uses a
+tool and otherwise falls back to chat. [Modules and prompt](docs/EXAMPLES.md#chat-and-reusable-documents-flow).
+
 ## Open chat with Directive missions
 
-Use Directive for messages that reach `:unmatched`. The user's message is
-the mission goal. This example uses `DemoSpectre.AI`, the demo Stack with
-Directive, a Lens website reader and a registered Kinetic email action.
+A user can set a goal in chat and refine it over several turns. The optional
+Directive package interprets ordinary Root input through `Spectre.Activity.Chat`.
+This is the install line in the demo's Stack. Its model is a deterministic
+fixture so you can try the conversation locally.
 
 ```elixir
-defmodule WebsiteAssistant.Agent do
-  use Spectre.Agent, stack: DemoSpectre.AI, server: WebsiteAssistant.Server
-  model(DemoSpectre.Model)
-end
-
-defmodule WebsiteAssistant.Server do
-  use Spectre.Server, tools: DemoSpectre.AI
-
-  def handle_flow(:unmatched, input, ctx) do
-    start_activity(ctx, {:directive, :mission}, %{
-      goal: input.text,
-      tools: %{"read_site" => {:website_mission, :analyse_site}},
-      constraints: [
-        "For website email, use a contact found with read_site.",
-        ~s(If the user asks to send mail, return <al>SEND EMAIL TO="..." BODY="..."</al>.)
-      ]
-    }, scope: [{:website_mission, :analyse_site}])
-  end
-
-  def handle_activity(_mission, {:completed, %{mission_id: _, result: text}}, ctx)
-      when is_binary(text) do
-    kinetic(ctx, %{model_output: text, planning: false}, on_result: :prepared)
-  end
-
-  def handle_activity(_mission, _event, ctx), do: ctx
-
-  def handle_result(:prepared, {:prepared, %{actions: [], text: text}}, ctx),
-    do: respond(ctx, text)
-
-  def handle_result(
-        :prepared,
-        {:prepared, %{actions: [%{operation: {:kinetic, :send_email}} = email]}},
-        ctx
-      ) do
-    propose(ctx, email.operation, email.args,
-      proposal_metadata: email.metadata,
-      on_result: :sent
-    )
-  end
-
-  def handle_result(:sent, {:governed, %{outcome: %{status: :succeeded}}}, ctx),
-    do: respond(ctx, "Email delivered to the development mailbox.")
-
-  def handle_result(tag, result, ctx), do: super(tag, result, ctx)
-end
+install(Spectre.Directive, chat: [model: DemoSpectre.ChatMission])
 ```
 
-`read_site` is the model-facing name for the Lens reader. The mission's
-`scope:` limits it to that tool. When Directive completes, the Server passes
-its `result` to `kinetic/3`. Plain text becomes a chat reply. A single
-prepared email goes to `propose/4` with Kinetic's metadata.
+| User message in the demo | What happens |
+| --- | --- |
+| `Nuova missione: confronta i fornitori e poi prepara una sintesi` | Directive starts an Activity with that goal and composes the plan inside it. |
+| `Mostra il piano` | The running mission reports its status through its execution ref. When several missions match, the user can specify the ref. |
+| `Modifica la missione: includi i tempi di consegna` | A revision targets the chosen execution. Its previous question expires. |
+| `Ferma la missione` | The Root requests cancellation. An already admitted effect keeps its GAM identity for reconciliation. |
+| `Riprova REF` | For a failed, restartable mission, use its actual ref. A fresh execution records which failure it retries. |
 
-In the configured demo app, start the Stack and require confirmation for the
-registered email operation:
-
-```elixir
-{:ok, stack} = Spectre.Stack.Runtime.start_link(DemoSpectre.AI)
-
-{:ok, server} = Spectre.Server.start_link(
-  agent: WebsiteAssistant.Agent,
-  stack_runtime: stack,
-  consumer: self(),
-  identity: %{subject: Spectre.Identity.uuid7()},
-  gam: [operations: %{{:kinetic, :send_email} => [confirm: true]}]
-)
-
-Spectre.Server.input(server, "Visit https://elchemista.com/en and email the contact to ask for a call.")
-```
-
-The consumer shows the exact email and submits the user's decision. Once
-approved, the demo's executor delivers to `/dev/mailbox`.
-[Demo Stack and model setup](https://github.com/elchemista/demo_spectre/tree/0.4.1)
-· [Show and approve the GAM presentation](docs/MANAGED_GAM.md)
-· [Activity lifecycle](docs/AGENT_SERVER.md#run-a-background-activity).
+An ordinary turn can pass through to the Agent's router. A reply to a mission's
+question can target its ref and wait revision. The mission can only call tools
+within its configured scope, and governed effects still use the Root's Domain.
+The same lifecycle is available to an Activity written entirely in Elixir.
+[Demo walkthrough](docs/DEMO.md#compose-and-control-a-mission-in-chat) ·
+[Build an Activity in Elixir](docs/AGENT_SERVER.md#run-a-background-activity).
 
 ## Routing strategies
 
@@ -365,9 +362,10 @@ connects website inspection, drafting, refusal and failure handling.
 | Run parallel reusable capabilities | [mounted Activities](docs/ACTIVITY_MOUNTS.md) |
 | Run a complete website-to-email workflow | [Examples](docs/EXAMPLES.md), [LiveView demo](docs/DEMO.md) |
 | Generate an agent or package, inspect routes or run Doctor | [Mix tasks](docs/START_HERE.md#mix-tasks) |
+| Measure memory, mailbox growth and Root responsiveness | [Reproduce the OTP profiles](docs/OTP_PROFILE_0_4.md) |
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |
 
-The [documentation index](docs/START_HERE.md) links the full 0.4 reference.
+The [documentation index](docs/START_HERE.md) links the full 0.4.2 reference.
 Applications moving from Instance or Run should follow the [migration guide](docs/COMPATIBILITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) ·

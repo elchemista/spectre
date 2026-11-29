@@ -33,7 +33,7 @@ unbounded uptime or absence of every leak.
 
 ## Compression and hibernation
 
-`GAM.Ledger.Store.ETS` already supports `compressed: true`. A 1,000-event synthetic
+The ExGAM ETS history adapter already supports `compressed: true`. A 1,000-event synthetic
 probe reduced reported ETS allocation from 2,437,208 to 1,058,112 bytes. This
 excludes some off-heap binary storage and trades CPU work for space; benchmark
 your payloads before choosing it.
@@ -45,7 +45,7 @@ frequent polling prevents a long idle period.
 
 ## Reproduce workload profiles
 
-### AgentServer Activities in 0.4.1
+### AgentServer Activities
 
 From the Core checkout, run the Activity profile in an isolated VM. Set the
 temporary directory to a physical disk when measuring writes.
@@ -60,6 +60,29 @@ The profile starts a real AgentServer, opens a foreground wait, holds two
 provider workers while serving unrelated Root turns, and repeats start/cancel
 in three batches. It samples GC'd process memory, reductions, mailbox depth,
 turn latency, worker lifetimes, checkpoint bytes and storage writes.
+
+#### Spectre 0.4.2 RAM sample
+
+A local run on Elixir 1.19.5 / OTP 28.5 used two schedulers and 256
+start/cancel cycles per batch. The probe timed 24 Root requests per phase.
+Memory is the sum of BEAM process memory for processes created since the
+baseline, sampled after garbage collection. It excludes ETS and total VM memory.
+
+| Phase | Additional live processes | Process memory | Root reply p95 |
+| --- | ---: | ---: | ---: |
+| Idle Root | 7 | 74,920 B | 2.294 ms |
+| One Activity waiting | 10 | 78,976 B | 2.127 ms |
+| Two held workers | 13 | 137,640 B | 2.144 ms |
+| After 768 start/cancel cycles | 9 | 1,419,512 B | 1.979 ms |
+| After teardown | 0 | 0 B | — |
+
+The Root answered all 24 timed turns while both workers were held. Teardown
+returned the count of additional live processes to zero. Use the same script,
+workload and toolchain to compare changes. For recovery correctness, exercise
+the failure and reattachment tests in [Testing](TESTING.md). This probe measures
+live chat latency and process use. Recovery latency requires a separate timed workload.
+
+#### Historical 0.4.1 samples
 
 | Backend | Idle | One wait | Two workers | After start/cancel batches |
 | --- | ---: | ---: | ---: | ---: |

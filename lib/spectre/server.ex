@@ -60,7 +60,12 @@ defmodule Spectre.Server do
   @doc "Adds request-specific policy to a governed proposal before GAM admission."
   @callback handle_action(map(), Context.t()) ::
               :default | :confirm | {:confirm, map()} | {:reject, term()}
-  @doc "Handles an Activity event on the root Server. Use the event identity to distinguish executions and revisions."
+  @doc """
+  Handles an Activity event on the root Server. Use the event identity to
+  distinguish executions and revisions. Within the managed session, terminal
+  events remain queued until the root acknowledges them, including across a
+  root or Activity coordinator restart.
+  """
   @callback handle_activity(activity_identity(), term(), Context.t()) :: Context.t()
   @doc "Handles an external approval inbox event or delegates it to the default with `:default`."
   @callback handle_approval_inbox(map(), Context.t()) :: :default | Context.t()
@@ -245,7 +250,7 @@ defmodule Spectre.Server do
     do: GenServer.call(server, {Runtime, :recover_storage, decision})
 
   @doc """
-  Starts a fresh agent session, including mounted ActivityMounts and its GAM Domain.
+  Starts a fresh agent session, including mounted Activities and its GAM Domain.
 
   Keeps the root PID, name, identity and configuration. Application state is
   initialized from the original startup defaults: `terminate(:reset, context)`

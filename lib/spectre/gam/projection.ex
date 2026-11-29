@@ -38,7 +38,11 @@ defmodule Spectre.GAM.Projection do
 
   defdelegate collections(), to: Rows
   defdelegate encode(value), to: Rows
+
+  @doc "Returns the group key for a grouped index row, or `nil` for an ungrouped key."
   defdelegate group(collection, key), to: IndexRows
+
+  @doc "Returns the ordered position of an indexed row, or `nil` when the index has no position."
   defdelegate position(collection, key), to: IndexRows
   defdelegate open(store, domain), to: Store
   defdelegate head(store, domain), to: Store

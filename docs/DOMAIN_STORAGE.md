@@ -15,6 +15,12 @@ owns the database, connections and migrations for any database-backed adapter.
 This is the projection-backed path. RAM-only operation retains the complete
 projection; canonical history remains authoritative in either mode.
 
+Spectre storage adapters implement `Spectre.Server.Store`. For administrative
+reads, `Spectre.GAM.History.verify/2` checks the canonical batches up to a
+captured head. `Spectre.GAM.Projection` supplies row operations and
+`Spectre.GAM.Value` supplies canonical encoding and digests. The same Spectre
+APIs are available to a companion package and an application-owned adapter.
+
 ## What stays in RAM
 
 With a projection store, the Domain keeps its Genesis authority roots and active
@@ -25,9 +31,9 @@ counterproofs and erasure relationships remain queryable; an unloaded record is
 not treated as proof of absence. Missing required rows return an error.
 
 There is no mandatory history quota. Active Duties, configured authority and a
-command's relevant proof/lineage closure can grow. Full `GAM.view`, projection
-and diagnostics calls can materialize complete history temporarily. For archive
-pages, use `Projection.Store.page/5` from trusted application code, as shown in
+command's relevant proof/lineage closure can grow. Full views such as `Spectre.Server.gam_view/1`, projection reads
+and diagnostic calls can materialize complete history temporarily. For archive
+pages, use `Spectre.GAM.Projection.page/5` from trusted application code, as shown in
 the Ledger guide and `DemoSpectre.History.records/3`.
 
 The Domain serializes admission and commits for the Root, mounted Activities and

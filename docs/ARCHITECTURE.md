@@ -11,10 +11,9 @@ mounts and start independent Activities under the same Managed GAM Domain.
 | `Spectre.Stack` | Installed packages, immutable tool and provider bindings, reusable Flow definitions, Activity types and resource declarations. |
 | `Spectre.Agent` | Router strategies, selectable flows, classifiers and dataset settings. An Agent without installed capabilities can omit its Stack. |
 | `Spectre.Flow.Port` | Reusable, exposed routes and their result callbacks. A Flow runs inside the conversation owner. |
-| `Spectre.Activity` | Reusable scoped routes and an optional mounted Server with its own state. |
 | Application `Spectre.Server` module | Conversation and OTP callback implementations. The provided Context carries state and requested commands. |
 | `Spectre.Server.Runtime` | OTP owner, command outbox, workers, streams, pending intentions and checkpoints. |
-| `Spectre.Activity` | One startable execution with local state, callbacks, tool scope and revision. |
+| `Spectre.Activity` | Scoped routes in the Root, a mounted Server with independent state, or a supervised execution started with arguments and a tool scope. |
 | `ExGAM` kernel | Scoped observations, admission, recorded Acts, attempts, outcomes, evidence and unresolved duties. |
 | Host application | Authenticated identity, allowed operations, policy, registered effect adapters, storage and independent real-world review. |
 
@@ -22,6 +21,29 @@ Stack resources run under their own supervisor when the application starts a
 Stack runtime. The Server behaviour runs inside the Runtime process and receives
 application messages through ordinary OTP callbacks. The Runtime handles its
 workers and timers before delegating these callbacks.
+
+## Follow one decision
+
+For “My parcel arrived damaged”, the application can change each of these
+choices independently:
+
+1. **Recognition.** A regex can select a route entirely locally. An embedding
+   provider can score paraphrases. A custom Adapter can traverse a decision graph
+   written in the application. An arbitrator decides which route to select.
+2. **Execution.** The selected `handle_flow/3` can answer immediately, call a
+   model or start an Activity. A model can draft a reply while the Server
+   continues to own the turn and dispatches the result to its continuation.
+3. **State.** The Root retains the conversation. Each running case keeps its
+   own assigns, waits and execution ref. A developer can change one case in
+   response to a signal while another keeps working.
+4. **Authority.** To issue a refund, propose a registered operation with the
+   exact amount and recipient. GAM checks the configured policy and any required
+   consent before releasing it to the executor. The executor's observed Outcome
+   tells the Server what it can report to the customer.
+
+The [parcel script](EXAMPLES.md#two-parcel-cases-in-one-conversation) exercises
+recognition and concurrent state. The [mail walkthrough](HANDLER_WALKTHROUGH.md)
+follows a concrete operation through consent and execution.
 
 ## Agent and Activity process tree
 
@@ -32,8 +54,8 @@ workers and timers before delegating these callbacks.
 A mounted Activity with `server:` receives its own GenServer, workers, assigns,
 streaming, pending intentions and checkpoint. Matching its route delegates to
 that process. Its `handle_flow` receives the local `{flow, intent}`; `ctx.activity_mount`
-and the authenticated invocation Evidence retain the mount identity. mounted Activities
-without `server:` keep their declarative routing behavior in the Agent Server.
+and the authenticated invocation Evidence retain the mount identity. A route-only
+declaration (`use Spectre.Activity, routes: true`) runs in the Agent Server.
 
 The root stays responsive while Activity workers run. The GAM Domain orders
 admission according to its existing laws; process concurrency never grants
@@ -79,7 +101,8 @@ new information or cancel it. A failure is reported as a lifecycle event.
 Input preparation and interrupts precede ordinary routing. A targeted answer
 can go to the exact Flow or Activity wait. The Runtime also checks the current
 foreground wait and a focused Activity matcher. The Root processes other
-messages through pre-route handlers and the Router. An unresolved route reaches
+messages through its optional Activity chat service. A `:cont` decision lets
+pre-route handlers and the Router process the input. An unresolved route reaches
 `handle_flow(:unmatched, input, ctx)` with its reason in `ctx.routing`, where
 the Root can generate a chat response or classify the next step.
 [Dispatch order and callbacks](SERVER_CALLBACKS.md#when-each-callback-runs).

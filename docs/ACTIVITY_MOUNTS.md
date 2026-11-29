@@ -1,14 +1,15 @@
 # Mounted Activities
 
-An Activity packages reusable routes. Set `server:` to give each mount a supervised
-GenServer with its own assigns, private state, workers, pending intentions and
-checkpoint. Omit `server:` to run the declared routes in the Root. All governed
+Use `use Spectre.Activity, server: MyApp.Server` to package routes with a
+supervised GenServer for each mount. The child owns its assigns, private state,
+workers, pending intentions and checkpoint. Use `use Spectre.Activity, routes: true`
+for scoped routes that run in the Root. All governed
 operations use the Agent's shared GAM Domain and the mount's allowed operations.
 
 Choose an Activity for a reusable part of the conversation, such as billing with
 its own pending refund. An exposed Stack Flow runs inside the conversation
-owner. An Activity starts on demand with a ref and a lifecycle, such as one
-long-running report. [Reuse a Flow or start an Activity](AGENT_SERVER.md#run-a-background-activity).
+owner. To start a fresh execution for each request, register an on-demand
+Activity type in the Stack and implement `handle_start/2` in its module. [Reuse a Flow or start an Activity](AGENT_SERVER.md#run-a-background-activity).
 
 ## Declare routes, then implement behavior
 
@@ -143,7 +144,7 @@ Spectre does not create a new Domain or grant when mounting an Activity. The chi
 receives the same pinned boundary and its mount restrictions; application
 `activity_mount_options` cannot replace either.
 
-**A separate Activity process is not a separate GAM.** The child reuses the root's
+**All mounted Servers share one GAM Domain.** The child reuses the root's
 automatic integration; the application configures `gam:` once when starting the
 root AgentServer. Do not start another Domain, copy its ledger, construct a
 Activity-specific Host or install another consent ingress for each mount.
@@ -287,8 +288,9 @@ and runs with the original arguments and tool scope. Its identity contains
 Mounted route servers use their mount supervisor's OTP restart policy. The
 default `:transient` restarts a crashed service. Set `restart: :temporary`
 on a mount to leave it stopped after a crash. The parent can then call
-`restart_activity(ctx, ref)` after the user decides to restart it.
-
+`restart_activity(ctx, ref)` after the user decides to restart it. The failed
+temporary mount stays stopped when a supervised Root reattaches to the same
+managed session. An explicit cancellation also keeps the mount stopped.
 
 ```elixir
 {:ok, agent} = Spectre.Server.start_link(
@@ -324,16 +326,16 @@ cancel delegated Activity work. Resolve its runtime with `activity_server/2` and
 `Server.cancel(activity_mount_pid)` when that is intended. Neither call rolls back an
 admitted effect or closes a pending intention; use the pending lifecycle for that.
 
-A child crash restarts that child. Stopping or killing the Agent terminates the
-Activity subtree. If the Activity supervisor exceeds its restart intensity, failure
-escalates to the Agent's supervisor. Governed workers already released to GAM
-retain the existing reconciliation semantics; killing an owner is not effect
-cancellation. The root runtime drains its governed workers before closing the
-automatic Domain; application-owned stores must outlive that drain.
+A replacement coordinator rebinds surviving mount processes in the live
+managed session. Their PIDs, execution refs and outstanding wait identities
+remain valid. An on-demand Activity whose supervisor dies can end with a
+failure. Handle that failure in the parent and use its ref for an eligible retry.
+A cold VM restart restores durable coordination and GAM evidence according to
+the selected store. Reconcile already-admitted effects under their original IDs.
+[AgentServer failure and restart](AGENT_SERVER.md#failure-restart-and-storage-recovery).
 
-Mounts without `server:` remain declarative and dispatch their scoped key to the
-Agent Server. Existing 0.3 workflow bodies and generational private state are not
-silently executed or migrated by the 0.4 owner.
+A route-only mount dispatches its scoped route to the Agent Server. Its state
+and continuations belong to that Server.
 
 See the [nine-package integration](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md) and its
 Activity scenario for Lens, Kinetic, Mnemonic, Prism, Beam, Directive, Pulse, Ledger
@@ -341,7 +343,7 @@ and Lab running through the same callback/runtime/GAM path.
 
 ## Try the process tree interactively
 
-The [LiveView showcase](DEMO.md) mounts Research and Knowledge mounted Activities using all
+The [LiveView showcase](DEMO.md) runs the Research and Knowledge Activity Servers using all
 nine installed packages. It shows pending identities, stream previews, local
 email receipts and the shared GAM projection. PostgreSQL stores the history
 and checkpoints. Each browser session has its own identity.

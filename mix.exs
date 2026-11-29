@@ -6,6 +6,7 @@ defmodule Spectre.MixProject do
   @homepage_url "https://spectre.guide"
   @example_files ~w(
     docs/examples/agent_server_quickstart.exs
+    docs/examples/parcel_support.exs
     docs/examples/outreach_agent.exs
     docs/examples/external_approval.exs
     docs/examples/routing-eval.jsonl
@@ -159,7 +160,7 @@ defmodule Spectre.MixProject do
       assets: %{
         "docs/assets" => "docs/assets",
         "./docs/assets" => "assets",
-        "docs/examples/core_agents" => "examples/core_agents"
+        "docs/examples" => "examples"
       },
       main: "start_here",
       source_ref: @version,

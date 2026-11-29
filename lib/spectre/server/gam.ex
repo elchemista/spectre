@@ -658,6 +658,9 @@ defmodule Spectre.Server.GAM do
   defp activity_mount_authority(_context, _operation), do: :ok
 
   @spec matching_activity_mount(map(), map()) :: :ok | {:error, atom()}
+  defp matching_activity_mount(%{skill: mount}, _) when not is_nil(mount),
+    do: {:error, :incompatible_0_4_1_mount_journal}
+
   defp matching_activity_mount(saved, context) do
     if activity_mount_identity(Map.get(saved, :activity_mount)) ==
          activity_mount_identity(Map.get(context, :activity_mount)),

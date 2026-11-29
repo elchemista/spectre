@@ -1,8 +1,18 @@
 # Spectre 0.4.2 documentation
 
 The application model is **Stack → Agent → Server**. GAM governs the operations
-the host declares consequential. Existing 0.3 applications start with
-[Migration](MIGRATING_TO_0_4.md).
+the host declares consequential. For a first run, follow one of these paths:
+
+| Build | Run from the Spectre checkout | What to look for |
+| --- | --- | --- |
+| A deterministic agent | `mix run docs/examples/agent_server_quickstart.exs` | A local rule selects a route. The caller matches the reply to the input's interaction ID. |
+| Model-backed chat with a reusable Flow | `mix run docs/examples/core_agents/run.exs` | A model fixture answers open chat. A Stack tool answers a document lookup. |
+| A desk with two active cases | `mix run docs/examples/parcel_support.exs` | An application-defined graph selects the case type. The same Root serves chat while two Activities run. |
+| Approval by a second agent | `mix run docs/examples/external_approval.exs` | A second AgentServer obtains a human decision for one exact request. |
+
+For a mission composed from a goal in chat, try the [Directive demo](DEMO.md#compose-and-control-a-mission-in-chat).
+Existing applications can start with the [0.4.1 upgrade notes](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver)
+or the [0.3 migration](MIGRATING_TO_0_4.md#port-a-legacy-application).
 
 ## First steps
 
@@ -41,7 +51,7 @@ or `MyApp.Documents` with a module in your application. Use
 
 | Task | Inputs and what it does |
 | --- | --- |
-| `mix spectre.gen.agent MyApp.Agent --server` | Generates Agent and Server modules and a test. Preview file paths with `--dry-run`. |
+| `mix spectre.gen.agent MyApp.Agent` | Generates Agent and Server modules and a test. Preview file paths with `--dry-run`. |
 | `mix spectre.gen.installable MyApp.Documents` | Creates a Stack-installable module and a test that compiles its bindings in a Stack. |
 | `mix spectre.doctor --agent MyApp.Agent --strict` | Validates the compiled Agent, Server and Stack contracts. Strict mode fails on warnings. Use `--format json` for automation. [Diagnostics](DIAGNOSTICS.md). |
 | `mix spectre.routes MyApp.Agent --json` | Lists declared routes, eligible scopes and handler destinations. `--json` switches from terminal text to machine-readable output. |

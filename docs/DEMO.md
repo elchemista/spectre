@@ -1,19 +1,20 @@
-# Spectre 0.4 LiveView showcase
+# Spectre 0.4.2 LiveView showcase
 
-The [demo application](https://github.com/elchemista/demo_spectre) runs an
+The [demo application](https://github.com/elchemista/demo_spectre/tree/0.4.2) runs an
 AgentServer, two mounted Activity Servers and on-demand Directive missions against
-one shared GAM Domain. The native mission path uses Core 0.4.1 and Directive 0.2.0.
+one shared GAM Domain. Use the demo branch's exact Core and Directive revisions.
+[Source manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
 PostgreSQL/Ecto stores canonical history, persisted Domain records and scoped
 Server checkpoints. The demo is a separate Phoenix application, outside the
 Spectre package; its default deterministic model needs no provider key.
 
 ## Start locally
 
-Follow the [demo requirements](https://github.com/elchemista/demo_spectre#run),
+Follow the [demo requirements](https://github.com/elchemista/demo_spectre/tree/0.4.2#run),
 then:
 
 ```sh
-git clone https://github.com/elchemista/demo_spectre.git
+git clone --branch 0.4.2 https://github.com/elchemista/demo_spectre.git
 cd demo_spectre
 docker compose up -d db
 mix setup
@@ -36,7 +37,7 @@ application startup performs no DDL or automatic history deletion.
 
 ## Separate Activity Servers, one GAM
 
-![Root, two Activity Servers, shared GAM and PostgreSQL](https://raw.githubusercontent.com/elchemista/demo_spectre/main/docs/assets/readme-architecture.svg)
+![Root, two Activity Servers, shared GAM and PostgreSQL](https://raw.githubusercontent.com/elchemista/demo_spectre/0.4.2/docs/assets/readme-architecture.svg)
 
 Research's `OutreachServer` and `KnowledgeServer` have their own GenServers,
 assigns, workers, streams, pending intentions and checkpoint identities. The
@@ -48,7 +49,7 @@ Confirmation controls identify the exact Activity and Presentation. Approving an
 email cannot approve another Activity's note or the subsequent memory write.
 Expiry closes the pending intention while preserving committed authority facts
 and unresolved Duties. The demo's
-[source walkthrough](https://github.com/elchemista/demo_spectre/blob/main/docs/SHARED_GAM.md)
+[source walkthrough](https://github.com/elchemista/demo_spectre/blob/0.4.2/docs/SHARED_GAM.md)
 connects these rules to the callbacks.
 
 ## Walk through it
@@ -78,9 +79,29 @@ AgentServer is documented in [External approvals](EXTERNAL_APPROVALS.md),
 including an exchange without Pulse; a personal approver chat is not part of
 this UI.
 
+## Compose and control a mission in chat
+
+In the demo chat, enter `Nuova missione: confronta i fornitori e poi prepara
+una sintesi`. Directive turns that goal into a plan and can ask what result
+you want. The Root stays available while the mission waits.
+
+1. Ask `Mostra il piano` to inspect it. If there are several matches, include
+   the execution ref shown by the agent.
+2. Say `Modifica la missione: includi i tempi di consegna`. The Activity
+   revises its plan. Answer its current question using the mission's reply control.
+3. To stop a running mission, say `Ferma la missione`. For a failed mission
+   offered for retry, say `Riprova REF` with its ref. The retry is a distinct
+   execution that points back to the failure.
+
+The demo installs `Spectre.Directive` with a chat model. The model interprets
+the turn, the Root acquires the command and the Activity manages the plan.
+A website mission uses a separate tool configuration for Lens and draft
+operations. [Demo Stack](https://github.com/elchemista/demo_spectre/blob/0.4.2/lib/demo_spectre/ai.ex).
+
 ## Chat and native website missions
 
-Run with sibling Core and Directive checkouts using `SPECTRE_LOCAL_DEPS=1`.
+For local changes, select sibling package checkouts with `SPECTRE_LOCAL_DEPS=1`.
+The demo's pinned checkout also supports the website mission.
 Restart the Phoenix server after updating either dependency so its VM loads
 the compiled modules.
 
@@ -110,7 +131,7 @@ files. Reloading creates a new session; it does not reattach an old account.
 The demo uses local browser sessions. The Activity walkthrough uses its bundled
 fixture. The native website mission applies the demo's public URL policy.
 
-The [PostgreSQL examples](https://github.com/elchemista/demo_spectre#postgresql-and-history)
+The [PostgreSQL examples](https://github.com/elchemista/demo_spectre/tree/0.4.2#postgresql-and-history)
 show bounded Ecto queries, canonical verification and paginated Domain reads
 after Session shutdown. These trusted administrative reads may contain private
 operation data; the LiveView diagnostic projection excludes that content.
@@ -122,7 +143,7 @@ choose its own encryption or object store. See [Payload storage](PAYLOAD_STORAGE
 
 ## Verification and optional provider
 
-The [verification guide](https://github.com/elchemista/demo_spectre/blob/main/docs/VERIFICATION.md)
+The [verification guide](https://github.com/elchemista/demo_spectre/blob/0.4.2/docs/VERIFICATION.md)
 covers `mix precommit`, real PostgreSQL integration and the Chromium/Lightpanda
 suite. Browser checks include simultaneous mounted Activities, stale/replayed consent,
 expiry, malformed events, reconnection and lost rendering acknowledgements.

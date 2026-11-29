@@ -61,7 +61,10 @@ From an authenticated consumer, use `Spectre.Server.activities(root)` or
 `Spectre.Server.signal_activity(root, ref, signal, opts)` or
 `Spectre.Server.cancel_activity(root, ref, opts)` to control it. Target a question
 with `Spectre.Server.input(root, answer, activity: ref, pending: {id, revision})`.
-An Activity's governed effects use the same presentation and decision APIs.
+Inside the Activity, `message_parent(ctx, payload)` calls back through the
+parent's `handle_activity/3` as `{:message, payload}`. After a monitored failure,
+the parent can call `restart_activity(ctx, ref)` for an execution started with
+`restartable: true`. Its governed effects use the same presentation and decision APIs.
 [Identity, options and lifecycle events](AGENT_SERVER.md#run-a-background-activity).
 
 ## External human consent

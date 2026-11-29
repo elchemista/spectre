@@ -15,11 +15,19 @@ defmodule Spectre.GAM.History do
   defdelegate migration_sql(opts), to: Postgres
   defdelegate head(store, domain), to: Store
   defdelegate read_batch(store, domain, revision), to: Store
+
+  @doc "Loads the stored snapshot for a Domain, or returns `:not_found` for an absent history."
   defdelegate load(store, domain, opts \\ []), to: Store
+
+  @doc "Appends an identified batch of payloads at the expected Domain revision."
   defdelegate append(store, domain, id, payloads, revision, opts), to: Store
+
+  @doc "Verifies the snapshot entries and their digest chain against the recorded head."
   defdelegate verify_snapshot(snapshot), to: Ledger
   defdelegate replay(snapshot), to: ExGAM.Domain.Projection
   defdelegate genesis_digest(), to: Entry
+
+  @doc "Checks whether the supplied value has the canonical SHA-256 digest format."
   defdelegate valid_digest?(digest), to: ExGAM.Portable, as: :sha256_digest?
 
   @doc "Counts verified entries through a captured head using bounded batch reads."

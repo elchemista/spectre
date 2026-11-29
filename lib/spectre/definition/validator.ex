@@ -1,6 +1,6 @@
 defmodule Spectre.Definition.Validator do
   @moduledoc """
-  Compile-time validation for Agent definitions and mounted ActivityMounts.
+  Compile-time validation for Agent definitions and mounted Activities.
   """
 
   alias Spectre.Definition

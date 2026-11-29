@@ -123,7 +123,7 @@ defmodule Spectre.Activity.Applicability do
 
   def matches?(%__MODULE__{}, _context), do: false
 
-  @doc "Returns a deterministic specificity used to detect ambiguous ActivityMounts."
+  @doc "Returns a deterministic specificity used to detect ambiguous Activity mounts."
   @spec specificity(t()) :: non_neg_integer()
   def specificity(%__MODULE__{} = applicability) do
     scope_score = if applicability.scopes == [], do: 0, else: 1

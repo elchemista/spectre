@@ -8,6 +8,11 @@ AgentServer connects to the Governed Act Model kernel through Managed GAM.
 Spectre installs and starts the [ExGAM library](https://hex.pm/packages/ex_gam).
 The [GAM manifesto](https://spectre.guide/en/governed-act-model) describes the model.
 
+A companion library uses the same host API as the application. Storage authors
+can verify a ledger offline with `Spectre.GAM.History`, read projection rows
+with `Spectre.GAM.Projection` and encode canonical values with `Spectre.GAM.Value`.
+[Domain storage](DOMAIN_STORAGE.md).
+
 This guide explains the integration. An application still has to define its
 host boundary and authorization model; installing Spectre does not grant an
 agent permission to send email, delete accounts or save personal data.

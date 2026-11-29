@@ -1,6 +1,6 @@
 defmodule Spectre.Definition do
   @moduledoc """
-  Compiled behavioral description shared by Agents and ActivityMounts.
+  Compiled behavioral description shared by Agents and Activity mounts.
 
   Agent and Activity DSL modules compile their declarations once and expose one
   immutable definition. Runtime code uses this module to resolve scoped rules,
@@ -270,7 +270,7 @@ defmodule Spectre.Definition do
   @doc """
   Returns the Agent's pre-execution action guards after logical binding.
 
-  Guards are Agent-owned infrastructure: ActivityMounts cannot contribute them.
+  Guards are Agent-owned infrastructure: Activity mounts cannot contribute them.
   """
   @spec before_actions(module()) :: [map()]
   def before_actions(agent) do

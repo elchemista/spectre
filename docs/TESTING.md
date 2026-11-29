@@ -38,12 +38,14 @@ kernel suite.
 
 ```sh
 mix run docs/examples/agent_server_quickstart.exs
+mix run docs/examples/parcel_support.exs
 mix run docs/examples/core_agents/run.exs
 mix run docs/examples/external_approval.exs
 ```
 
-The scripts cover local recognition, model-backed replies, a reusable Documents
-flow and two-agent consent. For chat and parallel Directive work, run in the
+The scripts cover local recognition, an application-defined decision graph,
+two concurrent parcel Activities, model-backed replies, a reusable Documents
+Flow and two-agent consent. For chat and parallel Directive work, run in the
 Directive checkout with Core alongside it.
 
 ```sh
@@ -57,6 +59,12 @@ new Server acquires its original pending tool result with the same command ID.
 `test/server/checkpoint_route_migration_test.exs` covers invalid migrations and
 checks the stored values stay intact.
 
+For the 0.4.2 upgrade boundary, `test/server/checkpoint_routing_test.exs` covers
+legacy-only mounted keys. `test/server/gam_consent_boundaries_test.exs` and
+`test/server/managed_runtime_test.exs` cover incompatible journal and execution records. `test/server/activity_mounts_test.exs`
+and `test/server/runtime_activities_test.exs` exercise monitoring, retry and
+recovery. [Upgrade expectations](MIGRATING_TO_0_4.md#opening-existing-data).
+
 The external-approval example uses two agents and independent Domains without
 Pulse. The multipackage suite belongs to
 [spectre_ecosystem](https://github.com/elchemista/spectre_ecosystem/tree/main/integration/stack_tools),
@@ -65,7 +73,7 @@ integration tests run in their owning library: PostgreSQL in
 [spectre_ledger](https://github.com/elchemista/spectre_ledger), approval transport
 in Pulse, browser adapters in Lens, and the corresponding tests in other packages.
 
-The [demo's verification guide](https://github.com/elchemista/demo_spectre/blob/main/docs/VERIFICATION.md)
+The [demo's verification guide](https://github.com/elchemista/demo_spectre/blob/0.4.2/docs/VERIFICATION.md)
 covers its PostgreSQL, fresh-process queries and browser tests. The
 [ecosystem repository](https://github.com/elchemista/spectre_ecosystem) checks
 pinned package combinations and clean checkouts.
@@ -73,7 +81,7 @@ pinned package combinations and clean checkouts.
 ## Optional native and performance tests
 
 ```sh
-mix test test/instance_performance_test.exs --include perf
+ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 256
 ```
 
 The native embedding CI job checks out the pinned ExFastembed revision in the

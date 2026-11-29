@@ -1,6 +1,6 @@
 defmodule Mix.Tasks.Spectre.Routes do
   @moduledoc """
-  Displays an Agent's resolved routing destinations, including mounted ActivityMounts.
+  Displays an Agent's resolved routing destinations, including mounted Activities.
 
       mix spectre.routes MyApp.SupportAgent
       mix spectre.routes MyApp.SupportAgent --json

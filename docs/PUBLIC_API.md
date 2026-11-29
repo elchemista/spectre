@@ -334,7 +334,7 @@ Mix project version.
   - functions: `new/1`, `new/2`
 - `Spectre.Turn.Handler.Request`
 
-## Agent/Server and GAM additions in 0.4
+## AgentServer, Activities and GAM in 0.4.2
 
 - `Spectre.Activity`
   - functions: `complete/2`, `fail/2`
@@ -343,6 +343,7 @@ Mix project version.
 - `Spectre.Activity.Chat`
   - callbacks: `interpret/4`
 - `Spectre.Server`
+  - functions: `activity_server/2`, `delegate/3`, `delegate/4`
   - functions: `message_parent/2`, `restart_activity/2`, `restart_activity/3`, `reset/1`, `reset/2`, `recover_storage/2`, `deliver/5`
   - functions: `approval/2`, `approval_inbox/1`, `approval_inbox/2`, `approval_decide/3`, `approval_presented/2`, `receive_approval/2`, `presented/2`, `decide/4`, `gam_view/1`, `gam_inspect/2`
   - functions: `get_pending/2`, `put_private/2`, `put_private/3`, `get_private/2`, `get_private/3`, `delete_private/2`, `close_pending/2`, `close_pending/3`, `close_pending_after/3`, `close_pending_after/4`, `cancel_pending_close/2`, `cancel_pending_close/3`
@@ -382,8 +383,15 @@ Mix project version.
 
 - `Mix.Tasks.Spectre.IntentDataset.Export`
 
+- `Spectre.GAM.History`
+  - functions: `postgres/1`, `namespace/1`, `migration_sql/1`, `head/2`, `read_batch/3`, `load/2`, `load/3`, `append/6`, `verify_snapshot/1`, `replay/1`, `genesis_digest/0`, `valid_digest?/1`, `verify/2`, `load_schemas/0`
+- `Spectre.GAM.Projection`
+  - functions: `collections/0`, `encode/1`, `decode/1`, `group/2`, `position/2`, `open/2`, `head/2`, `fetch/4`, `commit/5`, `page/4`, `page/5`, `load_event/0`
+  - callbacks: `open/2`, `head/2`, `commit/5`, `fetch/4`, `page/4`, `select/5`
+- `Spectre.GAM.Value`
+  - functions: `encode/1`, `encode/2`, `encode!/1`, `encode!/2`, `decode/1`, `decode/2`, `digest!/1`, `digest!/2`, `validate/1`, `validate/2`
 - `Spectre.GAM`
-  - functions: `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `submit/3`, `submit/4`
+  - functions: `engine_version/0`, `observe/2`, `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `submit/3`, `submit/4`
 
 - `Spectre.Server.PublicProjection`
   - callbacks: `init/1`, `push/2`, `finish/1`

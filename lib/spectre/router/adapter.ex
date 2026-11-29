@@ -68,7 +68,7 @@ defmodule Spectre.Router.Adapter do
     Read-only projection of one rule visible to a router Adapter.
 
     `ref` is the only accepted result reference. It combines scope and label so
-    rules mounted from different ActivityMounts cannot become ambiguous.
+    rules mounted from different Activity mounts cannot become ambiguous.
     """
 
     defstruct [

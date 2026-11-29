@@ -254,6 +254,44 @@ Run `mix spectre.gen.installable MyApp.Documents` to scaffold an Installable and
 its compiled Stack test. Run `mix spectre.doctor --agent MyApp.Agent` to inspect
 the application's compiled bindings. [Doctor and runtime diagnostics](DIAGNOSTICS.md).
 
+### Interpret a chat turn as an Activity command
+
+Directive registers an on-demand mission type. When the application enables
+chat, its integration also registers a provider of `Spectre.Activity.Chat`.
+A package can use the same two declarations:
+
+```elixir
+# Inside the package's integration/1
+Spectre.Integration.new()
+|> Spectre.Integration.activity(:mission, MyPackage.Mission)
+|> Spectre.Integration.service(Spectre.Activity.Chat, MyPackage.MissionChat, [])
+```
+
+For an installation named `:dispatch`, a deterministic provider can recognize
+a command with one pattern. `MyPackage.Mission` implements `handle_start/2`
+and receives the goal as its argument.
+
+```elixir
+defmodule MyPackage.MissionChat do
+  @behaviour Spectre.Activity.Chat
+
+  @impl true
+  def interpret(%Spectre.Input{text: "mission " <> goal}, _history, _activities, _opts)
+      when goal != "" do
+    {:start, {:dispatch, :mission}, %{goal: goal}, [scope: [], restartable: true]}
+  end
+
+  def interpret(_input, _history, _activities, _opts), do: :cont
+end
+```
+
+“mission compare invoices” starts a supervised execution with an empty tool
+scope. “hello” reaches ordinary routing. A model-backed provider can also look
+at conversation history and current refs to propose a revision, cancellation
+or retry. The Root acquires the command and sends the execution its signal.
+[Directive chat example](DEMO.md#compose-and-control-a-mission-in-chat) ·
+[Lifecycle events](SERVER_CALLBACKS.md#activity-callbacks-and-events).
+
 ## Installable Contract V1
 
 A package implements `Spectre.Stack.Installable`:
@@ -264,7 +302,7 @@ defmodule MyApp.Inference do
     id: :inference,
     version: "0.1.0",
     contract: 1,
-    spectre: "~> 0.4.0",
+    spectre: "~> 0.4.2",
     provides: [{:service, :inference}],
     operations: [{:inference, :complete}],
     resources: [:client],

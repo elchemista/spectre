@@ -3,8 +3,8 @@ defmodule Spectre.Activity.PromptBudget do
   Closed per-Activity prompt budget derived from canonical fragments.
 
   A budget is part of the Activity Definition rather than a best-effort option at
-  render time. Runtime ActivityMounts must cap every fragment, and the sum of those
-  caps must fit inside the Activity ceiling. Compiled ActivityMounts may retain legacy
+  render time. Runtime Activity mounts must cap every fragment, and the sum of those
+  caps must fit inside the Activity ceiling. Compiled Activity mounts may retain legacy
   uncapped fragments; their current content estimate is charged in full.
   """
 

@@ -1,31 +1,30 @@
 # Changelog
 
-All notable changes to Spectre are documented in this file. The project follows
-[Semantic Versioning](https://semver.org/); while the version is below `1.0`, a
-minor release may contain documented breaking API changes. Patch releases
-preserve the documented safe contract; they may tighten behavior that violated
-an already-published security or privacy invariant, with the correction and
-migration called out explicitly below.
+Spectre uses [Semantic Versioning](https://semver.org/). During the 0.x series,
+minor releases may change public contracts. Patch releases ordinarily preserve them.
+**0.4.2 includes breaking API changes for applications using the 0.4.1 mount
+API or the legacy runtimes.** Review the version-specific migration before
+updating a dependency constraint that accepts patch versions.
 
-## Unreleased
+## 0.4.2
 
-- Breaking change: AgentServer owns all conversations. Remove Instance, Session,
-  Run, Work/Vigil, and their execution, reflection and definition-activation
-  APIs. The agent generator now creates an AgentServer by default. Port callers
-  and migrate legacy checkpoints before upgrading. See [migration](docs/COMPATIBILITY.md).
-
-- Remove the built-in Morph DSL and runtime. The default registry rejects
-  stored Definitions that require the retired change-surface contract.
-- Stack integrations use ExGAM directly for canonical values, ledger access
-  and projection storage. The old kernel adapter modules have been removed.
-
-## 0.4.2 — 2026-11-27
-
-- Run the Governed Act Model through the Hex dependency `ex_gam` and its OTP
-  application. Spectre continues to provide Managed GAM and its AgentServer APIs.
-- Keep canonical ledger and Server checkpoint formats readable across the
-  upgrade. Integrations that call the kernel directly should use `ExGAM`
-  modules and structs. See [Installation](docs/INSTALLATION.md#upgrading-gam-to-exgam).
+- Use `Spectre.Activity` for route-only declarations, mounted Servers and
+  on-demand executions. The parent receives lifecycle events in `handle_activity/3`.
+  An Activity can send its parent an application message. An optional Stack
+  chat service can turn a goal or revision in conversation into an Activity command.
+- A failed restartable Activity can be retried with its original arguments and
+  scope. The new execution has a fresh ref and records `retry_of`. A temporary
+  mount can wait for an explicit restart after a failure.
+- In a live managed session, terminal notifications and governed outcomes wait
+  for Root acknowledgement. A replacement coordinator reattaches surviving
+  mounts and retains their outstanding reply correlation.
+- AgentServer owns conversations. The Instance, Session, Run, Work/Vigil and
+  Morph APIs are retired. The generator creates an Agent and Server by default.
+- Spectre runs the Governed Act Model through its `ex_gam` dependency.
+  Integrations use the Spectre history, projection and canonical-value APIs.
+- Reopening incompatible 0.4.1 mounted work reports an explicit error.
+  A compatible Root checkpoint still uses the existing fingerprint and
+  migration mechanism. [Upgrade guide](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
 
 ## 0.4.1 — 2026-11-22
 

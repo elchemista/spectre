@@ -147,7 +147,7 @@ defmodule Spectre.Agent do
   requirements to concrete actions owned by the Agent.
   `governed:` restricts a mounted Server to host-configured operations.
 
-      activity MyApp.ActivityMounts.Research,
+      activity MyApp.Activities.Research,
         as: :research,
         bind: [search: :web_search, publish: :publish_report],
         governed: [:publish_report]

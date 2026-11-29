@@ -1,4 +1,4 @@
-# Verifying Spectre 0.4.1
+# Verifying Spectre 0.4.2
 
 Use a fixed set of commits for core and every companion package. Package
 versions are independent; [Installation](INSTALLATION.md) explains dependency
@@ -26,9 +26,14 @@ the runtime and deployment responsibilities. CI never publishes packages.
 - An unnamed Activity gets its own execution reference. Two missions can run
   while the Root answers chat. Targeted replies, revision and cancellation
   preserve correlation. An admitted effect retains its original Outcome.
-- A 0.4.0 checkpoint can resume on 0.4.1 after the host verifies a changed
-  definition with `checkpoint_migrator:`. Run the pinned checkpoint fixture
-  and rehearse the same migration against a copy of production storage.
+- Rehearse compatible Root recovery with the reviewed fingerprint migrator.
+  Open a copy of a 0.4.1 mount checkpoint and verify the explicit incompatibility
+  and preservation of the original store. Check historical reads separately.
+- Kill a running Activity and check that its failure reaches the Root. Restart
+  an opted-in failure by ref. Stop the coordinator with a waiting mount and
+  check that its replacement routes the answer to the same live execution.
+  [Migration](MIGRATING_TO_0_4.md) · [Testing](TESTING.md).
+
 - Ledger-backed Domains release historical projection records after use;
   active work and full-history queries can still consume memory.
 - An external approval satisfies consent only for its frozen request. It cannot
@@ -39,8 +44,8 @@ the runtime and deployment responsibilities. CI never publishes packages.
   cannot reuse old grants or consent, and does not merge its history back later.
 - Payload callbacks control application content. Governance facts still obey GAM
   verification, and legacy inline records remain readable.
-- Instance/Run compatibility fixtures retain their recorded formats. Moving an
-  application to Server requires the explicit [migration](MIGRATING_TO_0_4.md).
+- Port legacy Instance/Run clients before changing their dependency pin.
+  [Compatibility](COMPATIBILITY.md).
 
 ## Build the local package
 
@@ -52,8 +57,5 @@ mix hex.build --unpack --output "$package_dir/spectre"
 ```
 
 `--unpack` writes the files and package metadata into a directory so they can
-be inspected. This is the same packaging step used by Core CI. When cutting the
-release, tag the verified Core revision as `0.4.1`, match each satellite's
-independent version, and update its pinned compatibility workflow before
-publishing dependent packages. Directive's native Activity API is in its
-`0.2.0` package.
+be inspected. Check the packaged guides, diagrams and runnable examples
+against the candidate source.

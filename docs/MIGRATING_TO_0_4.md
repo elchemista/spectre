@@ -1,21 +1,53 @@
-# Migrating from 0.3 to 0.4 AgentServer
+# Migrating to Spectre 0.4.2
 
-AgentServer manages GAM automatically. For startup, application callbacks and
-the boundary between application policy and kernel invariants, see
-[Automatic GAM](MANAGED_GAM.md).
+## Upgrade an existing AgentServer
 
-Spectre 0.4 introduces substantial changes to the authoring DSL, runtime
-ownership and installed-tool integration. Follow this guide to move an existing
-0.3 application to the new model. The [installation guide](INSTALLATION.md)
-covers dependencies and source pins.
+When moving from 0.4.1 to 0.4.2, AgentServer owns the conversation. An Activity can be mounted when the Agent
+starts or created on demand with a goal and an execution reference. Port these
+public names in the application and in its installed packages.
 
-If your application already uses a 0.4.0 AgentServer, start with the
-[durable upgrade steps](#upgrade-a-durable-checkpoint) below.
+| In 0.4.1 | In 0.4.2 |
+| --- | --- |
+| `use Spectre.Skill, server: MyApp.Server` | `use Spectre.Activity, server: MyApp.Server` for a process-backed mount. Use `use Spectre.Activity, routes: true` for reusable routes handled in the Root. |
+| `skill Billing, as: :billing` | `activity Billing, as: :billing` on the Agent. Keep its operation restrictions. |
+| `Server.skill_server(root, :billing)` | `Server.activity_server(root, :billing)` for the mounted PID. |
+| `skill_options:`, `ctx.skill`, `{:skill, key}` | `activity_mount_options:`, `ctx.activity_mount`, `{:activity_mount, key}`. Update scoped route keys and any patterns in callbacks. |
+| `Server.input(root, text, skill: :billing)` | `Server.input(root, text, activity: :billing)`. For a specific wait include `pending: {id, revision}`. |
+| `handle_skill/3` and skill consumer events | `handle_activity(identity, event, ctx)` and `{Spectre.Server, root, {:activity, identity, event}}`. Match `identity.key` for a mount and `identity.ref` for one execution. Mounted responses appear as `{:output, event}`. |
+| Built-in Morph or Instance/Run/Work/Vigil | Move conversational state into Server callbacks. Implement independently running work as Activities. Keep the previous dependency lock for applications that need the retired runtimes. |
 
-The goal is to keep 0.3's useful recognition, training and Stack capabilities
-while making execution explicit: **Stack → Agent → Server, with GAM governing
-the host's declared consequences**. The kernel follows the
-[GAM manifesto](https://spectre.guide/en/governed-act-model).
+An existing on-demand Activity can keep its `handle_start/2` implementation.
+To opt in to human-directed recovery, start it with `restartable: true`, report
+`{:failed, reason}` in `handle_activity/3` and call `restart_activity(ctx, ref)`
+when a retry is requested. Storage integrations use `Spectre.Server.Store` and
+the `Spectre.GAM.History`, `Spectre.GAM.Projection` and `Spectre.GAM.Value`
+facades. [Activity lifecycle](ACTIVITY_MOUNTS.md#lifecycle-and-recovery) ·
+[Storage configuration](DOMAIN_STORAGE.md).
+
+### Opening existing data
+
+Stop the previous writer and try the upgrade against a copy. A compatible
+Root checkpoint still goes through the normal application fingerprint check.
+A reviewed `checkpoint_migrator:` handles compatible application changes.
+GAM historical reads and resuming a pending operation are separate operations.
+
+| Data encountered | Result in 0.4.2 |
+| --- | --- |
+| A current mount checkpoint exists | Spectre loads the current key first and checks the checkpoint normally. |
+| Only the 0.4.1 checkpoint exists for that mount | Startup reports `:incompatible_0_4_1_mount_checkpoint` and preserves the saved data. |
+| Recovery encounters an incompatible mounted GAM journal entry | `:incompatible_0_4_1_mount_journal` |
+| Execution encounters an incompatible frozen mount context | `:incompatible_0_4_1_mount_execution` |
+
+For an incompatible mount, keep the original store and dependency lock. To
+continue running that application, pin Spectre exactly with `{:spectre, "== 0.4.1"}`. An application can start a fresh
+0.4.2 session under a new storage identity. Reading canonical history alone
+never authorizes repeating an effect. [Root checkpoint migration](#upgrade-a-durable-checkpoint).
+
+## Port a legacy application
+
+For projects moving from 0.3, the 0.4 architecture separates the Stack, Agent and Server. GAM governs the
+consequences declared by the host. The following steps cover route recognition,
+conversation ownership, asynchronous work and stores. [Automatic GAM](MANAGED_GAM.md).
 
 ## What changes
 
@@ -220,8 +252,8 @@ Duties. Legacy Instance Activity snapshots are not automatically converted. See
 
 ## Upgrade a durable checkpoint
 
-The AgentServer checkpoint format is supported. Recompiling the AgentServer
-with 0.4.1 can change its definition fingerprint. For durable deployments,
+A compatible Root checkpoint can still carry a different definition fingerprint
+after recompilation. For durable deployments,
 drain work, back up and rehearse recovery against a copy of the old store.
 
 1. Preserve the Agent identity, storage namespace, authority configuration and

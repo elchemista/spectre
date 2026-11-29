@@ -15,8 +15,8 @@ For the first conversation you can omit `stack:` on the Agent and `tools:` on th
 
 ## Dependencies
 
-Add Spectre to your application's dependencies. If you are upgrading from 0.3,
-follow [Migration](MIGRATING_TO_0_4.md) for the changes to Agents, Servers and tools.
+Use this constraint for a packaged 0.4.2 dependency, or select the source branch
+below to run that revision. [Migration](MIGRATING_TO_0_4.md) covers existing applications.
 
 ```elixir
 defp deps do
@@ -33,45 +33,38 @@ versions reproducible.
 
 ## Upgrading a durable AgentServer
 
-Spectre 0.4.1 can read 0.4.0 checkpoints. Recompiling a Server with the 0.4.1
-macros changes its compiled definition fingerprint, so opening a checkpoint
-from the old definition requires the application's `checkpoint_migrator:`
-at startup. Drain in-flight effects, back up the stores and test recovery
-against a copy before switching production. The migrator verifies that the
-saved application state and continuations are compatible with the new code
-and returns the validated projection. Governed commands still follow their
-original GAM recovery rules.
-[Checkpoint migration](AGENT_SERVER.md#checkpoints-and-reconciliation).
+Rehearse the upgrade on a copy of the coordination and GAM stores. The Root
+checks its definition fingerprint. A compatible application-level change can
+use `checkpoint_migrator:`. A 0.4.1 mounted checkpoint stored only under its
+old key produces `:incompatible_0_4_1_mount_checkpoint` before a new mount
+checkpoint is written. For existing mounted work, resolve pending effects in
+the originating version before starting a fresh session. [Migration and recovery errors](MIGRATING_TO_0_4.md#opening-existing-data).
 
 ## Upgrading GAM to ExGAM
 
-The AgentServer calls `Spectre.GAM.submit/4`, `Spectre.GAM.revoke/1` and
-`Spectre.GAM.resolve_duty/4` stay available. For direct kernel calls, use
-`ExGAM` and update aliases, struct patterns, behaviours and configured adapter
-modules together. For example, match `%ExGAM.Presentation{}` in a custom consent
-interpreter. Stack packages that access storage or canonical values directly
-must use `ExGAM.Ledger`, `ExGAM.Domain.Projection` and `ExGAM.Canonical.Value`.
-Upgrade these packages together with Spectre. Packages that compile against
-`Spectre.Morph` also need to remove that dependency before upgrading.
+Spectre depends on `{:ex_gam, "~> 0.1.0"}` and manages the Domain for the
+AgentServer. Applications submit, revoke and resolve Duties through
+`Spectre.GAM`. A storage integration uses `Spectre.Server.Store` for the host
+contract, `Spectre.GAM.History` for canonical history, `Spectre.GAM.Projection`
+for stored rows and `Spectre.GAM.Value` for canonical encoding and digests.
 
 Stop the old Domain writer before reopening shared history. Keep the Domain
-reference, storage options and authority configuration. ExGAM verifies the
-same canonical ledger and rebuilds derived projection rows on cold startup.
-Spectre reads its existing checkpoint and detached payload record tags.
-Authenticate again to open or resume scopes with the new runtime. Move any
-projection-load telemetry handler to `[:ex_gam, :projection, :load]`.
-[ExGAM host integration](https://github.com/elchemista/ex_gam/blob/main/docs/spectre.md).
+reference, storage options and authority configuration. On cold startup the
+engine verifies the canonical ledger and rebuilds derived projection rows.
+Use `Spectre.GAM.Projection.load_event/0` for projection-load telemetry.
+[Storage contracts](DOMAIN_STORAGE.md) · [GAM in Spectre](GAM.md).
 
 ## Install from Git
 
-To depend on source instead, select an exact reviewed commit:
+To try the 0.4.2 branch, use `{:spectre, github: "elchemista/spectre", branch: "0.4.2"}`.
+For a reproducible source dependency, select a reviewed commit:
 
 ```elixir
 {:spectre, github: "elchemista/spectre", ref: "COMMIT_SHA"}
 ```
 
 Replace `COMMIT_SHA` with the commit you reviewed. The standalone
-[demo manifest](https://github.com/elchemista/demo_spectre/blob/main/spectre.lock.exs)
+[demo manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs)
 pins a complete tested set of core and all nine companion packages.
 
 ```sh

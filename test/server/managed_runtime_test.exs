@@ -750,6 +750,13 @@ defmodule Spectre.Server.ManagedRuntimeTest do
              "org" => "agency"
            }
 
+    owner = :sys.get_state(server).managed_owner
+    assert {:ok, _, _} = Spectre.Server.GAM.Managed.execution(owner, act)
+    legacy = put_in(act.consequence["execution_context"]["skill"], %{"id" => "outreach"})
+
+    assert {:error, :incompatible_0_4_1_mount_execution} =
+             Spectre.Server.GAM.Managed.execution(owner, legacy)
+
     GenServer.stop(server)
   end
 

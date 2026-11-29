@@ -1,11 +1,12 @@
 defmodule Spectre.Activity do
   @moduledoc """
-  An Activity runs application callbacks in its own Server process.
+  An Activity packages reusable routes or runs supervised application work.
 
   Use `use Spectre.Activity` with `handle_start/2` for on-demand execution.
   Use `use Spectre.Activity, server: MyApp.Server` to declare routes, then
   mount that Activity on the Agent with `activity MyApp.Routes, as: :research`.
-  Both executions share the Root's GAM and accept signals. The Root observes
+  Use `use Spectre.Activity, routes: true` for scoped routes handled by the Root.
+  Both process-backed forms share the Root's GAM and accept signals. The Root observes
   their lifecycle through `c:Spectre.Server.handle_activity/3`. An Activity
   sends an application message with `Spectre.Server.message_parent/2`.
 
@@ -50,7 +51,8 @@ defmodule Spectre.Activity do
   Options such as `prompt_root:` are forwarded to `use Spectre.Server`.
   If the Activity omits `prompt_root:`, prompt lookup uses the Agent's
   configured prompt root. Set it on the Activity to use its own assets.
-  The module must implement `c:handle_start/2`.
+  On-demand executions implement `c:handle_start/2`. Route declarations use
+  `server:` for a mounted process or `routes: true` for dispatch in the Root.
   """
   @spec __using__(Macro.t()) :: Macro.t()
   defmacro __using__(opts) do

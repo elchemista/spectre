@@ -24,7 +24,7 @@ defmodule Spectre.ActionProtection do
   Returns the matching policy in the active route scope.
 
   Agent protections are global. Activity protections apply only to effects staged
-  by that mounted Activity, preventing two ActivityMounts bound to the same concrete
+  by that mounted Activity, preventing two Activity mounts bound to the same concrete
   action from stealing each other's policy.
   """
   @spec protected_by(module(), Effect.t(), Spectre.Definition.scope() | nil) :: term()

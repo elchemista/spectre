@@ -78,6 +78,27 @@ defmodule Spectre.Server.CheckpointRoutingTest do
     start_supervised!({Spectre.Server.Store.Disk, path: path})
   end
 
+  test "a 0.4.1 mount checkpoint fails explicitly without modifying either key" do
+    store = store()
+    old_key = {:spectre_skill, "routing", :accounts}
+    new_key = {:spectre_activity_mount, "routing", :accounts}
+    original = state(store)
+    with_key = fn key -> put_in(original.opts[:checkpoint], {store, key}) end
+    Checkpoint.save(with_key.(old_key))
+    assert {:ok, saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
+
+    assert_raise ArgumentError, ~r/incompatible_0_4_1_mount_checkpoint/, fn ->
+      Checkpoint.load(with_key.(new_key))
+    end
+
+    assert {:ok, ^saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
+    assert :not_found = Spectre.Server.Store.Disk.fetch(store, new_key)
+
+    Checkpoint.save(with_key.(new_key))
+    assert %{checkpoint_revision: revision} = Checkpoint.load(with_key.(new_key))
+    assert is_integer(revision)
+  end
+
   test "exact nested Activity ownership and inference constraints survive every durable routing location" do
     store = store()
     assert {:ok, key, routing} = Router.route(Agent, "activity_mount price")

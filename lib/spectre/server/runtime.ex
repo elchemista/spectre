@@ -1118,7 +1118,7 @@ defmodule Spectre.Server.Runtime do
         %{control: control, activity_connection: {owner, _generation}} = state
       ) do
     notify(state, {:activities_unavailable, :coordinator_stopped})
-    {:noreply, %{state | activity_connection: nil}}
+    {:noreply, ActivityBinding.connect(state, :existing)}
   end
 
   def handle_info(
@@ -1309,6 +1309,13 @@ defmodule Spectre.Server.Runtime do
       ),
       do: {:noreply, %{state | activity: %{activity | paused: true}}}
 
+  # A recovered coordinator can replay a committed revision fence.
+  def handle_info(
+        {Activities, token, :signal, revision, {:revise, _}},
+        %{activity: %{token: token, revision: revision, paused: false}} = state
+      ),
+      do: {:noreply, state}
+
   def handle_info(
         {Activities, token, :signal, revision, signal},
         %{activity: %{token: token, ready: true, revision: current}} = state
@@ -1353,6 +1360,19 @@ defmodule Spectre.Server.Runtime do
       %{id: id} -> {:noreply, resolve_input_wait(state, id, input, nil) |> finish()}
       nil -> {:noreply, state}
     end
+  end
+
+  def handle_info(
+        {Activities, token, :rebind, ref, owner},
+        %{activity: %{ref: ref, token: token} = activity} = state
+      ) do
+    state = %{state | activity: %{activity | owner: owner}}
+
+    for %{input_wait: wait} <- Map.values(state.pending) do
+      ActivityBinding.report(state, {:waiting_input, activity.revision, wait})
+    end
+
+    {:noreply, state}
   end
 
   def handle_info(
@@ -2547,12 +2567,7 @@ defmodule Spectre.Server.Runtime do
 
     state = %{state | pending: Map.put(state.pending, id, pending), foreground: foreground}
 
-    if state.activity && is_nil(state.opts[:activity_mount]) && pending.status == :foreground do
-      ActivityBinding.report(state, {:pending, pending.presentation.ref, activity_show_ref(data)})
-    end
-
-    if is_nil(state.activity) or state.opts[:activity_mount] != nil,
-      do: notify(state, {:pending, event_id(event), id})
+    notify_consent_pending(state, pending, event)
 
     state
     |> arm_pending_timer(pending)
@@ -2600,6 +2615,22 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp apply_deferred_approval(state, _pending), do: state
+
+  defp notify_consent_pending(state, pending, event) do
+    cond do
+      is_nil(state.activity) or state.opts[:activity_mount] != nil ->
+        notify(state, {:pending, event_id(event), pending.id})
+
+      pending.status == :foreground ->
+        ActivityBinding.report(
+          state,
+          {:pending, pending.presentation.ref, activity_show_ref(pending)}
+        )
+
+      true ->
+        :ok
+    end
+  end
 
   @spec dispatch_flow(map(), term(), map()) :: map()
   defp dispatch_flow(state, {{{:activity_mount, id}, _flow}, _label} = key, event)

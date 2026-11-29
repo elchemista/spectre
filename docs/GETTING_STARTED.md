@@ -5,6 +5,8 @@ needs. Follow the [deterministic README example](../README.md#build-a-determinis
 or [open chat with Directive](../README.md#open-chat-with-directive-missions).
 [Installation](INSTALLATION.md) covers dependencies and supervision.
 
+To see one Server keep chatting while two cases run, follow the [parcel example](EXAMPLES.md#two-parcel-cases-in-one-conversation).
+
 An empty Stack is optional. The generator and the model-free example below use only Agent and Server. When you want to call your own billing library, follow [the Stack integration walkthrough](CUSTOM_STACK_TOOLS.md).
 
 ## Generate the Agent and Server
@@ -12,7 +14,7 @@ An empty Stack is optional. The generator and the model-free example below use o
 Inside your application:
 
 ```sh
-mix spectre.gen.agent MyApp.SupportAgent --server
+mix spectre.gen.agent MyApp.SupportAgent
 mix test test/my_app/support_agent_test.exs
 ```
 

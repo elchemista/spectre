@@ -1,5 +1,7 @@
 # Spectre 0.4.1 implementation plan
 
+Historical design for 0.4.1. For the current implementation and upgrade boundary, see [0.4.2 architecture](ARCHITECTURE.md) and [migration](MIGRATING_TO_0_4.md).
+
 **Implementation sequence and proposed APIs.** Build on Spectre
 0.4.0's **Stack → Agent → Server** architecture, with one GAM Domain for each
 governed agent. The Elixir examples show proposed APIs.

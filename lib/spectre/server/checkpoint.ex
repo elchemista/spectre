@@ -84,11 +84,29 @@ defmodule Spectre.Server.Checkpoint do
     state = cache_fingerprint(state)
 
     case Keyword.get(opts, :checkpoint) do
-      nil -> state
-      {store, key} -> load_entry(Disk.fetch(store, key), state)
-      {module, store, key} -> load_entry(module.fetch(store, key), state)
+      nil ->
+        state
+
+      configuration ->
+        {module, store, key} = storage(configuration)
+        load_entry(fetch_checkpoint(module, store, key), state)
     end
   end
+
+  defp fetch_checkpoint(module, store, {:spectre_activity_mount, root, id} = key) do
+    case module.fetch(store, key) do
+      :not_found ->
+        case module.fetch(store, {:spectre_skill, root, id}) do
+          {:ok, _} -> {:error, :incompatible_0_4_1_mount_checkpoint}
+          other -> other
+        end
+
+      current ->
+        current
+    end
+  end
+
+  defp fetch_checkpoint(module, store, key), do: module.fetch(store, key)
 
   @doc false
   @spec retire(nil | tuple()) :: term()
@@ -109,6 +127,9 @@ defmodule Spectre.Server.Checkpoint do
   end
 
   defp load_entry(:not_found, state), do: state
+
+  defp load_entry({:error, reason}, _state),
+    do: raise(ArgumentError, "cannot load Server checkpoint: #{inspect(reason)}")
 
   defp load_entry({:ok, %{revision: revision, value: binary}}, state) do
     with {:ok, binary} <- restore_payload(binary, state.opts, revision),

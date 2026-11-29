@@ -77,49 +77,54 @@ defmodule Spectre.Server.ActivityBinding do
     {Managed, bridge} = state.gam
 
     with {:ok, {owner, token}} <- Managed.mount_owner(managed, bridge[:control]) do
-      ref = Spectre.Identity.uuid7()
-
-      {Runtime, base} =
-        child(
-          state,
-          %{module: opts[:server], options: []},
-          token,
-          %{},
-          Keyword.get(state.opts, :activity_tools, :all)
-        )
-
-      activity =
-        Map.merge(base[:activity], %{
-          owner: owner,
-          ref: ref,
-          key: mount.id,
-          revision: 0,
-          output_token: make_ref()
-        })
-
       {registration, opts} = Keyword.pop!(opts, :mount_registration)
-      opts = Keyword.merge(opts, activity: activity, gam: base[:gam], activity_idle: :keep)
 
-      with :ok <- Managed.register_activity(managed, token, ref) do
-        result =
-          with {:ok, pid} <- Runtime.start_link(opts) do
-            case Activities.attach_mount(owner, token, mount.id, activity, pid, registration) do
-              :ok ->
-                {:ok, pid}
-
-              {:error, reason} ->
-                GenServer.stop(pid, :normal)
-                {:error, reason}
-            end
-          end
-
-        if match?({:error, _}, result), do: Managed.retire_activity(managed, token, ref)
-        result
+      if is_nil(registration[:retry_of]) and Activities.mount_held?(owner, mount.id) do
+        :ignore
+      else
+        start_registered_mount(state, mount, opts, registration, owner, token)
       end
     end
   end
 
   def start_mount(_state, _mount, opts), do: Runtime.start_link(opts)
+
+  defp start_registered_mount(state, mount, opts, registration, owner, token) do
+    ref = Spectre.Identity.uuid7()
+    managed = state.managed_owner
+    scope = Keyword.get(state.opts, :activity_tools, :all)
+    {Runtime, base} = child(state, %{module: opts[:server], options: []}, token, %{}, scope)
+
+    activity =
+      Map.merge(base[:activity], %{
+        owner: owner,
+        ref: ref,
+        key: mount.id,
+        revision: 0,
+        output_token: make_ref()
+      })
+
+    opts = Keyword.merge(opts, activity: activity, gam: base[:gam], activity_idle: :keep)
+
+    with :ok <- Managed.register_activity(managed, token, ref) do
+      result = start_and_attach(owner, token, activity, opts, registration)
+      if match?({:error, _}, result), do: Managed.retire_activity(managed, token, ref)
+      result
+    end
+  end
+
+  defp start_and_attach(owner, token, activity, opts, registration) do
+    with {:ok, pid} <- Runtime.start_link(opts) do
+      case Activities.attach_mount(owner, token, activity.key, activity, pid, registration) do
+        :ok ->
+          {:ok, pid}
+
+        {:error, _} = error ->
+          GenServer.stop(pid, :normal)
+          error
+      end
+    end
+  end
 
   defp ordered_scope(:all), do: :all
   defp ordered_scope(scope), do: scope |> Enum.uniq() |> Enum.sort()

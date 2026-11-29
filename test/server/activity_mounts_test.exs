@@ -104,6 +104,17 @@ defmodule Spectre.Server.ActivityMountsTest do
 
   defmodule ManualWorker do
     use Spectre.Server
+
+    def handle_call(:ask, _, ctx),
+      do: {:reply, :ok, await_input(ctx, :answer, prompt: "Which report?", timeout: :infinity)}
+
+    def handle_call({:report, value}, _, ctx),
+      do: {:reply, :ok, Spectre.Server.message_parent(ctx, value)}
+
+    def handle_result(:answer, {:ok, %Spectre.Input{text: text}}, ctx),
+      do: Spectre.Server.message_parent(ctx, {:answer, text})
+
+    def handle_signal(:ping, ctx), do: Spectre.Server.message_parent(ctx, :pong)
   end
 
   defmodule ManualRoutes do
@@ -114,6 +125,7 @@ defmodule Spectre.Server.ActivityMountsTest do
     use Spectre.Agent, server: ManualServer
     router(strategies: [:regex])
     activity(ManualRoutes, as: :work, restart: :temporary)
+    activity(ManualRoutes, as: :reporter)
 
     flow :root do
       on(:retry, regex: ~r/^retry /)
@@ -142,6 +154,93 @@ defmodule Spectre.Server.ActivityMountsTest do
     assert first != second
     {:ok, fresh} = Spectre.Server.activity_server(root, :work)
     assert fresh != pid
+  end
+
+  test "recovering the root respects a manual mount's pending restart decision" do
+    supervisor = start_supervised!({DynamicSupervisor, strategy: :one_for_one})
+    opts = [subject: Spectre.Identity.uuid7(), consumer: self()]
+    {:ok, root} = Spectre.Supervisor.summon(supervisor, ManualAgent, opts)
+    assert_receive {Server, ^root, {:activity, %{ref: ref, key: :work}, :started}}, 3_000
+    {:ok, child} = Server.activity_server(root, :work)
+    Process.exit(child, :kill)
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:failed, :killed}}}, 3_000
+    Process.exit(root, :kill)
+
+    assert_receive {Server, replacement, {:activity, %{key: :reporter}, :started}}
+                   when replacement != root,
+                   3_000
+
+    root = replacement
+    assert {:error, _} = Server.activity_server(root, :work)
+    assert {:ok, %{status: :failed}} = Server.activity(root, ref)
+    assert {:ok, _} = Server.input(root, "retry #{ref}")
+    assert_receive {Server, ^root, {:activity, %{key: :work, retry_of: ^ref}, :started}}, 3_000
+  end
+
+  test "a mounted process keeps its identity and two-way messages after coordinator loss" do
+    root = start_supervised!({Server, agent: ManualAgent, consumer: self()})
+    assert_receive {Server, ^root, {:activity, %{key: :work, ref: ref}, :started}}, 3_000
+    {:ok, worker} = Server.activity_server(root, :work)
+    :ok = GenServer.call(worker, :ask)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{ref: ^ref}, {:waiting_input, %{id: id, revision: revision}}}},
+                   3_000
+
+    {coordinator, _token} = :sys.get_state(root).activity_connection
+    Process.exit(coordinator, :kill)
+    assert_receive {Server, ^root, {:activities_unavailable, :coordinator_stopped}}, 3_000
+
+    assert {:ok, ^worker} = Server.activity_server(root, :work)
+    assert {:ok, %{ref: ^ref, status: :running}} = Server.activity(root, :work)
+    assert {:ok, _} = Server.input(root, "November", activity: ref, pending: {id, revision})
+
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:message, {:answer, "November"}}}},
+                   3_000
+
+    assert {:error, :stale_pending} =
+             Server.input(root, "duplicate", activity: ref, pending: {id, revision})
+
+    assert {:ok, _} = Server.signal_activity(root, ref, :ping)
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:message, :pong}}}, 3_000
+  end
+
+  for lose_coordinator <- [false, true] do
+    @lose_coordinator lose_coordinator
+    test "a terminal event survives a full queue with coordinator loss #{@lose_coordinator}" do
+      root = start_supervised!({Server, agent: ManualAgent, consumer: self()})
+      assert_receive {Server, ^root, {:activity, %{key: :work, ref: ref}, :started}}, 3_000
+      {:ok, worker} = Server.activity_server(root, :work)
+      {:ok, reporter} = Server.activity_server(root, :reporter)
+      {coordinator, _token} = :sys.get_state(root).activity_connection
+      :sys.suspend(root)
+
+      try do
+        :ok = GenServer.call(reporter, {:report, :first})
+        Process.exit(worker, :kill)
+        # Observing the terminal state puts the crash before the flood.
+        assert_failed(coordinator, ref, System.monotonic_time(:millisecond) + 3_000)
+        for n <- 1..270, do: :ok = GenServer.call(reporter, {:report, n})
+        GenServer.call(coordinator, :list)
+        if @lose_coordinator, do: Process.exit(coordinator, :kill)
+      after
+        :sys.resume(root)
+      end
+
+      assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:failed, :killed}}}, 3_000
+    end
+  end
+
+  defp assert_failed(coordinator, ref, deadline) do
+    case Spectre.Server.Activities.view(coordinator, ref) do
+      {:ok, %{status: :failed}} ->
+        :ok
+
+      _ ->
+        assert System.monotonic_time(:millisecond) < deadline
+        Process.sleep(5)
+        assert_failed(coordinator, ref, deadline)
+    end
   end
 
   defmodule Transport do

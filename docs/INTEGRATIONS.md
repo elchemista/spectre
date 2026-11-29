@@ -111,10 +111,13 @@ Live resources stay in the named Stack runtime.
 
 Kinetic prepares proposals from consolidated model output. Mnemonic recalls
 memory and can bind writes to a governed host operation. Lens provides browser
-perception and can bind actions. Directive 0.2 runs its mission reducer in an
+perception and can bind actions. Directive runs its mission reducer in an
 on-demand Activity. Start it with `start_activity(ctx, {:directive, :mission}, args)`
 and control it by its execution reference. The host selects the tools the mission
-can call. A governed proposal still goes through the Agent's Managed GAM before
+can call. With `chat:` enabled, Directive can compose a mission from an ordinary
+conversation turn and return commands to manage it by ref. Application packages
+can implement the same [chat service](STACK.md#interpret-a-chat-turn-as-an-activity-command).
+A governed proposal still goes through the Agent's Managed GAM before
 its adapter executes. [Activities and reusable flows](AGENT_SERVER.md#run-a-background-activity).
 
 The [complete integration](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md) exercises all
