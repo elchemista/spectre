@@ -1365,4 +1365,24 @@ defmodule Spectre.Server.ManagedRuntimeTest do
        ]}
     )
   end
+
+  test "only the attached Root owns Activity coordination, audit subscription and reset activation" do
+    alias Spectre.Server.GAM.Managed
+    {root, _} = start()
+    owner = :sys.get_state(root).managed_owner
+    assert {:error, :untrusted_reattachment} = Managed.confirm_attachment(owner)
+    assert {:error, :untrusted_activity_transport} = Managed.mount_owner(owner, make_ref())
+    assert {:error, :untrusted_activity_transport} = Managed.activity_owner(owner, :existing)
+    assert {:error, :untrusted_reset_transport} = Managed.mark_reset_activating(owner, "unbound")
+    assert {:error, :untrusted_audit_transport} = Managed.subscribe(owner, self())
+    assert {:error, :not_current} = Server.cancel(root, "absent")
+    assert {:error, :invalid_submission_key} = Spectre.GAM.submit(root, :deliver, %{}, key: "")
+
+    assert {:error, :invalid_submission_options} = Spectre.GAM.submit(root, :deliver, %{}, false)
+
+    assert {:error, :invalid_command_arguments} =
+             Spectre.GAM.submit(root, :deliver, :invalid, [])
+
+    assert {:ok, _} = Server.gam_view(root)
+  end
 end

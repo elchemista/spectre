@@ -88,6 +88,75 @@ defmodule SpectreRunValueDeterminismTest do
   IO.puts("SPECTRE_RUN_VALUE_DETERMINISM=" <> payload)
   """
 
+  test "Run value encoding round-trips tagged atoms, tuples, maps, lists, and structs" do
+    value = %{
+      atom: :ok,
+      tuple: {:answer, 42},
+      list: [true, nil, %Spectre.Input{text: "hello"}],
+      nested: %{"locale" => "it"}
+    }
+
+    assert {:ok, encoded} = Spectre.Run.Value.encode(value)
+    assert :ok = Spectre.Run.Value.prepare(encoded)
+    assert {:ok, ^value} = Spectre.Run.Value.decode(encoded)
+
+    assert {:ok, %{"answer" => :ok}} =
+             Spectre.Run.Value.decode(%{
+               "answer" => %{"$spectre" => "atom", "value" => "ok"}
+             })
+
+    assert Spectre.Run.Value.logical_id(nil) == nil
+    assert Spectre.Run.Value.logical_id("logical-id") == "logical-id"
+    assert "logical:" <> _ = Spectre.Run.Value.logical_id({:logical, 1})
+    assert Spectre.Run.Value.logical_id(self()) == nil
+    assert {:ok, nil} = Spectre.Run.Value.opaque_id(nil)
+    assert {:error, {:nonportable_run_value, [], :pid}} = Spectre.Run.Value.opaque_id(self())
+  end
+
+  test "Run value codec rejects handles and malformed tagged values" do
+    port = Port.open({:spawn_executable, System.find_executable("cat")}, [:binary])
+    on_exit(fn -> if Port.info(port), do: Port.close(port) end)
+
+    rejected = [
+      {self(), :pid},
+      {port, :port},
+      {make_ref(), :reference},
+      {fn -> :ok end, :function}
+    ]
+
+    for {value, kind} <- rejected do
+      assert {:error, {:nonportable_run_value, [], ^kind}} = Spectre.Run.Value.validate(value)
+      assert {:error, {:unsupported_run_value, ^kind}} = Spectre.Run.Value.encode(value)
+      assert {:error, {:invalid_encoded_run_value, ^kind}} = Spectre.Run.Value.decode(value)
+    end
+
+    assert {:error, {:unknown_run_atom, "spectre_atom_that_must_not_exist_013"}} =
+             Spectre.Run.Value.decode(%{
+               "$spectre" => "atom",
+               "value" => "spectre_atom_that_must_not_exist_013"
+             })
+
+    assert {:error, {:unknown_run_value_tag, "future"}} =
+             Spectre.Run.Value.decode(%{"$spectre" => "future"})
+
+    assert {:error, :invalid_encoded_run_map_entry} =
+             Spectre.Run.Value.decode(%{"$spectre" => "map", "entries" => [:invalid]})
+
+    assert {:error, {:invalid_run_struct_fields, "Elixir.Spectre.Input"}} =
+             Spectre.Run.Value.decode(%{
+               "$spectre" => "struct",
+               "module" => "Elixir.Spectre.Input",
+               "fields" => 1
+             })
+
+    assert {:error, {:unknown_run_module, "Elixir.Spectre.DoesNotExist"}} =
+             Spectre.Run.Value.prepare(%{
+               "$spectre" => "struct",
+               "module" => "Elixir.Spectre.DoesNotExist",
+               "fields" => %{}
+             })
+  end
+
   test "map encoding orders entries by deterministic encoded-key bytes" do
     value = %{
       7 => {:tuple, true},
@@ -165,5 +234,32 @@ defmodule SpectreRunValueDeterminismTest do
     |> Enum.filter(fn path ->
       String.starts_with?(path, build_lib <> "/") and String.ends_with?(path, "/ebin")
     end)
+  end
+
+  test "nested wire values reject malformed tags before returning a partially decoded map" do
+    tag = "$spectre"
+    binary = %{tag => "binary", "value" => Base.encode64(<<0, 255>>)}
+    invalid = %{tag => "binary", "value" => "*"}
+    assert {:ok, %{"nested" => [<<0, 255>>]}} = Value.decode(%{"nested" => [binary]})
+
+    assert {:ok, :ready} =
+             Value.decode(%{tag => "atom_binary", "value" => Base.encode64("ready")})
+
+    assert {:error, {:invalid_encoded_run_binary, "*"}} = Value.decode(%{"nested" => invalid})
+
+    assert {:error, {:invalid_encoded_run_binary, "*"}} =
+             Value.decode(%{tag => "map", "entries" => [["a", invalid]]})
+
+    assert {:error, :invalid_encoded_run_map_entry} =
+             Value.decode(%{tag => "map", "entries" => [[]]})
+
+    assert {:error, {:unknown_run_value_tag, "new"}} = Value.decode(%{tag => "new"})
+
+    assert {:error, {:invalid_run_struct_fields, "Elixir.Spectre.Input"}} =
+             Value.decode(%{tag => "struct", "module" => "Elixir.Spectre.Input", "fields" => []})
+
+    assert {:error, {:invalid_encoded_run_value, _}} = Value.decode(self())
+    assert {:ok, nil} = Value.opaque_id(nil)
+    assert nil == Value.logical_id(nil)
   end
 end

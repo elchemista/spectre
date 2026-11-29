@@ -242,4 +242,47 @@ defmodule Spectre.Server.ManagedGateTest do
              Task.async(fn -> Gate.authorize_input(gate, "reply", "procedi pure", consumer) end)
              |> Task.await()
   end
+
+  test "only the owner may pause, resume and rebind the presentation gate", %{gate: gate} do
+    token = make_ref()
+    assert {:error, :untrusted_reset_transport} = Gate.pause_for_reset(gate, nil)
+    assert :ok = Gate.pause_for_reset(gate, token)
+    assert :ok = Gate.pause_for_reset(gate, token)
+    assert {:error, :reset_busy} = Gate.pause_for_reset(gate, make_ref())
+    assert {:error, :reset_busy} = Gate.resume_reset(gate, make_ref())
+    assert {:error, :reset_busy} = Gate.consent_events(gate)
+
+    assert {:error, :untrusted_reset_transport} =
+             Task.async(fn -> Gate.resume_reset(gate, token) end) |> Task.await()
+
+    assert :ok = Gate.resume_reset(gate, token)
+
+    assert {:error, :untrusted_reattachment} =
+             Task.async(fn -> Gate.rebind(gate, self(), make_ref()) end) |> Task.await()
+
+    assert %{} == Gate.consent_events(gate)
+  end
+
+  test "untrusted, absent and malformed approval messages cannot advance a presentation", %{
+    gate: gate
+  } do
+    assert {:error, :external_approvals_not_configured} = Gate.receive_message(gate, %{})
+    assert {:error, :invalid_approval_message} = Gate.receive_message(gate, false)
+    assert {:error, :presentation_not_pending} = Gate.presented(gate, "missing", self())
+
+    assert {:error, :consent_event_not_authorized} =
+             Gate.bind_consent_event(gate, "missing", "event")
+
+    assert {:error, :consent_event_not_authorized} = Gate.bind_consent_event(gate, "proof", "")
+    assert {:error, :untrusted_consent_transport} = Gate.io(gate, :poll, nil)
+
+    results =
+      Task.async(fn -> [Gate.consent_events(gate), Gate.reply(gate, "req", :confirm, self())] end)
+      |> Task.await()
+
+    assert results == [
+             {:error, :consent_event_not_authorized},
+             {:error, :untrusted_consent_transport}
+           ]
+  end
 end

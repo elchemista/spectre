@@ -417,4 +417,58 @@ defmodule SpectreAgentDSLTest do
       compile_agent("interrupt :cancel, regex: ~r/^cancel$/")
     end
   end
+
+  test "reason, act and run keep their handler kind and options in the compiled routing table" do
+    agent =
+      compile_agent("""
+        flow :support do
+          on :CHECK, regex: ~r/^check$/, do: reason(:review)
+          on :EXPLAIN, regex: ~r/^explain$/, do: reason(:review, temperature: 0)
+          on :APPLY, regex: ~r/^apply$/, do: act(:resolve)
+          on :PREVIEW, regex: ~r/^preview$/, do: act(:resolve, preview: true)
+          on :RUN, regex: ~r/^run$/, do: run(:local, key: :customer)
+        end
+        def local(_, _), do: "handled"
+      """)
+
+    assert Enum.map(agent.__spectre_rules__(), & &1.handler) == [
+             {:reason, :review, []},
+             {:reason, :review, [temperature: 0]},
+             {:act, :resolve, []},
+             {:act, :resolve, [preview: true]},
+             {:run, :local, [key: :customer]}
+           ]
+  end
+
+  test "invalid planner options and ambiguous exposed flow declarations fail during compilation" do
+    for {source, error} <- [
+          {"action_planner 7", ~r/action planner must be a module/},
+          {"action_planner String, :invalid", ~r/action planner options must be a keyword list/},
+          {"expose flows: [:unknown]", ~r/invalid exposed flow/},
+          {"expose false", ~r/invalid exposed flow installation/}
+        ] do
+      assert_raise ArgumentError, error, fn -> compile_agent(source) end
+    end
+  end
+
+  test "compiled guards retain their runtime scope and resolve local and qualified callbacks" do
+    agent =
+      compile_agent("""
+      before_action :ship, run: :check_local
+      before_action :refund, run: {SpectreAgentDSLTest.Hooks, :record}
+      def check_local(_, _), do: :ok
+      """)
+
+    assert [
+             %{action: :ship, scope: :agent, run: {^agent, :check_local}},
+             %{action: :refund, scope: :agent, run: {SpectreAgentDSLTest.Hooks, :record}}
+           ] = Spectre.Definition.before_actions(agent)
+
+    scope = {:activity_mount, :absent}
+
+    assert {:error, {:unknown_activity_mount, ^agent, :absent}} =
+             Spectre.Definition.policy(agent, {scope, :review})
+
+    assert {:error, _} = Spectre.Definition.for_scope(String, scope)
+  end
 end

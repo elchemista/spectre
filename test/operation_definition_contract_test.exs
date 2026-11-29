@@ -449,4 +449,78 @@ defmodule SpectreOperationDefinitionContractTest do
                Definition.new(id: :missing, kind: :work)
              )
   end
+
+  defmodule Predicates do
+    def __spectre_config__ do
+      [
+        operations: [
+          [id: :ready, executor: {__MODULE__, :ready?}, output: :boolean],
+          [id: :copy, executor: {__MODULE__, :ambiguous?}, output: :boolean],
+          [id: :original, executor: {__MODULE__, :ambiguous?}, output: :boolean],
+          [id: :classify, kind: :cognitive, executor: :inference, domain: [:accept, :reject]]
+        ]
+      ]
+    end
+
+    def ready?(value), do: value == :ready
+    def ambiguous?(value), do: value == :ambiguous
+  end
+
+  test "build manifests collect operation modules and resolve only uniquely registered predicates" do
+    assert {:ok, [Predicates]} = Registry.code_modules(Predicates)
+    assert {:error, {:operation_agent_not_loaded, nil}} = Registry.code_modules(nil)
+    assert {:ok, :ready} = Registry.predicate_id_for_executor(Predicates, {Predicates, :ready?})
+
+    assert {:error, {:ambiguous_prompt_predicate, ids}} =
+             Registry.predicate_id_for_executor(Predicates, {Predicates, :ambiguous?})
+
+    assert Enum.sort(ids) == [:copy, :original]
+
+    assert {:error, {:prompt_predicate_not_registered, Predicates, :missing}} =
+             Registry.predicate_id_for_executor(Predicates, {Predicates, :missing})
+
+    assert {:error, {:invalid_prompt_predicate_executor, :invalid}} =
+             Registry.predicate_id_for_executor(Predicates, :invalid)
+
+    assert {:error, {:operation_not_registered, :ready}} = Registry.resolve_spec(%{}, :ready)
+  end
+
+  defmodule TypedController do
+    def __spectre_loop_definition__ do
+      Definition.new(
+        id: :order,
+        kind: :directive,
+        update_fields: ["notes"],
+        operations: %{ready: [executor: {Predicates, :ready?}, output: :boolean]}
+      )
+    end
+  end
+
+  test "controllers reload typed declarations and validate edited operation catalogs" do
+    assert {:ok, definition} = Definition.load(TypedController)
+    assert definition.operations.ready.id == :ready
+    assert definition.update_fields == ["notes"]
+    assert Definition.new(definition) == definition
+
+    assert Definition.new(%{
+             id: :copy,
+             kind: :directive,
+             operations: %{ready: definition.operations.ready}
+           }).operations == definition.operations
+
+    assert {:error, :invalid_loop_definition_imports} =
+             Definition.validate(%{definition | imports: :all})
+
+    assert {:error, :invalid_loop_definition_update_fields} =
+             Definition.validate(%{definition | update_fields: %{}})
+
+    assert {:error, :invalid_loop_definition_start_capabilities} =
+             Definition.validate(%{definition | can_start: %{}})
+
+    assert {:error, {:invalid_operation_kind, :missing}} =
+             Definition.validate(%{
+               definition
+               | operations: %{ready: %{definition.operations.ready | kind: :missing}}
+             })
+  end
 end

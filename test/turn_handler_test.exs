@@ -174,4 +174,66 @@ defmodule SpectreTurnHandlerTest do
       """)
     end
   end
+
+  defp dispatch(handlers) do
+    Spectre.Turn.Handlers.dispatch(%Spectre.Context{
+      agent: @agent,
+      input: Spectre.Input.new("question"),
+      state: %Spectre.State{},
+      opts: [turn_handlers: handlers, conversation_id: "conversation"]
+    })
+  end
+
+  test "handlers preserve order, context and ownership of the first reply" do
+    assert :cont = dispatch(false)
+    assert :cont = dispatch([First, Second])
+
+    assert {:reply, result} =
+             dispatch([{First, [test_pid: self()]}, {Second, [second_mode: :reply]}])
+
+    assert_receive {:first_handler, %Request{conversation_id: "conversation"}, _}
+    assert result.reply_text == "second integration reply"
+    assert result.metadata == %{turn_handler: Second, integration: :second}
+    assert result.events == [%{type: :turn_handled, handler: Second}]
+
+    assert {:reply, result} =
+             dispatch([{First, [handler_mode: :reply]}, {Second, [test_pid: self()]}])
+
+    assert result.reply_text == "integration reply"
+
+    assert result.events == [
+             %{type: :turn_handled, handler: First},
+             %{type: :integration_waiting}
+           ]
+
+    refute_received {:second_handler, _}
+  end
+
+  test "declared, malformed and unavailable handlers fail before the next handler" do
+    for {mode, expected} <- [
+          error: :integration_unavailable,
+          malformed: %Spectre.Provider.Failure{
+            provider: :turn_handler,
+            kind: :invalid_reply,
+            reason: {:tuple, 2}
+          },
+          raise: %Spectre.Provider.Failure{
+            provider: :turn_handler,
+            kind: :exception,
+            reason: RuntimeError
+          }
+        ] do
+      assert {:error, ^expected} =
+               dispatch([{First, [handler_mode: mode]}, {Second, [test_pid: self()]}])
+
+      refute_received {:second_handler, _}
+    end
+
+    assert {:error, {:undefined_turn_handler, String}} = dispatch([String])
+    assert {:error, {:invalid_turn_handler, :tuple}} = dispatch([{First, [:bad]}])
+    assert {:error, {:invalid_turn_handler, :list}} = dispatch([[]])
+    assert {:error, {:invalid_turn_handlers, :map}} = dispatch(%{})
+    assert {:error, {:invalid_turn_handlers, {:struct, URI}}} = dispatch(%URI{})
+    assert {:error, {:invalid_turn_handlers, :other}} = dispatch(1)
+  end
 end

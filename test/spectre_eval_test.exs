@@ -418,4 +418,29 @@ defmodule SpectreEvalTest do
       end)
     end
   end
+
+  test "evaluation cases round-trip through JSON with optional expected output and context" do
+    alias Spectre.Eval.Case
+    attrs = %{id: "pricing", input: "price?", expected_route: "pricing", llm: :forbidden}
+    assert {:ok, simple} = Case.new(attrs)
+    refute Map.has_key?(Case.to_data(simple), "context")
+    refute Map.has_key?(Case.to_data(simple), "expected_output")
+
+    assert {:ok, full} =
+             Case.new(
+               Map.merge(attrs, %{context: %{"currency" => "EUR"}, expected_output: "10 EUR"})
+             )
+
+    assert {:ok, ^full} =
+             full
+             |> Case.to_data()
+             |> Spectre.JSON.encode!()
+             |> Spectre.JSON.decode!()
+             |> Case.new()
+
+    assert {:error, {:invalid_field, :context, _}} =
+             Case.new(Map.put(attrs, :context, %{pid: self()}))
+
+    assert {:error, {:invalid_field, :context, 0}} = Case.new(Map.put(attrs, :context, 0))
+  end
 end

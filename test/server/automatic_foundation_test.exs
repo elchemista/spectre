@@ -204,6 +204,14 @@ defmodule Spectre.Server.AutomaticFoundationTest do
     assert original.store == selected
     assert original.owned == []
     :ok = Managed.close(managed)
+    domain = original.refs.domain
+    assert {:ok, snapshot} = Spectre.GAM.History.load(selected, domain)
+    assert {:ok, count} = Spectre.GAM.History.verify(selected, domain)
+    assert count == snapshot.revision
+    assert {:ok, rebuilt} = Spectre.GAM.History.replay(snapshot)
+    assert rebuilt.domain_ref == domain
+    assert rebuilt.revision == snapshot.revision
+    assert rebuilt.head_digest == snapshot.head_digest
     assert Process.alive?(ledger)
     assert Process.alive?(journal)
 

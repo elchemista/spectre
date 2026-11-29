@@ -451,4 +451,22 @@ defmodule Spectre.Server.ActivityMountsTest do
                activity_mount: %{id: :work}
              })
   end
+
+  test "mounted input uses the registered worker and reports the disappearance of its supervisor" do
+    alias Spectre.Server.ActivityMounts
+    root = start()
+    supervisor = :sys.get_state(root).activity_mount_supervisor
+    assert {:ok, _} = ActivityMounts.input(supervisor, :work, "work")
+    assert_receive {:generation, :work, worker, _}, 2000
+    send(worker, :finish)
+    assert {:error, :unknown_activity_mount} = ActivityMounts.input(supervisor, :absent, "")
+    assert {:error, :activity_mount_not_running} = ActivityMounts.input(nil, :work, "")
+    {:ok, stopped} = Supervisor.start_link([], strategy: :one_for_one)
+    :ok = Supervisor.stop(stopped)
+
+    assert {:error, :activity_mount_supervisor_unavailable} =
+             ActivityMounts.lookup(stopped, :work)
+
+    assert :ok = ActivityMounts.stop(stopped)
+  end
 end

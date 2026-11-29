@@ -198,4 +198,63 @@ defmodule Spectre.Server.ServicesTest do
                ctx
              )
   end
+
+  defmodule Rendering do
+    def full(prompt, input, ctx), do: {:ok, "#{prompt} #{input.text} #{ctx.assigns.team}"}
+    def named(prompt, %{input: input, key: key}), do: "#{prompt} #{input.text} #{key}"
+    def greeting(%{team: team}), do: team
+  end
+
+  test "response renderers receive the prompt, normalized input and merged assigns" do
+    ctx = %{context() | assigns: %{team: "desk"}, options: [key: :status]}
+
+    for {callback, expected} <- [
+          {&Rendering.full/3, "ticket yes desk"},
+          {{Rendering, :full}, "ticket yes desk"},
+          {&Rendering.named/2, "ticket yes status"},
+          {{Rendering, :named}, "ticket yes status"},
+          {&Rendering.greeting/1, "priority"},
+          {{Rendering, :greeting}, "priority"}
+        ] do
+      assert {:rendered, ^expected} =
+               Services.respond(:ticket, ctx, renderer: callback, assigns: [team: "priority"])
+    end
+
+    assert {:rendered, "base + handler"} =
+             Services.respond(:ticket, %{ctx | options: [runtime_inject: "base"]},
+               inject: "handler",
+               renderer: fn _, _, ctx ->
+                 ctx.opts[:runtime_inject] <> " + " <> ctx.opts[:handler_inject]
+               end
+             )
+  end
+
+  test "response rendering returns bounded failures and preserves declared adapter errors" do
+    ctx = context()
+
+    assert {:error, {:undefined_reply_renderer, Rendering, :missing}} =
+             Services.respond(:ticket, ctx, renderer: {Rendering, :missing})
+
+    assert {:error, :offline} =
+             Services.respond(:ticket, ctx, renderer: fn _ -> {:error, :offline} end)
+
+    assert {:error, %Spectre.Provider.Failure{kind: :invalid_reply, reason: :map}} =
+             Services.respond(:ticket, ctx, renderer: fn _ -> %{private: "sensitive"} end)
+
+    assert {:error, %Spectre.Provider.Failure{kind: :exception, reason: RuntimeError}} =
+             Services.respond(:ticket, ctx, renderer: fn _ -> raise "private" end)
+
+    for {renderer, shape} <- [
+          {true, :atom},
+          {"private", :binary},
+          {[], :list},
+          {%{}, :map},
+          {{1, 2, 3}, {:tuple, 3}},
+          {fn -> :ok end, :function},
+          {3, :other}
+        ] do
+      assert {:error, {:invalid_reply_renderer, ^shape}} =
+               Services.respond(:ticket, ctx, renderer: renderer)
+    end
+  end
 end

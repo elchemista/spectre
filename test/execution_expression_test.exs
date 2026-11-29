@@ -272,4 +272,27 @@ defmodule Spectre.Execution.ExpressionTest do
     {:ok, expression} = Expression.normalize(value)
     expression
   end
+
+  test "missing nested sources and invalid literals fail atomically across composite expressions" do
+    source = %{kind: :source, source: :state, path: []}
+    list = %{kind: :list, items: [%{kind: :fixed, value: 42}, source]}
+    object = %{kind: :object, fields: [%{key: "summary", value: list}]}
+
+    assert {:error, {:missing_execution_expression_source, :state}} =
+             Expression.evaluate(object, %{})
+
+    assert {:ok, %{"summary" => [42, "ready"]}} = Expression.evaluate(object, %{state: "ready"})
+    assert {:ok, ["ready", 3, [false]]} = Expression.normalize_literal([:ready, 3, [false]])
+    assert {:error, _} = Expression.normalize_literal([<<255>>])
+    assert {:error, _} = Expression.normalize_literal([%{"callback" => {String, :upcase}}])
+
+    assert {:error, {:execution_object_field_requires_value, 0}} =
+             Expression.normalize(%{kind: :object, fields: [%{key: "missing"}]})
+
+    assert {:error, {:execution_write_index_out_of_bounds, 2}} =
+             Expression.put([], [2, "key"], true)
+
+    assert {:error, _} = Expression.put([%{}], [0, 1, "key"], true)
+    assert {:error, _} = Expression.state_path([%{}])
+  end
 end

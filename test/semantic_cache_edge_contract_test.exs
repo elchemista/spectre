@@ -894,4 +894,23 @@ defmodule SpectreSemanticCacheEdgeContractTest do
   end
 
   defp eventually(_fun, 0), do: false
+
+  test "review can revoke verification without changing example text or route", %{opts: opts} do
+    {:ok, row} = Learned.put("reviewed price", %{label: :CACHE, accepted?: true}, opts)
+
+    assert {:ok, %{verified?: true}} =
+             SemanticCache.update_example(@agent, row.id, %{verified: true}, opts)
+
+    assert {:ok, updated} = SemanticCache.update_example(@agent, row.id, %{verified: false}, opts)
+    refute updated.verified?
+    assert updated.text == row.text
+    assert updated.label == row.label
+
+    assert {:error, {:invalid_example_label, "missing"}} =
+             SemanticCache.update_example(@agent, row.id, %{label: "missing"}, opts)
+
+    assert {:error, _} = SemanticCache.update_example(@agent, row.id, %{text: 7}, opts)
+    assert {:skip, :invalid_agent} = SemanticCache.learn_eligibility(%{}, %{label: :CACHE})
+    assert {:skip, :missing_route} = SemanticCache.learn_eligibility(@agent, %{})
+  end
 end

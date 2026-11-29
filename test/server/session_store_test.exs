@@ -210,4 +210,24 @@ defmodule Spectre.Server.SessionStoreTest do
       extra
     )
   end
+
+  test "invalid session references and storage configurations fail before activating a generation" do
+    assert {:error, :invalid_server_session} = Session.restore(options(session: :missing))
+    assert {:error, :invalid_managed_domain} = Session.restore(options(domain: ""))
+    assert {:error, :invalid_managed_storage} = Session.restore(options(storage: :unknown))
+    assert {:error, :invalid_server_session_mode} = Session.prepare(nil, :configured)
+    assert {:error, :invalid_server_session} = Session.activate(nil)
+
+    for original <- [false, nil, {Managed.Store, self(), :checkpoint}] do
+      {:ok, _, base} = Session.restore(options(options: [checkpoint: original]))
+      {:ok, next, opts} = Session.prepare(base, :configured)
+
+      expected =
+        if is_tuple(original),
+          do: {Managed.Store, self(), {:spectre_session, :checkpoint, next.generation}},
+          else: original
+
+      assert opts[:options][:checkpoint] == expected
+    end
+  end
 end
