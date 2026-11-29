@@ -1,10 +1,16 @@
 # Spectre
 
-Spectre is an ecosystem of Elixir libraries for orchestrating agents and
-governing the actions they take. Its OTP runtime coordinates work across
-supervised processes. Its **Governed Act Model (GAM)** defines the protocol for
-checking who authorized a proposed operation, committing it before execution,
-and recording what happened afterward.
+Spectre is an architecture and ecosystem of Elixir libraries for building and
+operating **enterprise AI agents**. It is designed for teams that give agents
+access to business systems and need to control what those agents can do,
+recover interrupted work, and account for the actions they take.
+
+Prompts guide the model. Application code defines the workflow, and the OTP
+runtime supervises its execution. When an agent proposes a governed operation,
+the **Governed Act Model (GAM)** checks the agent's authority and records the act
+before an adapter may execute it. With durable storage, the team can restore a
+checkpoint after a restart, inspect the outcome of a completed operation, and
+reconcile an attempt whose result is still unknown.
 
 An application assembles its libraries in a **Stack**. Prism selects models,
 Directive turns goals into executable missions, and Ledger persists checkpoints
