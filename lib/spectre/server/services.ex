@@ -32,10 +32,8 @@ defmodule Spectre.Server.Services do
       |> Keyword.put(:pending_context, pending_context)
       |> Keyword.put(:classifier_assigns, Map.put(assigns, :pending_context, pending_context))
 
-    case Spectre.Router.LLMClassifier.classify(ctx.input.text, choices, opts) do
-      {:ok, route} -> {:classified, route.label}
-      {:error, _} = error -> error
-      other -> {:error, {:invalid_classifier_result, other}}
+    with {:ok, route} <- Spectre.Router.LLMClassifier.classify(ctx.input.text, choices, opts) do
+      {:classified, route.label}
     end
   end
 
