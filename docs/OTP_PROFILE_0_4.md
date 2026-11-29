@@ -111,7 +111,19 @@ still held 62.34 MiB and Linux reported 123.75 MiB resident. RSS includes
 memory retained by the allocator. These are periodic observations on one
 machine. An hours-long deployment, persistent storage and live model calls
 need their own measurements.
-[Per-batch measurements in bytes and microseconds](benchmarks/activity-0.4.2.csv).
+[Per-batch measurements in bytes and microseconds](assets/activity-0.4.2.csv).
+
+#### Local disk comparison
+
+A separate `disk 32 4` run used a directory on the local disk and sampled
+128 cycles. With two held workers the Root reply p95 was **282.619 ms**.
+Start/cancel averaged **176.789 ms** across the four batches. At cycle 128
+the coordination file occupied 41,120 bytes and Linux had accounted for
+83,931,136 bytes written by the VM since startup. Teardown left zero additional
+processes. This backend atomically persists the coordination snapshot on
+updates. Synchronous storage latency and cumulative writes matter for a
+long-running disk-backed agent. This short run did not reach the 256-entry
+retention limit. Time the intended Store on its deployment filesystem.
 
 #### Earlier 0.4.2 RAM sample
 
