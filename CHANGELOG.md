@@ -2,11 +2,11 @@
 
 Spectre uses [Semantic Versioning](https://semver.org/). During the 0.x series,
 minor releases may change public contracts. Patch releases ordinarily preserve them.
-**0.4.2 includes breaking API changes for applications using the 0.4.1 mount
-API or the legacy runtimes.** Review the version-specific migration before
-updating a dependency constraint that accepts patch versions.
+**0.5.0 changes the mount API and retires the legacy runtimes.** Review the
+[0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
+constraint and opening existing stores.
 
-## 0.4.2
+## 0.5.0
 
 - Use `Spectre.Activity` for route-only declarations, mounted Servers and
   on-demand executions. The parent receives lifecycle events in `handle_activity/3`.

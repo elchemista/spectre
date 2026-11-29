@@ -1,4 +1,4 @@
-# Spectre public API — 0.4.2
+# Spectre public API — 0.5.0
 
 This manifest lists the public AgentServer, Stack, routing, provider and managed GAM contracts. ExGAM documents the kernel and its record types. See [AgentServer](AGENT_SERVER.md), [Stack tools](STACK_TOOLS.md), [GAM](GAM.md) and the [migration guide](MIGRATING_TO_0_4.md).
 
@@ -334,7 +334,7 @@ Mix project version.
   - functions: `new/1`, `new/2`
 - `Spectre.Turn.Handler.Request`
 
-## AgentServer, Activities and GAM in 0.4.2
+## AgentServer, Activities and GAM in 0.5.0
 
 - `Spectre.Activity`
   - functions: `complete/2`, `fail/2`

@@ -17,7 +17,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     use Spectre.Stack.Installable,
       id: :decision_target_test,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     @impl true
     def effects(_) do

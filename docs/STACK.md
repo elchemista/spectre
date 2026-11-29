@@ -302,7 +302,7 @@ defmodule MyApp.Inference do
     id: :inference,
     version: "0.1.0",
     contract: 1,
-    spectre: "~> 0.4.2",
+    spectre: "~> 0.5.0",
     provides: [{:service, :inference}],
     operations: [{:inference, :complete}],
     resources: [:client],

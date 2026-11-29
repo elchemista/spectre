@@ -1,7 +1,7 @@
 # Compatibility and historical guides
 
 These pages document earlier versions, including the retired Instance/Run
-runtime. Start with the [0.4.2 documentation](../START_HERE.md) for current
+runtime. Start with the [0.5.0 documentation](../START_HERE.md) for current
 applications or the [migration guide](../MIGRATING_TO_0_4.md) to port older code.
 
 ## Guides

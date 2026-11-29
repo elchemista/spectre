@@ -17,7 +17,7 @@ defmodule Spectre.Server.ActivityFenceTest do
   end
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :activity_fence_test, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :activity_fence_test, version: "0.1.0", spectre: "~> 0.5.0"
 
     @impl true
     def effects(_) do

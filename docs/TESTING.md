@@ -1,4 +1,4 @@
-# Testing Spectre 0.4.2
+# Testing Spectre 0.5.0
 
 The CI workflow is the source of truth for release checks. It tests Elixir
 `1.19.x` / OTP `28.x` and Elixir `1.20.x` / OTP `29.x`. Use separate build
@@ -45,8 +45,9 @@ mix run docs/examples/external_approval.exs
 
 The scripts cover local recognition, an application-defined decision graph,
 two concurrent parcel Activities, model-backed replies, a reusable Documents
-Flow and two-agent consent. For chat and parallel Directive work, run in the
-Directive checkout with Core alongside it.
+Flow and two-agent consent. For chat and parallel Directive work, check out the
+revisions pinned in the [demo manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
+Run these commands from the Directive checkout with its matching Core alongside it.
 
 ```sh
 SPECTRE_PATH=../spectre mix run examples/agent_server_activity.exs
@@ -54,12 +55,14 @@ SPECTRE_PATH=../spectre mix test test/directive_activity_test.exs
 ```
 
 For a durable upgrade, the Core `test/server/tool_runtime_test.exs` suite
-contains a checkpoint captured with Spectre 0.4.0. The assertion checks that the
-new Server acquires its original pending tool result with the same command ID.
+contains a checkpoint captured with Spectre 0.4.0. After an explicit migration,
+the Server reports `:tool_contract_changed` for the pending request against
+the changed package binding. The same suite checks that a compatible binding
+can replay a safe request with its original command ID.
 `test/server/checkpoint_route_migration_test.exs` covers invalid migrations and
 checks the stored values stay intact.
 
-For the 0.4.2 upgrade boundary, `test/server/checkpoint_routing_test.exs` covers
+For the 0.5.0 upgrade boundary, `test/server/checkpoint_routing_test.exs` covers
 legacy-only mounted keys. `test/server/gam_consent_boundaries_test.exs` and
 `test/server/managed_runtime_test.exs` cover incompatible journal and execution records. `test/server/activity_mounts_test.exs`
 and `test/server/runtime_activities_test.exs` exercise monitoring, retry and

@@ -1,6 +1,6 @@
 # Security Policy
 
-Spectre 0.4.2 uses GAM to check a proposal against the host's configured
+Spectre 0.5.0 uses GAM to check a proposal against the host's configured
 authority before releasing a governed operation for execution. The host
 authenticates users, registers the permitted operations and protects credentials.
 Its adapters validate the affected business objects and tenant ownership.

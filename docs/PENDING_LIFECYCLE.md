@@ -1,6 +1,6 @@
 # Pending intentions, timers and GAM observations
 
-This guide describes the implemented 0.4 pending lifecycle API. It complements
+This guide describes the pending lifecycle API. It complements
 [AgentServer](AGENT_SERVER.md), [GAM](GAM.md) and the
 [migration guide](MIGRATING_TO_0_4.md). Application callbacks implement policy;
 Runtime coordinates durable transitions; GAM records the authenticated lifecycle

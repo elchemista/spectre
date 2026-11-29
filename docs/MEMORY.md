@@ -1,4 +1,4 @@
-# State and memory in AgentServer 0.4
+# State and memory in AgentServer
 
 The Server's durable state and recalled memory have different roles. A checkpoint
 records coordination and application assigns. Memory supplies contextual data;

@@ -93,7 +93,7 @@ defmodule Spectre.Server.ExternalApprovalTest do
     use Spectre.Stack.Installable,
       id: :external_approval_test,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     def tools(_),
       do: %{

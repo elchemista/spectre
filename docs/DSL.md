@@ -1,4 +1,4 @@
-# Declarative Agent DSL in 0.4.2
+# Declarative Agent DSL in 0.5.0
 
 Use DSL for declarations and ordinary Elixir for behavior. The Stack declares
 installed capabilities, the Agent declares recognition, and the Server contains
@@ -91,7 +91,7 @@ start receives its own execution reference.
 
 ## Router ergonomics and retained aliases
 
-| 0.4 spelling | Retained spelling |
+| Current spelling | Retained spelling |
 | --- | --- |
 | `router strategies:` | `router via:` |
 | `:intent_dataset` | `:semantic_cache` |

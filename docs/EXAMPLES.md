@@ -1,7 +1,7 @@
 # AgentServer examples
 
-These examples use the 0.4 architecture. Recognition lives in an Agent;
-application behavior lives in a Server; installed capabilities live in a Stack.
+These examples use the 0.5.0 Core. Recognition lives in an Agent. Application
+behavior lives in a Server and installed capabilities live in a Stack.
 The complete nine-package, GAM-backed workflow is in
 [`integration/stack_tools`](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md).
 
@@ -61,8 +61,9 @@ Place the prompt under `priv/prompts` and point your Server's `prompt_root` ther
 
 ## Open chat and parallel Directive missions
 
-Use a Directive checkout compatible with Core 0.4.2. Set `SPECTRE_PATH` to
-the Core checkout to run against your local source.
+Use the Directive example branch and the matching Core revision from the
+[demo manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
+Set `SPECTRE_PATH` to that Core checkout.
 
 ```sh
 SPECTRE_PATH=../spectre mix run examples/agent_server_activity.exs

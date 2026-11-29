@@ -34,7 +34,7 @@ defmodule Spectre.ServerAgentTest.Package do
   use Spectre.Stack.Installable,
     id: :classifier_package,
     version: "1.0.0",
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     agent_extensions: [Spectre.ServerAgentTest.StackExtension]
 end
 

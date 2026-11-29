@@ -13,7 +13,7 @@ defmodule Spectre.Server.ManagedRevocationTest do
   end
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :revocation_test, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :revocation_test, version: "0.1.0", spectre: "~> 0.5.0"
 
     @impl true
     def effects(_) do

@@ -72,7 +72,7 @@ defmodule Spectre.Server.PayloadStorageTest do
     use Spectre.Stack.Installable,
       id: :payload_storage_test,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     def tools(_),
       do: %{

@@ -1,6 +1,6 @@
 # Application contracts and permission diagnostics
 
-Spectre 0.4 keeps application callbacks as ordinary Elixir functions. Two optional
+Spectre keeps application callbacks as ordinary Elixir functions. Two optional
 callbacks help detect mistakes in growing workflows. Existing Servers need no
 changes: both callbacks default to `nil` (checks disabled).
 

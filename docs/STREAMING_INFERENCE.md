@@ -1,4 +1,4 @@
-# Streaming generation in AgentServer 0.4
+# Streaming generation in AgentServer
 
 A Server can show supported public previews while a model is generating, then
 handle one consolidated result. The Runtime owns worker lifecycle and the

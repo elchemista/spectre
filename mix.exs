@@ -1,7 +1,7 @@
 defmodule Spectre.MixProject do
   use Mix.Project
 
-  @version "0.4.2"
+  @version "0.5.0"
   @source_url "https://github.com/elchemista/spectre"
   @homepage_url "https://spectre.guide"
   @example_files ~w(

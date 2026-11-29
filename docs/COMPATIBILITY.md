@@ -1,10 +1,10 @@
-# Compatibility in Spectre 0.4.2
+# Compatibility in Spectre 0.5.0
 
 For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver). A Root checkpoint, a mounted continuation and canonical GAM history have separate recovery contracts.
 
 ## Migrating an Instance application
 
-Spectre 0.4.2 runs conversations through AgentServer. It removes the Instance, Session, Run, Work and Vigil runtimes and the associated definition activation and reflection APIs.
+Spectre 0.5.0 runs conversations through AgentServer. It removes the Instance, Session, Run, Work and Vigil runtimes and the associated definition activation and reflection APIs.
 
 | Previous entry point | Migration |
 | --- | --- |

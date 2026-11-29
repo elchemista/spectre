@@ -1,4 +1,4 @@
-# Proposals, consent and execution in 0.4
+# Proposals, consent and execution
 
 A Server proposes an operation; the host makes it concrete; GAM decides whether
 its declared consequence is admissible. An executor receives capability only

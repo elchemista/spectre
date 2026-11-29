@@ -1,26 +1,17 @@
-# Verifying Spectre 0.4.2
+# Verifying Spectre 0.5.0
 
-Use a fixed set of commits for core and every companion package. Package
-versions are independent; [Installation](INSTALLATION.md) explains dependency
-selection and source pins.
+## Core package checks
 
-## Required checks
-
-1. Run the supported BEAM matrix, core suite, persisted GAM projection suite,
+1. Run the supported BEAM matrix, Core suite, persisted GAM projection suite,
    formatting, warning-free compilation, configured Credo, Dialyzer and ExDoc.
-2. Run Ledger against real PostgreSQL, including lost connections, missing rows,
-   restart and explicit storage recovery.
-3. Run the complete Stack integration and the demo's precommit/browser checks
-   with the candidate dependency revisions.
-4. Freeze ecosystem and demo dependency pins to those commits, then verify a
-   clean checkout. Keep local overrides out of the committed dependency set.
-5. Inspect generated documentation, package contents, version/changelog metadata
-   and source links before tagging.
+2. Exercise the checkpoint and runtime cases below.
+3. Build HexDocs and the local Hex package. Inspect the package contents,
+   version, changelog and source links before tagging.
 
-[Testing](TESTING.md) contains the commands; [Production](PRODUCTION.md) contains
-the runtime and deployment responsibilities. CI never publishes packages.
+See [Testing](TESTING.md) for commands and [Production](PRODUCTION.md) for
+deployment responsibilities. Publishing packages is a separate maintainer step.
 
-## Compatibility boundaries to exercise
+### Compatibility boundaries to exercise
 
 - RAM-only agents work without Ledger or a database.
 - An unnamed Activity gets its own execution reference. Two missions can run
@@ -33,19 +24,29 @@ the runtime and deployment responsibilities. CI never publishes packages.
   an opted-in failure by ref. Stop the coordinator with a waiting mount and
   check that its replacement routes the answer to the same live execution.
   [Migration](MIGRATING_TO_0_4.md) · [Testing](TESTING.md).
-
-- Ledger-backed Domains release historical projection records after use;
-  active work and full-history queries can still consume memory.
 - An external approval satisfies consent only for its frozen request. It cannot
   expand the requesting agent's execution authority.
 - Transport acceptance, rendering acknowledgement, consent, admission and external
   success remain different events.
-- A database outage follows the configured policy. Starting a fresh RAM Domain
-  cannot reuse old grants or consent, and does not merge its history back later.
 - Payload callbacks control application content. Governance facts still obey GAM
   verification, and legacy inline records remain readable.
 - Port legacy Instance/Run clients before changing their dependency pin.
   [Compatibility](COMPATIBILITY.md).
+
+## Companion package validation
+
+When verifying a coordinated release, select and pin the Core and companion
+commits used by the demo and ecosystem. Check each package's constraint against
+the selected Core version. Verify a clean checkout so local overrides stay out
+of the committed dependency set. [Installation](INSTALLATION.md).
+
+- Run Ledger against real PostgreSQL, including lost connections, missing rows,
+  restart and the explicit recovery policy. A fresh RAM Domain starts with its
+  own grants and consent and carries a separate history.
+- Check that Ledger-backed Domains release historical projection records after
+  use. Active work and full-history queries can still consume memory.
+- Run the complete Stack integration and the demo's precommit and browser
+  checks against the pinned candidate revisions. [Integration testing](TESTING.md).
 
 ## Build the local package
 

@@ -11,7 +11,7 @@ defmodule Spectre.Server.StoreBindingTest do
     use Spectre.Stack.Installable,
       id: :store_binding,
       version: "0.1.0",
-      spectre: "~> 0.4.0",
+      spectre: "~> 0.5.0",
       provides: [{:contract, {:spectre, :server_store, 1}}],
       resources: [:journal],
       metadata: %{server_store: %{adapter: Spectre.Server.GAM.Managed.Store, resource: :journal}}

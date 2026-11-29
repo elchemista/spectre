@@ -65,7 +65,7 @@ settling period. By default the probe collects the observer and additional
 processes before reading memory. `PROFILE_GC=auto` leaves collection to the
 BEAM. The script drains its own lifecycle notifications between cycles.
 
-#### Sustained Activity churn on 0.4.2
+#### Sustained Activity churn on the 0.4.2 development branch
 
 The same local Linux host ran Elixir 1.19.5 / OTP 28.5 with two schedulers,
 an ephemeral GAM store and a test provider. One Root served the whole run.
@@ -125,7 +125,7 @@ updates. Synchronous storage latency and cumulative writes matter for a
 long-running disk-backed agent. This short run did not reach the 256-entry
 retention limit. Time the intended Store on its deployment filesystem.
 
-#### Earlier 0.4.2 RAM sample
+#### Earlier RAM sample on the 0.4.2 development branch
 
 A local run on Elixir 1.19.5 / OTP 28.5 used two schedulers and 256
 start/cancel cycles per batch. The probe timed 24 Root requests per phase.

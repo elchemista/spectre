@@ -1,6 +1,6 @@
 # Roadmap
 
-Spectre 0.4 establishes Stack → Agent → Server as the application model, with
+Spectre 0.4 established Stack → Agent → Server as the application model, with
 GAM governing declared effects. The current implementation includes:
 
 - Native OTP callbacks, worker commands, streaming and durable continuations.
@@ -15,7 +15,7 @@ The implemented contracts are described in [Architecture](ARCHITECTURE.md),
 [Managed GAM](MANAGED_GAM.md) and [Migration](MIGRATING_TO_0_4.md).
 [Release checks](RELEASE_0_4.md) describes how to verify a candidate.
 
-## Activities in Spectre 0.4.2
+## Activities in Spectre 0.5.0
 
 Stack packages can declare typed services, tools, reusable flows and Activity
 types. Agents decide which flows to expose. A Server can keep serving chat while
@@ -29,7 +29,7 @@ flows and on-demand OTP work. [Examples](EXAMPLES.md).
 
 ## Compatibility and future changes
 
-Spectre 0.4.2 retires Instance/Run and the former mount API. Applications can keep their previous release pin while migrating stored data and callers. See [Compatibility](COMPATIBILITY.md).
+Spectre 0.5.0 retires Instance/Run and the former mount API. Applications can keep their previous release pin while migrating stored data and callers. See [Compatibility](COMPATIBILITY.md).
 
 Production adapters, remote services and application retention policies remain
 host choices. Further work should follow measured workloads and concrete

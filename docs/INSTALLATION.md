@@ -15,21 +15,21 @@ For the first conversation you can omit `stack:` on the Agent and `tools:` on th
 
 ## Dependencies
 
-Use this constraint for a packaged 0.4.2 dependency, or select the source branch
+Use this constraint for a packaged 0.5.0 dependency, or select the source branch
 below to run that revision. [Migration](MIGRATING_TO_0_4.md) covers existing applications.
 
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.4.2"}
+    {:spectre, "~> 0.5.0"}
   ]
 end
 ```
 
-Companion libraries are optional: add only the packages your Stack installs,
-using their Spectre 0.4-compatible versions. See [Stack tools](STACK_TOOLS.md)
-and the package's own installation guide. Commit `mix.lock` to keep dependency
-versions reproducible.
+Add the companion packages your Stack installs. Check that each package's
+declared Spectre constraint includes `0.5.0`. Commit `mix.lock` to keep
+dependency versions reproducible.
+[Stack tools](STACK_TOOLS.md) and each package's installation guide cover configuration.
 
 ## Upgrading a durable AgentServer
 
@@ -56,16 +56,16 @@ Use `Spectre.GAM.Projection.load_event/0` for projection-load telemetry.
 
 ## Install from Git
 
-To try the 0.4.2 branch, use `{:spectre, github: "elchemista/spectre", branch: "0.4.2"}`.
+To try the 0.5.0 branch, use `{:spectre, github: "elchemista/spectre", branch: "0.5.0"}`.
 For a reproducible source dependency, select a reviewed commit:
 
 ```elixir
 {:spectre, github: "elchemista/spectre", ref: "COMMIT_SHA"}
 ```
 
-Replace `COMMIT_SHA` with the commit you reviewed. The standalone
-[demo manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs)
-pins a complete tested set of core and all nine companion packages.
+Replace `COMMIT_SHA` with the commit you reviewed. The standalone demo keeps
+its tested Core and companion revisions in its own
+[0.4.2 branch manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
 
 ```sh
 mix deps.get

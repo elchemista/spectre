@@ -44,7 +44,7 @@ defmodule Spectre.Server.StorageRecoveryTest do
   end
 
   defmodule Effects do
-    use Spectre.Stack.Installable, id: :recovery_effect, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :recovery_effect, version: "0.1.0", spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{

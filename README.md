@@ -1,8 +1,8 @@
 # Spectre
 
 [![Hex package version](https://img.shields.io/hexpm/v/spectre)](https://hex.pm/packages/spectre)
-[![Documentation for 0.4.2](https://img.shields.io/badge/docs-0.4.2-2563eb)](docs/START_HERE.md)
-[![CI for branch 0.4.2](https://github.com/elchemista/spectre/actions/workflows/ci.yml/badge.svg?branch=0.4.2)](https://github.com/elchemista/spectre/actions/workflows/ci.yml?query=branch%3A0.4.2)
+[![Documentation for 0.5.0](https://img.shields.io/badge/docs-0.5.0-2563eb)](docs/START_HERE.md)
+[![CI for branch 0.5.0](https://github.com/elchemista/spectre/actions/workflows/ci.yml/badge.svg?branch=0.5.0)](https://github.com/elchemista/spectre/actions/workflows/ci.yml?query=branch%3A0.5.0)
 [![Elixir requirement](https://img.shields.io/badge/Elixir-~%3E%201.19-4B275F)](docs/INSTALLATION.md)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
@@ -77,15 +77,16 @@ use the Act and its attempt history to reconcile that send before trying again.
 Requires Elixir `~> 1.19`.
 
 ```elixir
-{:spectre, "~> 0.4.2"}
+{:spectre, "~> 0.5.0"}
 ```
 
 Run `mix deps.get` and commit `mix.lock`. [Installation](docs/INSTALLATION.md)
 covers optional packages, source dependencies and supervision.
 
-**Upgrading to 0.4.2?** Mounted and on-demand work now share the Activity API.
-Applications using 0.4.1 mounts or persistent state should check the migration
-guide before opening their stores. [Upgrade from 0.4.1](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
+**Upgrading to 0.5.0?** Mounted and on-demand work now share the Activity API.
+Update your dependency constraint when your application and installed packages
+are ready to migrate. Check the guide before opening a 0.4.1 store.
+[Upgrade from 0.4.1](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
 
 ## Build a deterministic agent
 
@@ -389,7 +390,7 @@ connects website inspection, drafting, refusal and failure handling.
 | Measure memory, mailbox growth and Root responsiveness | [Reproduce the OTP profiles](docs/OTP_PROFILE_0_4.md) |
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |
 
-The [documentation index](docs/START_HERE.md) links the full 0.4.2 reference.
+The [documentation index](docs/START_HERE.md) links the full 0.5.0 reference.
 Applications moving from Instance or Run should follow the [migration guide](docs/COMPATIBILITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) ·

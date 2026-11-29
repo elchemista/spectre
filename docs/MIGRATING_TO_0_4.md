@@ -1,12 +1,16 @@
-# Migrating to Spectre 0.4.2
+# Migrating to Spectre 0.5.0
 
 ## Upgrade an existing AgentServer
 
-When moving from 0.4.1 to 0.4.2, AgentServer owns the conversation. An Activity can be mounted when the Agent
-starts or created on demand with a goal and an execution reference. Port these
-public names in the application and in its installed packages.
+The dependency constraint `~> 0.4.1` stays within the 0.4 series. Change it to
+`~> 0.5.0` when your application and companion packages are ready for the new
+API. Pin `{:spectre, "== 0.4.1"}` to keep running that exact release.
 
-| In 0.4.1 | In 0.4.2 |
+In 0.5.0, AgentServer owns the conversation. An Activity can be mounted when the
+Agent starts or created on demand with a goal and an execution reference. Port
+these public names in the application and its installed packages.
+
+| In 0.4.1 | In 0.5.0 |
 | --- | --- |
 | `use Spectre.Skill, server: MyApp.Server` | `use Spectre.Activity, server: MyApp.Server` for a process-backed mount. Use `use Spectre.Activity, routes: true` for reusable routes handled in the Root. |
 | `skill Billing, as: :billing` | `activity Billing, as: :billing` on the Agent. Keep its operation restrictions. |
@@ -31,27 +35,27 @@ Root checkpoint still goes through the normal application fingerprint check.
 A reviewed `checkpoint_migrator:` handles compatible application changes.
 GAM historical reads and resuming a pending operation are separate operations.
 
-| Data encountered | Result in 0.4.2 |
+| Data encountered | Result in 0.5.0 |
 | --- | --- |
 | A current mount checkpoint exists | Spectre loads the current key first and checks the checkpoint normally. |
 | Only the 0.4.1 checkpoint exists for that mount | Startup reports `:incompatible_0_4_1_mount_checkpoint` and preserves the saved data. |
 | Recovery encounters an incompatible mounted GAM journal entry | `:incompatible_0_4_1_mount_journal` |
 | Execution encounters an incompatible frozen mount context | `:incompatible_0_4_1_mount_execution` |
 
-For an incompatible mount, keep the original store and dependency lock. To
-continue running that application, pin Spectre exactly with `{:spectre, "== 0.4.1"}`. An application can start a fresh
-0.4.2 session under a new storage identity. Reading canonical history alone
+For an incompatible mount, keep the original store and dependency lock. Use the
+0.4.1 pin above to continue running that application. Start a fresh 0.5.0 session
+under a new storage identity. Reading canonical history alone
 never authorizes repeating an effect. [Root checkpoint migration](#upgrade-a-durable-checkpoint).
 
 ## Port a legacy application
 
-For projects moving from 0.3, the 0.4 architecture separates the Stack, Agent and Server. GAM governs the
+For projects moving from 0.3, Spectre separates the Stack, Agent and Server. GAM governs the
 consequences declared by the host. The following steps cover route recognition,
 conversation ownership, asynchronous work and stores. [Automatic GAM](MANAGED_GAM.md).
 
 ## What changes
 
-| 0.3 application pattern | 0.4 AgentServer pattern |
+| 0.3 application pattern | 0.5.0 AgentServer pattern |
 | --- | --- |
 | Agent DSL mixes route selection and route-body execution | Agent declares routes; Server implements `handle_flow({flow, intent}, input, ctx)` |
 | `Instance` owns the legacy conversational lifecycle | `Spectre.Server.Runtime` owns Server context, workers, continuations and pending intentions |
@@ -184,7 +188,7 @@ to the supervised runtime name when installed operations require resources.
 For explicit model AL interpretation, call `kinetic(ctx, response, ...)` from
 `handle_result` after generation. Alternatively use `planning: true` and its
 planner continuation; do not run both paths for the same response. See
-[Stack tools](STACK_TOOLS.md) and each satellite's 0.4 migration guide.
+[Stack tools](STACK_TOOLS.md) and each companion package's migration guide.
 
 ## 5. Migrate consent and recovery deliberately
 
@@ -201,11 +205,13 @@ in-flight external effects, and start the Server with deliberately translated
 application state. Never translate an old pending policy into approved GAM
 Evidence simply because the UI once showed a confirmation.
 
-Server snapshots pin application/tool compatibility fingerprints. Updating a
-Stack descriptor or adapter can require an explicit checkpoint migrator; do not
-remove fingerprints to force replay. Unsafe/nonrepeatable work with unknown
-results stays unknown until reconciled. For Ledger format/recovery constraints,
-read the companion branch's ServerStore documentation.
+Server snapshots pin application and tool compatibility fingerprints. Changing
+an installed package's Spectre requirement changes its binding identity, even
+if its implementation stays the same. After an explicit checkpoint migration,
+safe cognitive requests against a changed binding complete with
+`:tool_contract_changed`. Governed and nonrepeatable work with an uncertain
+outcome stays subject to reconciliation. Keep the original fingerprints and see
+the companion branch's ServerStore documentation for Ledger recovery.
 
 Custom databases can now implement the single `Spectre.Server.Store` behaviour
 with `ledger_*` and optional `projection_*` groups, selected through

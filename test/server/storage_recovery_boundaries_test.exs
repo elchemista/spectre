@@ -30,7 +30,7 @@ defmodule Spectre.Server.StorageRecoveryBoundariesTest do
     use Spectre.Stack.Installable,
       id: :storage_recovery_boundary,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{

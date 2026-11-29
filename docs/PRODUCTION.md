@@ -53,7 +53,7 @@ existing namespace with changed identity or operation policy. Upgrading database
 projection schemas requires an application migration; selecting Ledger does not
 convert an old disk history.
 
-When upgrading to 0.4.2, drain running effects and rehearse recovery against a
+When upgrading to 0.5.0, drain running effects and rehearse recovery against a
 backup. Check the Root definition fingerprint and exercise each persisted
 mount. A legacy-only mount key produces an explicit incompatibility error. [Upgrade a durable AgentServer](INSTALLATION.md#upgrading-a-durable-agentserver).
 

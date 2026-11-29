@@ -1,4 +1,4 @@
-# Provider resilience in 0.4
+# Provider resilience
 
 Spectre isolates routing-critical and turn-owning external calls behind
 `Spectre.Provider.Call`. The boundary protects the caller from adapter crashes,

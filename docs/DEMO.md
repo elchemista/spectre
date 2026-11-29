@@ -1,8 +1,9 @@
-# Spectre 0.4.2 LiveView showcase
+# Spectre LiveView showcase
 
 The [demo application](https://github.com/elchemista/demo_spectre/tree/0.4.2) runs an
 AgentServer, two mounted Activity Servers and on-demand Directive missions against
-one shared GAM Domain. Use the demo branch's exact Core and Directive revisions.
+one shared GAM Domain. The demo's `0.4.2` branch pins the Core and Directive
+revisions used to run this walkthrough.
 [Source manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
 PostgreSQL/Ecto stores canonical history, persisted Domain records and scoped
 Server checkpoints. The demo is a separate Phoenix application, outside the
