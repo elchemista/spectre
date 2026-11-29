@@ -28,10 +28,17 @@ defmodule Spectre.Server.ActivityRetentionTest do
     assert {:ok, reserved} = Activities.reserve(owner, "reserved", worker)
     assert {:ok, running} = Activities.start(owner, "running", worker)
     assert {:ok, failed} = Activities.reserve(owner, "failed", unavailable)
-    assert {:ok, completed} = Activities.start(owner, "completed", worker)
+
+    assert {:ok, completed} =
+             Activities.start(owner, "completed", worker,
+               restart: {:job, %{data: "finished"}, []}
+             )
+
     assert {:ok, %{pid: child}} = Activities.lookup(owner, completed)
     assert :ok = GenServer.stop(child)
     assert_completed(owner, completed, System.monotonic_time(:millisecond) + 2_000)
+
+    assert %{restartable: false} = Enum.find(Activities.list(owner), &(&1.ref == completed))
 
     assert {:error, :fixture_unavailable} = Activities.resume(owner, failed)
     assert {:ok, %{status: :failed}} = Activities.lookup(owner, failed)

@@ -194,8 +194,12 @@ This is the install line in the demo's Stack. Its model is a deterministic
 fixture so you can try the conversation locally.
 
 ```elixir
-install(Spectre.Directive, chat: [model: DemoSpectre.ChatMission])
+install(Spectre.Directive, allow_new_plans: true, chat: [model: DemoSpectre.ChatMission])
 ```
+
+For an agent that follows developer-authored plans, set `allow_new_plans: false` and
+start a mission with `steps:` in its Activity arguments. The model cannot add or
+replace steps. Chat can still inspect or stop a mission.
 
 | User message in the demo | What happens |
 | --- | --- |

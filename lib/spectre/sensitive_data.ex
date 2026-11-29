@@ -21,10 +21,27 @@ defmodule Spectre.SensitiveData do
   ))
 
   @spec sensitive_key?(term()) :: boolean()
-  def sensitive_key?(key) do
-    MapSet.member?(@sensitive_keys, normalize_key(key)) or
-      sensitive_components?(key_components(key))
+  def sensitive_key?(key) when is_atom(key), do: sensitive_key?(Atom.to_string(key))
+
+  def sensitive_key?(key) when is_binary(key) do
+    if lower_identifier?(key) do
+      MapSet.member?(@sensitive_keys, :binary.replace(key, "_", "", [:global])) or
+        sensitive_components?(:binary.split(key, "_", [:global, :trim_all]))
+    else
+      MapSet.member?(@sensitive_keys, normalize_key(key)) or
+        sensitive_components?(key_components(key))
+    end
   end
+
+  def sensitive_key?(_key), do: false
+
+  # Stack and checkpoint field names usually arrive in snake_case.
+  defp lower_identifier?(<<char, rest::binary>>)
+       when char in ?a..?z or char in ?0..?9 or char == ?_,
+       do: lower_identifier?(rest)
+
+  defp lower_identifier?(<<>>), do: true
+  defp lower_identifier?(_), do: false
 
   @spec normalize_key(term()) :: String.t()
   def normalize_key(key) when is_atom(key) and not is_nil(key),
@@ -40,10 +57,7 @@ defmodule Spectre.SensitiveData do
   def normalize_key(_key), do: ""
 
   @spec key_components(term()) :: [String.t()]
-  defp key_components(key) when is_atom(key) and not is_nil(key),
-    do: key |> Atom.to_string() |> key_components()
-
-  defp key_components(key) when is_binary(key) do
+  defp key_components(key) do
     key
     |> valid_or_ascii_key()
     |> String.replace(~r/([A-Z]+)([A-Z][a-z])/u, "\\1_\\2")
@@ -51,8 +65,6 @@ defmodule Spectre.SensitiveData do
     |> String.downcase()
     |> String.split(~r/[^a-z0-9]+/u, trim: true)
   end
-
-  defp key_components(_key), do: []
 
   defp valid_or_ascii_key(key) do
     if String.valid?(key), do: key, else: ascii_key(key)

@@ -257,6 +257,7 @@ defmodule Spectre.Server.Activities do
          children: %{},
          terminal: :queue.new(),
          terminal_count: 0,
+         archived_count: 0,
          terminal_limit: limit,
          max_activities: Keyword.get(opts, :max_activities, :infinity),
          managed: opts[:managed],
@@ -1307,8 +1308,20 @@ defmodule Spectre.Server.Activities do
 
   defp terminal(state, ref, entry, status, event) do
     entry =
-      %{entry | status: status, pid: nil, attempt: nil, child: nil}
-      |> Map.drop([:child_delivery, :child_events, :live_children, :control_request])
+      %{entry | status: status, pid: nil, restart: if(status == :failed, do: entry.restart)}
+      |> Map.drop([
+        :child_delivery,
+        :child_events,
+        :live_children,
+        :control_request,
+        :child,
+        :attempt,
+        :waiting,
+        :waiters,
+        :terminal_report,
+        :exit_reason,
+        :checkpoint
+      ])
       |> Map.put(:terminated_at, System.unique_integer([:monotonic]))
 
     state = release_child_capacity(state, ref, entry)
@@ -1638,7 +1651,12 @@ defmodule Spectre.Server.Activities do
   end
 
   defp remember_terminal(state, ref, entry) do
-    state = put_entry(%{state | terminal_count: state.terminal_count + 1}, ref, entry)
+    # The reliable terminal notice already persisted this entry in the same ETS write.
+    state = %{
+      state
+      | terminal_count: state.terminal_count + 1,
+        entries: Map.put(state.entries, ref, entry)
+    }
 
     if state.held_mounts[entry.key] == ref, do: state, else: archive_terminal(state, ref)
   end
@@ -1648,7 +1666,7 @@ defmodule Spectre.Server.Activities do
   defp archive_terminal(state, ref) do
     terminal = :queue.in(ref, state.terminal)
 
-    if :queue.len(terminal) > state.terminal_limit do
+    if state.archived_count == state.terminal_limit do
       {{:value, oldest}, terminal} = :queue.out(terminal)
 
       forget_entry(
@@ -1656,7 +1674,7 @@ defmodule Spectre.Server.Activities do
         oldest
       )
     else
-      %{state | terminal: terminal}
+      %{state | terminal: terminal, archived_count: state.archived_count + 1}
     end
   end
 

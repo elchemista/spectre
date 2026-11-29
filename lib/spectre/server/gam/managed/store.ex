@@ -33,12 +33,12 @@ defmodule Spectre.Server.GAM.Managed.Store do
   def handle_call({:put, key, value}, _, state) do
     if Map.has_key?(state.values, key),
       do: {:reply, {:error, :exists}, state},
-      else: put(state, key, value)
+      else: put(state, key, value, Page.put(state.index, key))
   end
 
   def handle_call({:cas, key, revision, value}, _, state) do
     if match?({:ok, %{revision: ^revision}}, Map.get(state.values, key)),
-      do: put(state, key, value),
+      do: put(state, key, value, state.index),
       else: {:reply, {:error, :conflict}, state}
   end
 
@@ -50,8 +50,8 @@ defmodule Spectre.Server.GAM.Managed.Store do
       else: {:reply, {:error, :conflict}, state}
   end
 
-  @spec put(map(), term(), term()) :: {:reply, term(), map()}
-  defp put(state, key, value) do
+  @spec put(map(), term(), term(), :gb_trees.tree()) :: {:reply, term(), map()}
+  defp put(state, key, value, index) do
     sequence = state.sequence + 1
 
     {:reply, {:ok, sequence},
@@ -59,7 +59,7 @@ defmodule Spectre.Server.GAM.Managed.Store do
        state
        | sequence: sequence,
          values: Map.put(state.values, key, {:ok, %{revision: sequence, value: value}}),
-         index: Page.put(state.index, key)
+         index: index
      }}
   end
 end

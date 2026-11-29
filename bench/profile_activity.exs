@@ -1,4 +1,4 @@
-# ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 256
+# ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 1024 12
 # ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs disk 16
 # Set TMPDIR to a directory on the target filesystem to measure persisted writes.
 defmodule ActivityProfile.Job do
@@ -45,14 +45,21 @@ defmodule ActivityProfile do
     end
   end
 
-  def run(mode, cycles) when mode in ["ram", "disk"] and cycles > 0 do
+  def run(mode, cycles, batches) when mode in ["ram", "disk"] and cycles > 0 and batches > 0 do
     Process.register(self(), __MODULE__)
     directory = Path.join(System.tmp_dir!(), "spectre-activity-#{Spectre.Identity.uuid7()}")
     storage = if mode == "disk", do: {:disk, directory}, else: :ephemeral
+    collect? = System.get_env("PROFILE_GC", "forced") == "forced"
     baseline = MapSet.new(Process.list())
     io_baseline = write_bytes()
 
-    print(%{mode: mode, cycles_per_batch: cycles, schedulers: System.schedulers_online()})
+    print(%{
+      mode: mode,
+      cycles_per_batch: cycles,
+      batches: batches,
+      forced_gc: collect?,
+      schedulers: System.schedulers_online()
+    })
 
     try do
       {:ok, root} =
@@ -68,24 +75,48 @@ defmodule ActivityProfile do
         )
 
       turns(root, 5)
-      sample(:idle, root, baseline, directory, io_baseline, turns(root, 24))
+      sample(:idle, root, baseline, directory, io_baseline, turns(root, 24), collect?)
 
       waiting = start(root, :waiting)
       activity(root, waiting, fn event -> match?({:waiting_input, _}, event) end)
-      sample(:one_wait, root, baseline, directory, io_baseline, turns(root, 24))
+      sample(:one_wait, root, baseline, directory, io_baseline, turns(root, 24), collect?)
       cancel(root, waiting)
 
       workers = for _ <- 1..2, do: start_worker(root)
-      sample(:two_workers, root, baseline, directory, io_baseline, turns(root, 24))
+      sample(:two_workers, root, baseline, directory, io_baseline, turns(root, 24), collect?)
       print(%{worker_lifetime_us: Enum.map(workers, &release(root, &1))})
 
-      Enum.each(1..3, fn batch ->
-        for _ <- 1..cycles, do: cancel(root, start(root, :idle))
-        sample({:churn, batch * cycles}, root, baseline, directory, io_baseline, turns(root, 24))
+      Enum.each(1..batches, fn batch ->
+        {before, _} = :erlang.statistics(:reductions)
+        started = now()
+
+        for _ <- 1..cycles do
+          cancel(root, start(root, :idle))
+          drain_notifications(root)
+        end
+
+        elapsed = now() - started
+        {finished, _} = :erlang.statistics(:reductions)
+
+        print(%{
+          batch: batch,
+          us_per_cycle: div(elapsed, cycles),
+          reductions_per_cycle: div(finished - before, cycles)
+        })
+
+        sample(
+          {:churn, batch * cycles},
+          root,
+          baseline,
+          directory,
+          io_baseline,
+          turns(root, 24),
+          collect?
+        )
       end)
 
       :ok = GenServer.stop(root)
-      sample(:teardown, nil, baseline, directory, io_baseline, nil)
+      sample(:teardown, nil, baseline, directory, io_baseline, nil, collect?)
     after
       File.rm_rf!(directory)
     end
@@ -104,6 +135,14 @@ defmodule ActivityProfile do
   defp cancel(root, ref) do
     {:ok, _} = Server.cancel_activity(root, ref)
     activity(root, ref, &(&1 == :cancelled))
+  end
+
+  defp drain_notifications(root) do
+    receive do
+      {Server, ^root, _event} -> drain_notifications(root)
+    after
+      0 -> :ok
+    end
   end
 
   defp start_worker(root) do
@@ -150,12 +189,19 @@ defmodule ActivityProfile do
 
   defp percentile(sorted, n), do: Enum.at(sorted, div(length(sorted) * n + 99, 100) - 1)
 
-  defp sample(label, root, baseline, directory, io_baseline, latency) do
+  defp sample(label, root, baseline, directory, io_baseline, latency, collect?) do
     # Allow lifecycle delivery and asynchronous checkpoint retirement to settle.
     Process.sleep(100)
     pids = Process.list() |> MapSet.new() |> MapSet.difference(baseline)
 
-    for pid <- pids, do: :erlang.garbage_collect(pid)
+    if root, do: drain_notifications(root)
+
+    if collect? do
+      for pid <- pids, do: :erlang.garbage_collect(pid)
+      :erlang.garbage_collect()
+    end
+
+    memory = :erlang.memory()
 
     fields = [:memory, :reductions, :message_queue_len]
 
@@ -167,6 +213,11 @@ defmodule ActivityProfile do
 
     print(%{
       phase: label,
+      vm_bytes: memory[:total],
+      vm_processes_used_bytes: memory[:processes_used],
+      vm_ets_bytes: memory[:ets],
+      vm_binary_bytes: memory[:binary],
+      rss_bytes: rss_bytes(),
       new_processes: length(processes),
       new_process_memory_bytes: processes |> Enum.map(& &1.memory) |> Enum.sum(),
       largest_processes: largest_processes(processes),
@@ -207,6 +258,15 @@ defmodule ActivityProfile do
     end
   end
 
+  defp rss_bytes do
+    with {:ok, status} <- File.read("/proc/self/status"),
+         [_, kb] <- Regex.run(~r/^VmRSS:\s+(\d+) kB$/m, status) do
+      String.to_integer(kb) * 1024
+    else
+      _ -> nil
+    end
+  end
+
   defp write_bytes do
     with {:ok, data} <- File.read("/proc/self/io"),
          [_, bytes] <- Regex.run(~r/^write_bytes: ([0-9]+)$/m, data) do
@@ -220,5 +280,12 @@ defmodule ActivityProfile do
   defp print(value), do: IO.puts(inspect(value, pretty: true))
 end
 
-[mode, cycles] = System.argv()
-ActivityProfile.run(mode, String.to_integer(cycles))
+[mode, cycles | rest] = System.argv()
+
+batches =
+  case rest do
+    [] -> 3
+    [value] -> String.to_integer(value)
+  end
+
+ActivityProfile.run(mode, String.to_integer(cycles), batches)

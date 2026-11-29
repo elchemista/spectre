@@ -395,7 +395,7 @@ defmodule Spectre.Canonical.Value do
       end
     end)
     |> case do
-      {:ok, entries, context, _index} -> {:ok, Enum.sort_by(entries, &elem(&1, 0)), context}
+      {:ok, entries, context, _index} -> {:ok, :lists.keysort(1, entries), context}
       {:error, _reason} = error -> error
     end
   end
