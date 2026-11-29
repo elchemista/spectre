@@ -1,5 +1,11 @@
 # Spectre
 
+[![Hex package version](https://img.shields.io/hexpm/v/spectre)](https://hex.pm/packages/spectre)
+[![Documentation for 0.4.2](https://img.shields.io/badge/docs-0.4.2-2563eb)](docs/START_HERE.md)
+[![CI for branch 0.4.2](https://github.com/elchemista/spectre/actions/workflows/ci.yml/badge.svg?branch=0.4.2)](https://github.com/elchemista/spectre/actions/workflows/ci.yml?query=branch%3A0.4.2)
+[![Elixir requirement](https://img.shields.io/badge/Elixir-~%3E%201.19-4B275F)](docs/INSTALLATION.md)
+[![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
 Spectre is an architecture and ecosystem of Elixir libraries for building and
 operating **enterprise AI agents**. It is designed for teams that give agents
 access to business systems and need to control what those agents can do,
