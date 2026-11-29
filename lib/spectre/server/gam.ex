@@ -60,7 +60,7 @@ defmodule Spectre.Server.GAM do
   def propose(operation, args, context, opts) do
     context = Map.put(context, :proposal_metadata, Keyword.get(opts, :proposal_metadata, %{}))
 
-    with :ok <- skill_authority(context, operation),
+    with :ok <- activity_mount_authority(context, operation),
          {:ok, config} <- config(opts),
          {:ok, binding} <- binding(config, operation),
          :ok <-
@@ -266,7 +266,7 @@ defmodule Spectre.Server.GAM do
          {:ok, %{value: saved}} <- Store.fetch(store, journal_key(command_id)),
          {:ok, scope} <- scope(config, context),
          :ok <- matching_scope(scope, saved),
-         :ok <- matching_skill(saved, context),
+         :ok <- matching_activity_mount(saved, context),
          :ok <- matching_activity(saved, context),
          {:ok, candidate} <- Candidate.from_canonical(saved.candidate) do
       recover_saved(scope, saved, candidate, config)
@@ -326,7 +326,7 @@ defmodule Spectre.Server.GAM do
       {:ok, %{revision: revision, value: saved}} ->
         with {:ok, scope} <- scope(config, context),
              :ok <- matching_scope(scope, saved),
-             :ok <- matching_skill(saved, context),
+             :ok <- matching_activity_mount(saved, context),
              :ok <- matching_activity(saved, context),
              do: Store.delete(store, journal_key(id), revision)
 
@@ -374,7 +374,7 @@ defmodule Spectre.Server.GAM do
          {:ok, %{value: saved}} <- Store.fetch(store, journal_key(command_id)),
          {:ok, scope} <- scope(config, context),
          :ok <- matching_scope(scope, saved),
-         :ok <- matching_skill(saved, context),
+         :ok <- matching_activity_mount(saved, context),
          {:ok, candidate} <- Candidate.from_canonical(saved.candidate),
          {:governed, result} <- resolve_result(reference, context, opts),
          true <- result.act.candidate_identity_key == candidate.identity_key,
@@ -453,7 +453,9 @@ defmodule Spectre.Server.GAM do
         write_journal(
           store,
           Map.get(context, :command_id),
-          entry |> Map.put(:skill, Map.get(context, :skill)) |> maybe_activity(context)
+          entry
+          |> Map.put(:activity_mount, Map.get(context, :activity_mount))
+          |> maybe_activity(context)
         )
     end
   end
@@ -613,7 +615,7 @@ defmodule Spectre.Server.GAM do
     end
   end
 
-  @doc "Pins the host integration to one Domain before starting its agent and Skill runtimes."
+  @doc "Pins the host integration to one Domain before starting its agent and Activity runtimes."
   @spec pin_domain(term(), map()) :: {:ok, term()} | {:error, term()}
   def pin_domain({__MODULE__, config}, context) do
     with {:ok, scope} <- scope(config, context) do
@@ -628,7 +630,7 @@ defmodule Spectre.Server.GAM do
   end
 
   def pin_domain(nil, _context), do: {:ok, nil}
-  def pin_domain(_bridge, _context), do: {:error, :skills_require_standard_gam_bridge}
+  def pin_domain(_bridge, _context), do: {:error, :activity_mounts_require_standard_gam_bridge}
 
   @spec scope(keyword(), map()) :: {:ok, Scope.t()} | {:error, term()}
   defp scope(config, context) do
@@ -646,29 +648,32 @@ defmodule Spectre.Server.GAM do
     end
   end
 
-  @spec skill_authority(map(), term()) :: :ok | {:error, term()}
-  defp skill_authority(%{skill: %{governed: allowed}}, operation) do
-    if operation in allowed, do: :ok, else: {:error, {:skill_operation_not_allowed, operation}}
-  end
-
-  defp skill_authority(_context, _operation), do: :ok
-
-  @spec matching_skill(map(), map()) :: :ok | {:error, atom()}
-  defp matching_skill(saved, context) do
-    if skill_identity(Map.get(saved, :skill)) == skill_identity(Map.get(context, :skill)),
+  @spec activity_mount_authority(map(), term()) :: :ok | {:error, term()}
+  defp activity_mount_authority(%{activity_mount: %{governed: allowed}}, operation) do
+    if operation in allowed,
       do: :ok,
-      else: {:error, :journal_skill_mismatch}
+      else: {:error, {:activity_mount_operation_not_allowed, operation}}
   end
 
-  @spec skill_identity(map() | nil) :: map() | nil
-  defp skill_identity(nil), do: nil
-  defp skill_identity(skill), do: Map.take(skill, [:id, :module])
+  defp activity_mount_authority(_context, _operation), do: :ok
+
+  @spec matching_activity_mount(map(), map()) :: :ok | {:error, atom()}
+  defp matching_activity_mount(saved, context) do
+    if activity_mount_identity(Map.get(saved, :activity_mount)) ==
+         activity_mount_identity(Map.get(context, :activity_mount)),
+       do: :ok,
+       else: {:error, :journal_activity_mount_mismatch}
+  end
+
+  @spec activity_mount_identity(map() | nil) :: map() | nil
+  defp activity_mount_identity(nil), do: nil
+  defp activity_mount_identity(activity_mount), do: Map.take(activity_mount, [:id, :module])
 
   @spec invocation_basis(Candidate.t(), [binary()]) :: :ok | {:error, atom()}
   defp invocation_basis(candidate, refs) do
     if Enum.all?(refs, &(&1 in candidate.evidence_refs)),
       do: :ok,
-      else: {:error, :candidate_skill_invocation_missing}
+      else: {:error, :candidate_activity_mount_invocation_missing}
   end
 
   defp observation_options(config), do: Keyword.take(config, [:ingress_opts])

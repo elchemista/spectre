@@ -36,18 +36,18 @@ defmodule SpectreCorePortableFailureCoverageTest do
     assert {:error, {:invalid_definition_description, :bad}} =
              definition |> Map.put(:config, description: :bad) |> Canonical.lower()
 
-    assert {:error, {:invalid_compiled_skill_applicability, _reason}} =
+    assert {:error, {:invalid_compiled_activity_mount_applicability, _reason}} =
              definition
-             |> Map.merge(%{kind: :skill, config: [applicability: :bad]})
+             |> Map.merge(%{kind: :activity_mount, config: [applicability: :bad]})
              |> Canonical.lower()
 
-    assert {:error, {:invalid_compiled_skill_prompt_budget, _reason}} =
+    assert {:error, {:invalid_compiled_activity_mount_prompt_budget, _reason}} =
              definition
-             |> Map.merge(%{kind: :skill, config: [prompt_budget: -1]})
+             |> Map.merge(%{kind: :activity_mount, config: [prompt_budget: -1]})
              |> Canonical.lower()
 
-    assert {:error, {:invalid_compiled_skill_mount, 0, :atom}} =
-             definition |> Map.put(:skills, [:bad]) |> Canonical.lower()
+    assert {:error, {:invalid_compiled_activity_mount, 0, :atom}} =
+             definition |> Map.put(:activity_mounts, [:bad]) |> Canonical.lower()
 
     assert {:error, {:unknown_must_understand_component, "spectre.definition.change-surface/1"}} =
              definition

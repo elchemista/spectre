@@ -40,7 +40,7 @@ defmodule Spectre.Agent do
   alias Spectre.Flow.Port
   alias Spectre.Prompt.Operation
   alias Spectre.Router.Adapter.Compiler, as: RouterAdapterCompiler
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
   alias Spectre.Stack.Binding
   alias Spectre.Stack.Value, as: StackValue
 
@@ -89,8 +89,9 @@ defmodule Spectre.Agent do
     config = default_config(opts, kind)
     router = default_router(opts, kind)
 
-    if kind == :skill and Keyword.has_key?(opts, :arbitrator) do
-      raise ArgumentError, "Skills inherit the Agent router and cannot configure :arbitrator"
+    if kind == :activity_mount and Keyword.has_key?(opts, :arbitrator) do
+      raise ArgumentError,
+            "Mounted Activities inherit the Agent router and cannot configure :arbitrator"
     end
 
     setup_module!(__CALLER__.module, config, router, kind, id, version)
@@ -116,7 +117,7 @@ defmodule Spectre.Agent do
     Module.register_attribute(module, :spectre_protections, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_router, persist: false)
     Module.register_attribute(module, :spectre_injections, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_skills, accumulate: true, persist: false)
+    Module.register_attribute(module, :spectre_activity_mounts, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_requirements, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_extensions, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_stack_refs, persist: false)
@@ -140,39 +141,39 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Mounts a reusable `Spectre.Skill` inside an Agent.
+  Mounts a reusable `Spectre.Activity` inside an Agent.
 
-  `as:` assigns the local scope identifier. `bind:` maps logical Skill action
+  `as:` assigns the local scope identifier. `bind:` maps logical Activity action
   requirements to concrete actions owned by the Agent.
   `governed:` restricts a mounted Server to host-configured operations.
 
-      skill MyApp.Skills.Research,
+      activity MyApp.ActivityMounts.Research,
         as: :research,
         bind: [search: :web_search, publish: :publish_report],
         governed: [:publish_report]
   """
-  @spec skill(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro skill(module, opts \\ []) do
+  @spec activity(Macro.t(), Macro.t()) :: Macro.t()
+  defmacro activity(module, opts \\ []) do
     caller = __CALLER__
     module = Macro.expand(module, caller)
     opts = eval_opts(opts, caller)
     Code.ensure_compiled!(module)
     definition = Definition.fetch!(module)
 
-    if definition.kind != :skill do
+    if definition.kind != :activity_mount do
       raise ArgumentError,
-            "skill expects a module using Spectre.Skill, got: #{inspect(module)}"
+            "activity expects a module using Spectre.Activity, got: #{inspect(module)}"
     end
 
     mount = Mount.new(module, definition, opts)
 
     quote do
-      @spectre_skills unquote(Macro.escape(mount))
+      @spectre_activity_mounts unquote(Macro.escape(mount))
     end
   end
 
   @doc """
-  Adds a typed prompt fragment to the current Agent or Skill scope.
+  Adds a typed prompt fragment to the current Agent or Activity scope.
 
       inject :company_identity, into: :instructions, position: :start
   """
@@ -191,7 +192,7 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares a logical action that must be bound when a reusable Skill is
+  Declares a logical action that must be bound when a reusable Activity is
   mounted.
 
       requires_action :search, mode: :read
@@ -232,9 +233,9 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares an immutable Agent operation required by a reusable Skill.
+  Declares an immutable Agent operation required by a reusable Activity.
 
-  Operations are resolved from the host Agent registry. A Skill can reference
+  Operations are resolved from the host Agent registry. An Activity can reference
   their stable identifiers, but cannot register executors or inject executable
   callbacks.
 
@@ -1123,7 +1124,7 @@ defmodule Spectre.Agent do
       def __spectre_injections__, do: unquote(Macro.escape(metadata.injections))
 
       @doc false
-      def __spectre_skills__, do: unquote(Macro.escape(metadata.skills))
+      def __spectre_activity_mounts__, do: unquote(Macro.escape(metadata.activity_mounts))
 
       @doc false
       def __spectre_requirements__, do: unquote(Macro.escape(metadata.requirements))
@@ -1190,7 +1191,8 @@ defmodule Spectre.Agent do
         module |> Module.get_attribute(:spectre_before_actions) |> reverse_attribute(),
       protections: module |> Module.get_attribute(:spectre_protections) |> reverse_attribute(),
       injections: module |> Module.get_attribute(:spectre_injections) |> reverse_attribute(),
-      skills: module |> Module.get_attribute(:spectre_skills) |> reverse_attribute(),
+      activity_mounts:
+        module |> Module.get_attribute(:spectre_activity_mounts) |> reverse_attribute(),
       requirements: module |> Module.get_attribute(:spectre_requirements) |> reverse_attribute(),
       extensions: extensions,
       stack_refs: Module.get_attribute(module, :spectre_stack_refs) || [],
@@ -1255,7 +1257,7 @@ defmodule Spectre.Agent do
       before_actions: metadata.before_actions,
       injections: metadata.injections,
       requirements: metadata.requirements,
-      skills: metadata.skills,
+      activity_mounts: metadata.activity_mounts,
       extensions: metadata.extensions,
       stack_refs: metadata.stack_refs,
       stack: Keyword.get(metadata.config, :stack)
@@ -1277,7 +1279,7 @@ defmodule Spectre.Agent do
                          no_decision: :llm
                        ]}
 
-  @spec default_config(keyword(), :agent | :skill) :: keyword()
+  @spec default_config(keyword(), :agent | :activity_mount) :: keyword()
   defp default_config(opts, :agent) do
     opts
     |> Keyword.drop([:arbitrator, :id, :version, :__spectre_kind__])
@@ -1286,11 +1288,11 @@ defmodule Spectre.Agent do
     |> Keyword.update(:fail, @default_fail, &normalize_fail/1)
   end
 
-  defp default_config(opts, :skill) do
+  defp default_config(opts, :activity_mount) do
     Keyword.drop(opts, [:arbitrator, :id, :version, :__spectre_kind__])
   end
 
-  @spec default_router(keyword(), :agent | :skill) :: keyword()
+  @spec default_router(keyword(), :agent | :activity_mount) :: keyword()
   defp default_router(opts, :agent) do
     []
     |> Keyword.put(
@@ -1299,7 +1301,7 @@ defmodule Spectre.Agent do
     )
   end
 
-  defp default_router(_opts, :skill), do: []
+  defp default_router(_opts, :activity_mount), do: []
 
   @spec normalize_fail(term()) :: {term(), keyword()}
   defp normalize_fail({prompt, fail_opts}) when is_list(fail_opts), do: {prompt, fail_opts}
@@ -1580,7 +1582,7 @@ defmodule Spectre.Agent do
       raise ArgumentError, "invalid_server: #{inspect(server)}"
     end
 
-    if server || kind == :skill do
+    if server || kind == :activity_mount do
       {:server, {path, label}, []}
     else
       raise ArgumentError,
@@ -1722,7 +1724,7 @@ defmodule Spectre.Agent do
   @spec definition_scope(module()) :: Definition.scope()
   defp definition_scope(module) do
     case Module.get_attribute(module, :spectre_kind) do
-      :skill -> {:skill, Module.get_attribute(module, :spectre_definition_id)}
+      :activity_mount -> {:activity_mount, Module.get_attribute(module, :spectre_definition_id)}
       _agent -> :agent
     end
   end

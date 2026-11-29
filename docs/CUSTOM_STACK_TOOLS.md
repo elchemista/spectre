@@ -156,7 +156,7 @@ operation's `confirm: true` requires consent on every route. `Server.input/2`
 returns the interaction ID. A reply carries that ID as `turn`. For an
 existing draft, acknowledge the presentation after showing the material, then
 pass its exact reference to `Server.decide/4`. The second argument `nil`
-selects the Root. The other option is the mount ID for a Skill-owned decision.
+selects the Root. The other option is the mount ID for an Activity-owned decision.
 
 ```elixir
 alias Spectre.Server

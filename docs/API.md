@@ -32,21 +32,21 @@ metadata and provider credentials are not identity fields.
 Input returns an acceptance/id, not the completed answer. Configure a consumer
 for response and preview events; see [AgentServer](AGENT_SERVER.md).
 
-## Address Skill Servers under the same GAM
+## Address Activity Servers under the same GAM
 
-Mount `Spectre.Skill, server: MyApp.SkillServer` on the Agent, then resolve the
-child with `Spectre.Server.skill_server(agent, mount)`. Each mount has independent
+Mount `Spectre.Activity, server: MyApp.ActivityServer` on the Agent, then resolve the
+child with `Spectre.Server.activity_server(agent, mount)`. Each mount has independent
 callbacks, state, pending intentions and checkpoint, but automatically uses the
 root's GAM Domain and authority ledger. There is no second `gam:` startup or
 manual ingress for the child; its `governed:` allowlist can only restrict the
 configured operation authority.
 
-Use `Server.input(agent, text, skill: mount)` for targeted chat input and
+Use `Server.input(agent, text, activity: mount)` for targeted chat input and
 `Server.decide(agent, mount, presentation_ref, :confirm)` for an explicit UI
 decision after rendering acknowledgement. Consent is bound to the exact mount
 and presentation. `Server.gam_view(agent)` returns the shared authority projection
-to an authorized consumer, including Skill proposal provenance. Separate local
-checkpoints do not split this ledger. See [Skills](SKILLS.md) for concurrency,
+to an authorized consumer, including Activity proposal provenance. Separate local
+checkpoints do not split this ledger. See [mounted Activities](ACTIVITY_MOUNTS.md) for concurrency,
 timers, recovery and rejection handling.
 
 ## Address an on-demand Activity
@@ -192,7 +192,7 @@ keys, while preserving reconciliation facts. Adapter/config drift does not
 permit rerunning an old tool command under the new implementation. See
 [AgentServer recovery](AGENT_SERVER.md#checkpoints-and-reconciliation).
 
-`Spectre.Server.reset/1,2` starts a new agent session, including mounted Skills,
+`Spectre.Server.reset/1,2` starts a new agent session, including mounted Activities,
 without replacing the root PID. `recover_storage/2` only changes the GAM storage
 boundary. See [session reset](AGENT_SERVER.md#resetting-an-agent-session) for
 caller authorization, pending-work guards and the explicit `storage: :ephemeral`

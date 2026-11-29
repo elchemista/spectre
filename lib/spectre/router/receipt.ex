@@ -404,8 +404,8 @@ defmodule Spectre.Router.Receipt do
   @spec safe_scope(term()) :: Spectre.Definition.scope() | nil
   defp safe_scope(:agent), do: :agent
 
-  defp safe_scope({:skill, id}) when is_atom(id) or is_binary(id) or is_integer(id),
-    do: {:skill, id}
+  defp safe_scope({:activity_mount, id}) when is_atom(id) or is_binary(id) or is_integer(id),
+    do: {:activity_mount, id}
 
   defp safe_scope(_scope), do: nil
 

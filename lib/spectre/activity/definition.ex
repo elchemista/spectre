@@ -1,6 +1,6 @@
-defmodule Spectre.Skill.Definition do
+defmodule Spectre.Activity.Definition do
   @moduledoc """
-  Unified view of compiled and runtime Skill Definitions.
+  Unified view of compiled and runtime Activity Definitions.
 
   Both origins are backed by `Spectre.Definition.Canonical`. Runtime input is
   data-only: it may declare closed prompt fragments, exact Flow routes and
@@ -15,8 +15,8 @@ defmodule Spectre.Skill.Definition do
   alias Spectre.Execution.Program
   alias Spectre.Input
   alias Spectre.Prompt.Fragment
-  alias Spectre.Skill.Applicability
-  alias Spectre.Skill.PromptBudget
+  alias Spectre.Activity.Applicability
+  alias Spectre.Activity.PromptBudget
 
   @component_specs [
     {:identity, "spectre.definition.identity/1", :must_understand},
@@ -26,7 +26,7 @@ defmodule Spectre.Skill.Definition do
     {:policies, "spectre.definition.policies/1", :must_understand},
     {:prompt_fragments, "spectre.prompt.fragments/1", :must_understand},
     {:requirements, "spectre.definition.requirements/1", :must_understand},
-    {:skills, "spectre.definition.skills/1", :must_understand},
+    {:activity_mounts, "spectre.definition.activity_mounts/1", :must_understand},
     {:compiled_runtime, "spectre.definition.compiled-runtime/1", :must_understand},
     {:projection, "spectre.definition.projection/1", :advisory}
   ]
@@ -70,7 +70,7 @@ defmodule Spectre.Skill.Definition do
   ]
 
   @runtime_fragment_governance [
-    scope: :skill,
+    scope: :activity_mount,
     target: :task,
     position: :end,
     trust: :instruction,
@@ -82,25 +82,25 @@ defmodule Spectre.Skill.Definition do
 
   @type t :: %__MODULE__{canonical: Canonical.t(), ref: Ref.t()}
 
-  @doc "Lowers a compiled Skill module into the unified Definition view."
+  @doc "Lowers a compiled Activity module into the unified Definition view."
   @spec from_compiled(module() | Definition.t(), keyword()) ::
           {:ok, t()} | {:error, term()}
   def from_compiled(source, opts \\ []) do
     with {:ok, canonical} <- Canonical.lower(source, opts), do: from_canonical(canonical)
   end
 
-  @doc "Builds a strictly declarative runtime Skill."
+  @doc "Builds a strictly declarative runtime Activity."
   @spec new(map() | keyword()) :: {:ok, t()} | {:error, term()}
   def new(attrs) when is_list(attrs) do
     if Keyword.keyword?(attrs),
       do: attrs |> Map.new() |> new(),
-      else: {:error, {:invalid_runtime_skill, :list}}
+      else: {:error, {:invalid_runtime_activity_mount, :list}}
   end
 
   def new(attrs) when is_map(attrs) and not is_struct(attrs) do
     attrs = atomize_known_keys(attrs, @runtime_fields)
 
-    with :ok <- exact_keys(attrs, @runtime_fields, :unknown_runtime_skill_fields),
+    with :ok <- exact_keys(attrs, @runtime_fields, :unknown_runtime_activity_mount_fields),
          {:ok, id} <- required(attrs, :id),
          {:ok, version} <- declared_version(attrs),
          {:ok, publisher_ref} <- publisher_ref(attrs),
@@ -136,7 +136,7 @@ defmodule Spectre.Skill.Definition do
            }),
          {:ok, canonical} <-
            Canonical.new(
-             kind: :skill,
+             kind: :activity_mount,
              id: id,
              declared_version: version,
              origin: :runtime,
@@ -146,26 +146,26 @@ defmodule Spectre.Skill.Definition do
     end
   end
 
-  def new(value), do: {:error, {:invalid_runtime_skill, shape(value)}}
+  def new(value), do: {:error, {:invalid_runtime_activity_mount, shape(value)}}
 
   @doc "Alias that makes runtime construction explicit at call sites."
   @spec runtime(map() | keyword()) :: {:ok, t()} | {:error, term()}
   def runtime(attrs), do: new(attrs)
 
-  @doc "Builds a runtime Skill or raises with its stable validation reason."
+  @doc "Builds a runtime Activity or raises with its stable validation reason."
   @spec new!(map() | keyword()) :: t()
   def new!(attrs) do
     case new(attrs) do
       {:ok, definition} -> definition
-      {:error, reason} -> raise ArgumentError, "invalid runtime Skill: #{inspect(reason)}"
+      {:error, reason} -> raise ArgumentError, "invalid runtime Activity: #{inspect(reason)}"
     end
   end
 
-  @doc "Validates and wraps an existing canonical Skill Definition."
+  @doc "Validates and wraps an existing canonical Activity Definition."
   @spec from_canonical(Canonical.t()) :: {:ok, t()} | {:error, term()}
   def from_canonical(%Canonical{} = canonical) do
     with {:ok, canonical} <- normalize_canonical(canonical),
-         :ok <- require_skill_canonical(canonical),
+         :ok <- require_activity_mount_canonical(canonical),
          :ok <- required_components(canonical),
          :ok <- reject_runtime_code(canonical),
          {:ok, _applicability} <- canonical_applicability(canonical),
@@ -185,7 +185,7 @@ defmodule Spectre.Skill.Definition do
     end
   end
 
-  def from_canonical(value), do: {:error, {:invalid_canonical_skill, shape(value)}}
+  def from_canonical(value), do: {:error, {:invalid_canonical_activity_mount, shape(value)}}
 
   @doc "Returns the shared canonical Definition envelope."
   @spec canonical(t()) :: Canonical.t()
@@ -228,14 +228,14 @@ defmodule Spectre.Skill.Definition do
     budget
   end
 
-  @doc "Returns the registered operation identifiers requested by the Skill."
+  @doc "Returns the registered operation identifiers requested by the Activity."
   @spec operation_refs(t()) :: [term()]
   def operation_refs(%__MODULE__{canonical: canonical}) do
     {:ok, refs} = canonical_operation_refs(canonical)
     refs
   end
 
-  @doc "Returns the immutable data-driven Work programs declared by the Skill."
+  @doc "Returns the immutable data-driven Work programs declared by the Activity."
   @spec works(t()) :: [Program.t()]
   def works(%__MODULE__{canonical: canonical}) do
     {:ok, programs} = canonical_programs(canonical)
@@ -247,7 +247,7 @@ defmodule Spectre.Skill.Definition do
   def work(%__MODULE__{} = definition, id) do
     case Enum.find(works(definition), &same_name?(&1.id, id)) do
       %Program{} = program -> {:ok, program}
-      nil -> {:error, {:unknown_skill_work, id}}
+      nil -> {:error, {:unknown_activity_mount_work, id}}
     end
   end
 
@@ -281,7 +281,7 @@ defmodule Spectre.Skill.Definition do
   def equivalent?(%__MODULE__{} = left, %__MODULE__{} = right),
     do: semantic_ir(left) == semantic_ir(right)
 
-  @doc "Routes an input inside one Skill and fails closed on ambiguity."
+  @doc "Routes an input inside one Activity and fails closed on ambiguity."
   @spec route(t(), Input.t() | String.t() | map() | term()) ::
           {:ok, map()} | {:error, term()}
   def route(%__MODULE__{} = definition, input) do
@@ -290,8 +290,8 @@ defmodule Spectre.Skill.Definition do
 
       case matches do
         [rule] -> {:ok, rule}
-        [] -> {:error, :skill_route_not_found}
-        rules -> {:error, {:ambiguous_skill_route, Enum.map(rules, &get(&1, :label))}}
+        [] -> {:error, :activity_mount_route_not_found}
+        rules -> {:error, {:ambiguous_activity_mount_route, Enum.map(rules, &get(&1, :label))}}
       end
     end
   end
@@ -317,7 +317,7 @@ defmodule Spectre.Skill.Definition do
        }}
     else
       {:error,
-       {:skill_anti_hijack_failed,
+       {:activity_mount_anti_hijack_failed,
         %{positive_unmatched: positive_failures, negative_matched: negative_failures}}}
     end
   end
@@ -330,13 +330,13 @@ defmodule Spectre.Skill.Definition do
     payloads = %{
       identity: %{
         owner_ref: %{kind: :runtime_publisher, publisher_ref: data.publisher_ref},
-        source_kind: :skill,
+        source_kind: :activity_mount,
         source_schema_version: data.version
       },
       metadata: %{description: data.description, authored: data.metadata},
       applicability: %{
         declared: Applicability.to_data(data.applicability),
-        inferred: %{scope: :skill, labels: labels, flow_paths: flow_paths}
+        inferred: %{scope: :activity_mount, labels: labels, flow_paths: flow_paths}
       },
       routing: %{router: [], rules: data.rules},
       policies: %{declarations: %{}},
@@ -351,7 +351,7 @@ defmodule Spectre.Skill.Definition do
           end),
         grants: []
       },
-      skills: %{mounts: []},
+      activity_mounts: %{mounts: []},
       compiled_runtime: %{
         config: [],
         prompt_assets: :closed_runtime_fragments,
@@ -440,7 +440,7 @@ defmodule Spectre.Skill.Definition do
          attrs <-
            attrs
            |> Map.put(:content, closed)
-           |> Map.put(:scope, :skill)
+           |> Map.put(:scope, :activity_mount)
            |> Map.put(:target, :task)
            |> Map.put(:position, :end)
            |> Map.put(:source, %{kind: :runtime_authored, publisher_ref: publisher_ref})
@@ -498,7 +498,7 @@ defmodule Spectre.Skill.Definition do
   end
 
   defp runtime_budget(_fragments, value),
-    do: {:error, {:invalid_runtime_skill_prompt_budget, value}}
+    do: {:error, {:invalid_runtime_activity_mount_prompt_budget, value}}
 
   @spec runtime_programs(term()) :: {:ok, [Program.t()]} | {:error, term()}
   defp runtime_programs(programs) when is_list(programs) do
@@ -725,12 +725,12 @@ defmodule Spectre.Skill.Definition do
         work_handler(work, input, work_ids)
 
       _other ->
-        {:error, {:unsupported_runtime_skill_handler, kind}}
+        {:error, {:unsupported_runtime_activity_mount_handler, kind}}
     end
   end
 
   defp runtime_handler(value, _input, _prompt_ids, _operation_refs, _work_ids),
-    do: {:error, {:unsupported_runtime_skill_handler, value}}
+    do: {:error, {:unsupported_runtime_activity_mount_handler, value}}
 
   @spec operation_handler(term(), term(), [term()]) :: {:ok, map()} | {:error, term()}
   defp operation_handler(operation, input, operation_refs) do
@@ -738,7 +738,7 @@ defmodule Spectre.Skill.Definition do
          {:ok, input} <- normalize_operation_input(input) do
       {:ok, %{kind: :operation, operation_ref: operation, input: input, opts: []}}
     else
-      false -> {:error, {:undeclared_runtime_skill_operation, operation}}
+      false -> {:error, {:undeclared_runtime_activity_mount_operation, operation}}
       {:error, _reason} = error -> error
     end
   end
@@ -747,7 +747,7 @@ defmodule Spectre.Skill.Definition do
   defp reply_handler(prompt, prompt_ids) do
     if member?(prompt_ids, prompt),
       do: {:ok, %{kind: :reply, prompt: prompt, opts: []}},
-      else: {:error, {:unknown_runtime_skill_prompt, prompt}}
+      else: {:error, {:unknown_runtime_activity_mount_prompt, prompt}}
   end
 
   @spec work_handler(term(), term(), [String.t()]) :: {:ok, map()} | {:error, term()}
@@ -757,7 +757,7 @@ defmodule Spectre.Skill.Definition do
          {:ok, input} <- normalize_operation_input(input) do
       {:ok, %{kind: :work, work_ref: work_ref, input: input, opts: []}}
     else
-      false -> {:error, {:unknown_runtime_skill_work, work}}
+      false -> {:error, {:unknown_runtime_activity_mount_work, work}}
       {:error, _reason} = error -> error
     end
   end
@@ -767,7 +767,7 @@ defmodule Spectre.Skill.Definition do
     name = Atom.to_string(value)
 
     if String.starts_with?(name, "Elixir."),
-      do: {:error, {:runtime_skill_code_reference_forbidden, field}},
+      do: {:error, {:runtime_activity_mount_code_reference_forbidden, field}},
       else: {:ok, name}
   end
 
@@ -775,7 +775,7 @@ defmodule Spectre.Skill.Definition do
     do: {:ok, value}
 
   defp stable_runtime_name(value, field),
-    do: {:error, {:invalid_runtime_skill_name, field, value}}
+    do: {:error, {:invalid_runtime_activity_mount_name, field, value}}
 
   @spec normalize_operation_input(term()) :: {:ok, term()} | {:error, term()}
   defp normalize_operation_input(value) when value in [:text, "text"], do: {:ok, :text}
@@ -833,19 +833,22 @@ defmodule Spectre.Skill.Definition do
     end
   end
 
-  @spec require_skill_canonical(Canonical.t()) :: :ok | {:error, term()}
-  defp require_skill_canonical(%Canonical{kind: :skill}), do: :ok
+  @spec require_activity_mount_canonical(Canonical.t()) :: :ok | {:error, term()}
+  defp require_activity_mount_canonical(%Canonical{kind: :activity_mount}), do: :ok
 
-  defp require_skill_canonical(%Canonical{kind: kind}),
-    do: {:error, {:canonical_definition_is_not_skill, kind}}
+  defp require_activity_mount_canonical(%Canonical{kind: kind}),
+    do: {:error, {:canonical_definition_is_not_activity_mount, kind}}
 
   @spec required_components(Canonical.t()) :: :ok | {:error, term()}
   defp required_components(canonical) do
     case Enum.find(@component_specs, fn {type, _schema, _criticality} ->
            not match?({:ok, _component}, Canonical.fetch_component(canonical, type))
          end) do
-      nil -> :ok
-      {type, _schema, _criticality} -> {:error, {:missing_skill_definition_component, type}}
+      nil ->
+        :ok
+
+      {type, _schema, _criticality} ->
+        {:error, {:missing_activity_mount_definition_component, type}}
     end
   end
 
@@ -855,7 +858,7 @@ defmodule Spectre.Skill.Definition do
   defp reject_runtime_code(%Canonical{origin: :runtime} = canonical) do
     case code_ref_path(Canonical.to_data(canonical), []) do
       nil -> :ok
-      path -> {:error, {:runtime_skill_contains_code_ref, path}}
+      path -> {:error, {:runtime_activity_mount_contains_code_ref, path}}
     end
   end
 
@@ -887,7 +890,7 @@ defmodule Spectre.Skill.Definition do
       Applicability.new(declared)
     else
       {:error, _reason} = error -> error
-      value -> {:error, {:invalid_canonical_skill_applicability, value}}
+      value -> {:error, {:invalid_canonical_activity_mount_applicability, value}}
     end
   end
 
@@ -900,7 +903,7 @@ defmodule Spectre.Skill.Definition do
       {:ok, fragments}
     else
       {:error, _reason} = error -> error
-      value -> {:error, {:invalid_canonical_skill_prompt_fragments, value}}
+      value -> {:error, {:invalid_canonical_activity_mount_prompt_fragments, value}}
     end
   end
 
@@ -934,7 +937,9 @@ defmodule Spectre.Skill.Definition do
 
       if violations == %{},
         do: {:cont, :ok},
-        else: {:halt, {:error, {:runtime_skill_prompt_governance_violation, index, violations}}}
+        else:
+          {:halt,
+           {:error, {:runtime_activity_mount_prompt_governance_violation, index, violations}}}
     end)
   end
 
@@ -948,13 +953,17 @@ defmodule Spectre.Skill.Definition do
       {:ok, publisher_ref}
     else
       {:error, _reason} = error -> error
-      value -> {:error, {:invalid_runtime_skill_publisher_ref, value}}
+      value -> {:error, {:invalid_runtime_activity_mount_publisher_ref, value}}
     end
   end
 
   @spec restore_fragments([map()]) :: {:ok, [Fragment.t()]} | {:error, term()}
   defp restore_fragments(fragments) do
-    decode_entries(fragments, &fragment_from_data/1, :invalid_canonical_skill_prompt_fragment)
+    decode_entries(
+      fragments,
+      &fragment_from_data/1,
+      :invalid_canonical_activity_mount_prompt_fragment
+    )
   end
 
   @spec fragment_from_data(term()) :: {:ok, Fragment.t()} | {:error, term()}
@@ -977,7 +986,7 @@ defmodule Spectre.Skill.Definition do
     with {:ok, payload} <- component_payload(canonical, :prompt_fragments) do
       case get(payload, :budget) do
         nil when canonical.origin == :compiled -> PromptBudget.new(fragments)
-        nil -> {:error, :runtime_skill_missing_prompt_budget}
+        nil -> {:error, :runtime_activity_mount_missing_prompt_budget}
         budget -> verify_canonical_budget(canonical.origin, fragments, budget)
       end
     end
@@ -1003,26 +1012,26 @@ defmodule Spectre.Skill.Definition do
   @spec validate_canonical_execution_component(Component.t()) :: :ok | {:error, term()}
   defp validate_canonical_execution_component(%Component{schema_ref: schema_ref})
        when schema_ref != @execution_schema_ref,
-       do: {:error, {:invalid_skill_execution_schema_ref, schema_ref}}
+       do: {:error, {:invalid_activity_mount_execution_schema_ref, schema_ref}}
 
   defp validate_canonical_execution_component(%Component{criticality: criticality})
        when criticality != @execution_criticality,
-       do: {:error, {:invalid_skill_execution_criticality, criticality}}
+       do: {:error, {:invalid_activity_mount_execution_criticality, criticality}}
 
   defp validate_canonical_execution_component(%Component{payload: payload})
        when not is_map(payload),
-       do: {:error, {:invalid_skill_execution_payload, shape(payload)}}
+       do: {:error, {:invalid_activity_mount_execution_payload, shape(payload)}}
 
   defp validate_canonical_execution_component(%Component{payload: payload}) do
     cond do
       not exact_named_keys?(payload, [:schema_version, :programs]) ->
-        {:error, :unknown_skill_execution_payload_fields}
+        {:error, :unknown_activity_mount_execution_payload_fields}
 
       get(payload, :schema_version) != 1 ->
-        {:error, {:unsupported_skill_execution_schema, get(payload, :schema_version)}}
+        {:error, {:unsupported_activity_mount_execution_schema, get(payload, :schema_version)}}
 
       not is_list(get(payload, :programs)) ->
-        {:error, {:invalid_skill_execution_programs, shape(get(payload, :programs))}}
+        {:error, {:invalid_activity_mount_execution_programs, shape(get(payload, :programs))}}
 
       true ->
         :ok
@@ -1031,7 +1040,7 @@ defmodule Spectre.Skill.Definition do
 
   @spec decode_canonical_programs([term()]) :: {:ok, [Program.t()]} | {:error, term()}
   defp decode_canonical_programs(programs) do
-    decode_entries(programs, &Program.from_data/1, :invalid_canonical_skill_work)
+    decode_entries(programs, &Program.from_data/1, :invalid_canonical_activity_mount_work)
   end
 
   defp decode_entries(entries, decode, error) do
@@ -1066,7 +1075,7 @@ defmodule Spectre.Skill.Definition do
 
   defp exact_canonical_budget(declared, derived) do
     {:error,
-     {:canonical_skill_prompt_budget_mismatch, PromptBudget.to_data(declared),
+     {:canonical_activity_mount_prompt_budget_mismatch, PromptBudget.to_data(declared),
       PromptBudget.to_data(derived)}}
   end
 
@@ -1081,7 +1090,7 @@ defmodule Spectre.Skill.Definition do
       |> normalize_operation_refs()
     else
       {:error, _reason} = error -> error
-      value -> {:error, {:invalid_canonical_skill_requirements, value}}
+      value -> {:error, {:invalid_canonical_activity_mount_requirements, value}}
     end
   end
 
@@ -1093,7 +1102,7 @@ defmodule Spectre.Skill.Definition do
       {:ok, routes}
     else
       {:error, _reason} = error -> error
-      value -> {:error, {:invalid_canonical_skill_routing, value}}
+      value -> {:error, {:invalid_canonical_activity_mount_routing, value}}
     end
   end
 
@@ -1110,8 +1119,8 @@ defmodule Spectre.Skill.Definition do
     end)
   end
 
-  defp canonical_entry_error(:requirement), do: :invalid_canonical_skill_requirement
-  defp canonical_entry_error(:route), do: :invalid_canonical_skill_route
+  defp canonical_entry_error(:requirement), do: :invalid_canonical_activity_mount_requirement
+  defp canonical_entry_error(:route), do: :invalid_canonical_activity_mount_route
 
   @spec validate_handlers(
           [map()],
@@ -1132,7 +1141,7 @@ defmodule Spectre.Skill.Definition do
 
       case validate_handler(handler, prompt_ids, operation_refs, work_ids, origin) do
         :ok -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, {:invalid_skill_handler, index, reason}}}
+        {:error, reason} -> {:halt, {:error, {:invalid_activity_mount_handler, index, reason}}}
       end
     end)
   end
@@ -1149,7 +1158,7 @@ defmodule Spectre.Skill.Definition do
   end
 
   defp validate_handler(handler, _prompt_ids, _operation_refs, _work_ids, _origin),
-    do: {:error, {:invalid_canonical_skill_handler, handler}}
+    do: {:error, {:invalid_canonical_activity_mount_handler, handler}}
 
   @spec validate_handler_reference(map(), term(), [term()], [term()], [String.t()], atom()) ::
           :ok | {:error, term()}
@@ -1166,7 +1175,7 @@ defmodule Spectre.Skill.Definition do
 
     if member?(operation_refs, operation_ref),
       do: :ok,
-      else: {:error, {:undeclared_skill_operation, operation_ref}}
+      else: {:error, {:undeclared_activity_mount_operation, operation_ref}}
   end
 
   defp validate_handler_reference(handler, kind, prompt_ids, _operation_refs, _work_ids, _origin)
@@ -1175,7 +1184,7 @@ defmodule Spectre.Skill.Definition do
 
     if member?(prompt_ids, prompt_ref),
       do: :ok,
-      else: {:error, {:unknown_skill_prompt, prompt_ref}}
+      else: {:error, {:unknown_activity_mount_prompt, prompt_ref}}
   end
 
   defp validate_handler_reference(handler, kind, _prompt_ids, _operation_refs, work_ids, _origin)
@@ -1184,11 +1193,11 @@ defmodule Spectre.Skill.Definition do
 
     if Enum.any?(work_ids, &same_name?(&1, work_ref)),
       do: :ok,
-      else: {:error, {:unknown_skill_work, work_ref}}
+      else: {:error, {:unknown_activity_mount_work, work_ref}}
   end
 
   defp validate_handler_reference(_handler, kind, _prompts, _operations, _works, :runtime),
-    do: {:error, {:unsupported_runtime_skill_handler, kind}}
+    do: {:error, {:unsupported_runtime_activity_mount_handler, kind}}
 
   defp validate_handler_reference(_handler, _kind, _prompts, _operations, _works, :compiled),
     do: :ok
@@ -1215,10 +1224,10 @@ defmodule Spectre.Skill.Definition do
 
     cond do
       not exact_named_keys?(handler, allowed) ->
-        {:error, :unknown_runtime_skill_handler_fields}
+        {:error, :unknown_runtime_activity_mount_handler_fields}
 
       :opts in allowed and get(handler, :opts) != [] ->
-        {:error, :runtime_skill_handler_options_must_be_empty}
+        {:error, :runtime_activity_mount_handler_options_must_be_empty}
 
       true ->
         :ok
@@ -1251,7 +1260,7 @@ defmodule Spectre.Skill.Definition do
 
       case Map.fetch(seen, selector) do
         {:ok, label} ->
-          {:halt, {:error, {:conflicting_skill_route, label, get(rule, :label)}}}
+          {:halt, {:error, {:conflicting_activity_mount_route, label, get(rule, :label)}}}
 
         :error ->
           {:cont, {:ok, Map.put(seen, selector, get(rule, :label))}}
@@ -1262,7 +1271,7 @@ defmodule Spectre.Skill.Definition do
       {:error, _reason} = error -> error
     end
   rescue
-    ArgumentError -> {:error, :nonportable_skill_route_selector}
+    ArgumentError -> {:error, :nonportable_activity_mount_route_selector}
   end
 
   @spec unique_fragments({:ok, [Fragment.t()]} | {:error, term()}) ::
@@ -1282,7 +1291,7 @@ defmodule Spectre.Skill.Definition do
          true <- is_map(component.payload) do
       {:ok, component.payload}
     else
-      false -> {:error, {:invalid_skill_component_payload, type}}
+      false -> {:error, {:invalid_activity_mount_component_payload, type}}
       {:error, _reason} = error -> error
     end
   end
@@ -1352,7 +1361,7 @@ defmodule Spectre.Skill.Definition do
   defp negative_example_matches?(definition, example) do
     case route(definition, example) do
       {:ok, _rule} -> true
-      {:error, {:ambiguous_skill_route, _labels}} -> true
+      {:error, {:ambiguous_activity_mount_route, _labels}} -> true
       {:error, _reason} -> false
     end
   end
@@ -1362,7 +1371,7 @@ defmodule Spectre.Skill.Definition do
     {:ok, Input.new(input)}
   rescue
     _error in [ArgumentError, Protocol.UndefinedError] ->
-      {:error, {:invalid_skill_input, shape(input)}}
+      {:error, {:invalid_activity_mount_input, shape(input)}}
   end
 
   @spec fragment_data(Fragment.t()) :: map()
@@ -1378,14 +1387,14 @@ defmodule Spectre.Skill.Definition do
 
     if is_integer(version) and version > 0,
       do: {:ok, version},
-      else: {:error, {:invalid_runtime_skill_version, version}}
+      else: {:error, {:invalid_runtime_activity_mount_version, version}}
   end
 
   @spec publisher_ref(map()) :: {:ok, String.t()} | {:error, term()}
   defp publisher_ref(attrs) do
     case Map.get(attrs, :publisher_ref) do
       value when is_binary(value) and value != "" -> {:ok, value}
-      value -> {:error, {:invalid_runtime_skill_publisher_ref, value}}
+      value -> {:error, {:invalid_runtime_activity_mount_publisher_ref, value}}
     end
   end
 
@@ -1393,7 +1402,7 @@ defmodule Spectre.Skill.Definition do
   defp description(attrs) do
     case Map.get(attrs, :description) do
       value when is_nil(value) or is_binary(value) -> {:ok, value}
-      value -> {:error, {:invalid_runtime_skill_description, value}}
+      value -> {:error, {:invalid_runtime_activity_mount_description, value}}
     end
   end
 
@@ -1405,17 +1414,17 @@ defmodule Spectre.Skill.Definition do
          :ok <- Value.validate(value) do
       {:ok, value}
     else
-      false -> {:error, {:invalid_runtime_skill_metadata, shape(value)}}
-      {:error, reason} -> {:error, {:nonportable_runtime_skill_metadata, reason}}
+      false -> {:error, {:invalid_runtime_activity_mount_metadata, shape(value)}}
+      {:error, reason} -> {:error, {:nonportable_runtime_activity_mount_metadata, reason}}
     end
   end
 
   @spec required(map(), atom()) :: {:ok, term()} | {:error, term()}
   defp required(attrs, key) do
     case Map.fetch(attrs, key) do
-      {:ok, nil} -> {:error, {:missing_runtime_skill_field, key}}
+      {:ok, nil} -> {:error, {:missing_runtime_activity_mount_field, key}}
       {:ok, value} -> {:ok, value}
-      :error -> {:error, {:missing_runtime_skill_field, key}}
+      :error -> {:error, {:missing_runtime_activity_mount_field, key}}
     end
   end
 
@@ -1445,18 +1454,18 @@ defmodule Spectre.Skill.Definition do
   defp normalize_enum(value, allowed) when is_atom(value) do
     if value in allowed,
       do: {:ok, value},
-      else: {:error, {:invalid_runtime_skill_enum, value, allowed}}
+      else: {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
   end
 
   defp normalize_enum(value, allowed) when is_binary(value) do
     case Enum.find(allowed, &(Atom.to_string(&1) == value)) do
-      nil -> {:error, {:invalid_runtime_skill_enum, value, allowed}}
+      nil -> {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
       normalized -> {:ok, normalized}
     end
   end
 
   defp normalize_enum(value, allowed),
-    do: {:error, {:invalid_runtime_skill_enum, value, allowed}}
+    do: {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
 
   @spec member?([term()], term()) :: boolean()
   defp member?(values, value) do

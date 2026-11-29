@@ -21,13 +21,13 @@ defmodule SpectreFoundationConformanceTest.ConsumerPackage do
     requires: [{:contract, :foundation_search}]
 end
 
-defmodule SpectreFoundationConformanceTest.Skill do
+defmodule SpectreFoundationConformanceTest.Activity do
   @moduledoc false
 
-  use Spectre.Skill,
-    id: :foundation_skill,
+  use Spectre.Activity,
+    id: :foundation_activity_mount,
     version: 1,
-    description: "Compiled Skill included in the foundation golden path",
+    description: "Compiled Activity included in the foundation golden path",
     applicability: %{scopes: [:foundation], positive: ["foundation"]}
 
   flow :foundation do
@@ -42,7 +42,7 @@ defmodule SpectreFoundationConformanceTest.Agent do
 
   use Spectre.Agent, id: :foundation_agent, version: 1
 
-  skill(SpectreFoundationConformanceTest.Skill, as: :foundation)
+  activity(SpectreFoundationConformanceTest.Activity, as: :foundation)
 
   flow :root do
     on :READY, regex: ~r/^ready$/iu do

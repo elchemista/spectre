@@ -669,7 +669,7 @@ defmodule Spectre.Server.Checkpoint do
         case Definition.canonical(state.agent) do
           {:ok, value} -> value |> Definition.Canonical.ref() |> Definition.Ref.to_string()
           # Compiled modules without portable prompt assets still have a strict
-          # code fence, including mounted Skill and extension code identities.
+          # code fence, including mounted Activity and extension code identities.
           {:error, _} -> :compiled_code_identity
         end
       else
@@ -902,7 +902,7 @@ defmodule Spectre.Server.Checkpoint do
 
       flows = Enum.reduce(definition.rules, flows, &collect_flow_module/2)
 
-      Enum.reduce(definition.skills, {seen, flows}, fn mount, accumulator ->
+      Enum.reduce(definition.activity_mounts, {seen, flows}, fn mount, accumulator ->
         definition_modules(mount.module, accumulator)
       end)
     end

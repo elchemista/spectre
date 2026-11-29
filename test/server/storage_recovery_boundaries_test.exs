@@ -56,13 +56,13 @@ defmodule Spectre.Server.StorageRecoveryBoundariesTest do
     use Spectre.Agent, server: App, stack: Stack
   end
 
-  defmodule EchoSkill do
-    use Spectre.Skill, id: :echo, server: App
+  defmodule EchoActivity do
+    use Spectre.Activity, id: :echo, server: App
   end
 
-  defmodule SkilledDefinition do
+  defmodule MountedDefinition do
     use Spectre.Agent, server: App, stack: Stack
-    skill(EchoSkill, as: :echo)
+    activity(EchoActivity, as: :echo)
   end
 
   defmodule ControlledRetry do
@@ -131,17 +131,22 @@ defmodule Spectre.Server.StorageRecoveryBoundariesTest do
     refute_receive {:effect_executed, %{label: "old"}}
   end
 
-  test "a Skill independently rebinds a retired checkpoint before receiving its recovery notice" do
-    server = start_supervised!({Server, agent: SkilledDefinition, consumer: self()})
+  test "an Activity independently rebinds a retired checkpoint before receiving its recovery notice" do
+    server = start_supervised!({Server, agent: MountedDefinition, consumer: self()})
     root = :sys.get_state(server)
-    {:ok, child} = Server.Skills.lookup(root.skill_supervisor, :echo)
+    {:ok, child} = Server.ActivityMounts.lookup(root.activity_mount_supervisor, :echo)
     previous = :sys.get_state(child)
     {_, old_store, _} = previous.opts[:checkpoint]
     retired = Process.monitor(old_store)
 
     assert :ok = Server.recover_storage(server, :memory)
     assert_receive {Server, ^server, {:storage_recovered, %{domain: fresh}}}, 5_000
-    assert_receive {Server, ^server, {:skill, :echo, {:storage_recovered, _}}}, 5_000
+
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:storage_recovered, _}}}},
+                   5_000
+
     assert_receive {:DOWN, ^retired, :process, ^old_store, _}, 5_000
     root_checkpoint = :sys.get_state(server).opts[:checkpoint]
     current = :sys.get_state(child)
@@ -157,16 +162,19 @@ defmodule Spectre.Server.StorageRecoveryBoundariesTest do
       %{state | opts: opts, checkpoint_revision: previous.checkpoint_revision}
     end)
 
-    assert {:ok, _} = Server.input(server, "child saves first", skill: :echo)
+    assert {:ok, _} = Server.input(server, "child saves first", activity: :echo)
 
     assert_receive {Server, ^server,
-                    {:skill, :echo,
-                     {:storage_recovered, %{previous_domain: previous_domain, domain: ^fresh}}}},
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output,
+                      {:storage_recovered, %{previous_domain: previous_domain, domain: ^fresh}}}}},
                    5_000
 
     assert previous_domain == elem(previous.opts[:checkpoint_domain], 1)
 
-    assert_receive {Server, ^server, {:skill, :echo, {:response, _, "child saves first", _}}},
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:response, _, "child saves first", _}}}},
                    5_000
 
     restored = :sys.get_state(child)
@@ -175,8 +183,8 @@ defmodule Spectre.Server.StorageRecoveryBoundariesTest do
     assert elem(restored.opts[:checkpoint_domain], 1) == fresh
     assert :sys.get_state(server).opts[:checkpoint] == root_checkpoint
     assert Managed.info(root.managed_owner).domain == fresh
-    assert {:ok, _} = Server.inspect(server, skill: :echo)
-    assert {:ok, _} = Server.trace(server, "missing-interaction", skill: :echo)
+    assert {:ok, _} = Server.inspect(server, activity_mount: :echo)
+    assert {:ok, _} = Server.trace(server, "missing-interaction", activity_mount: :echo)
     refute_receive {Server, ^server, {:storage_recovered, _}}
   end
 

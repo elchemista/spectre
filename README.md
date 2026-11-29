@@ -304,7 +304,7 @@ remain available in the same conversation owner.
 Configure permitted effects through `gam: [operations: ...]`. Confirmation,
 when required, binds the human's decision to the exact presented operation.
 Installing a tool or receiving a model proposal does not grant authority.
-Mounted Skill servers have independent state and workers while sharing their
+Mounted Activity servers have independent state and workers while sharing their
 root AgentServer's GAM Domain and the mount's restrictions.
 
 RAM-only operation is supported. Ledger can persist canonical GAM history,
@@ -312,7 +312,7 @@ Server coordination and the Domain's historical projection in the application's
 PostgreSQL database. Application payload callbacks choose where content is stored
 and how it is protected.
 
-`Spectre.Server.reset(server)` starts a fresh session, including mounted Skills,
+`Spectre.Server.reset(server)` starts a fresh session, including mounted Activities,
 while keeping the root PID. Use `storage: :ephemeral` to explicitly reset into RAM.
 See [Server lifecycle](docs/AGENT_SERVER.md#resetting-an-agent-session) and
 [custom storage](docs/DOMAIN_STORAGE.md) for reset semantics and the single
@@ -362,7 +362,7 @@ connects website inspection, drafting, refusal and failure handling.
 | Add models, browser, memory and other packages | [Stack tools](docs/STACK_TOOLS.md) |
 | Require local or external human consent | [Managed GAM](docs/MANAGED_GAM.md), [external approval](docs/EXTERNAL_APPROVALS.md) |
 | Configure persistence and content storage | [Domain storage](docs/DOMAIN_STORAGE.md), [payload storage](docs/PAYLOAD_STORAGE.md) |
-| Run parallel reusable capabilities | [Skills](docs/SKILLS.md) |
+| Run parallel reusable capabilities | [mounted Activities](docs/ACTIVITY_MOUNTS.md) |
 | Run a complete website-to-email workflow | [Examples](docs/EXAMPLES.md), [LiveView demo](docs/DEMO.md) |
 | Generate an agent or package, inspect routes or run Doctor | [Mix tasks](docs/START_HERE.md#mix-tasks) |
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |

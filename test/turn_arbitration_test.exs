@@ -97,29 +97,29 @@ defmodule SpectreTurnArbitrationTest do
       assert route.label == :AGREED
     end
 
-    test "same local label in different Skill scopes is not false agreement" do
-      first = candidate(:SEARCH, :bag, score: 0.80, scope: {:skill, :first})
-      second = candidate(:SEARCH, :semantic_cache, score: 0.85, scope: {:skill, :second})
+    test "same local label in different Activity scopes is not false agreement" do
+      first = candidate(:SEARCH, :bag, score: 0.80, scope: {:activity_mount, :first})
+      second = candidate(:SEARCH, :semantic_cache, score: 0.85, scope: {:activity_mount, :second})
 
       local =
         candidate(:OTHER, :local_classifier,
           score: 0.99,
           margin: 0.5,
-          scope: {:skill, :third}
+          scope: {:activity_mount, :third}
         )
 
       assert {:ok, route} =
                Default.decide(arbitration([first, second, local]), conflict: :best)
 
       assert route.label == :OTHER
-      assert route.scope == {:skill, :third}
+      assert route.scope == {:activity_mount, :third}
     end
 
     test "winner is invariant under candidate permutations and score ties" do
       candidates = [
-        candidate(:SECOND, :custom, score: 0.81, scope: {:skill, :zeta}),
-        candidate(:FIRST, :custom, score: 0.81, scope: {:skill, :alpha}),
-        candidate(:THIRD, :custom, score: 0.81, scope: {:skill, :omega})
+        candidate(:SECOND, :custom, score: 0.81, scope: {:activity_mount, :zeta}),
+        candidate(:FIRST, :custom, score: 0.81, scope: {:activity_mount, :alpha}),
+        candidate(:THIRD, :custom, score: 0.81, scope: {:activity_mount, :omega})
       ]
 
       winners =
@@ -130,7 +130,7 @@ defmodule SpectreTurnArbitrationTest do
           {route.scope, route.label, route.strategy}
         end)
 
-      assert Enum.uniq(winners) == [{{:skill, :alpha}, :FIRST, :custom}]
+      assert Enum.uniq(winners) == [{{:activity_mount, :alpha}, :FIRST, :custom}]
     end
 
     test "classifier acceptance threshold is configurable" do

@@ -3,10 +3,10 @@ defmodule Spectre.Server.GAM.Managed do
   Standard AgentServer integration with the existing GAM kernel.
 
   Its authenticated Scope stays private. The trusted application configuration
-  declares authority for its represented principal; Agent, Skill and external
+  declares authority for its represented principal; Agent, Activity and external
   actor provenance is recorded separately. The runtime owns the GAM protocol.
 
-  Mounted Skill runtimes reuse this root-owned integration and its one Domain;
+  Mounted Activity runtimes reuse this root-owned integration and its one Domain;
   they do not bootstrap another kernel or copy the authority ledger. Local
   checkpoints and pending intentions remain isolated, and mount restrictions
   cannot widen the root's configured operation authority.
@@ -94,6 +94,9 @@ defmodule Spectre.Server.GAM.Managed do
   def confirm_attachment(server), do: GenServer.call(server, :confirm_attachment)
 
   @doc false
+  def mount_owner(server, root_control), do: GenServer.call(server, {:mount_owner, root_control})
+
+  @doc false
   @spec activity_owner(pid(), :existing | :start) ::
           {:ok, {pid(), reference()} | nil} | {:error, term()}
   def activity_owner(server, mode), do: GenServer.call(server, {:activity_owner, mode})
@@ -170,7 +173,23 @@ defmodule Spectre.Server.GAM.Managed do
 
   @doc false
   @spec diagnostics(pid(), keyword(), pid()) :: {:ok, map()} | {:error, term()}
-  def diagnostics(server, opts, caller), do: GenServer.call(server, {:diagnostics, opts, caller})
+  def diagnostics(server, opts, caller) do
+    case GenServer.call(server, {:diagnostics, opts, caller}) do
+      {:ok, %{records: records} = page} ->
+        {:ok, %{page | records: Enum.map(records, &activity_record/1)}}
+
+      result ->
+        result
+    end
+  end
+
+  defp activity_record(%{event: :spectre_skill_invocation} = record),
+    do:
+      record
+      |> Map.delete(:skill)
+      |> Map.merge(%{activity_mount: record[:skill], event: :spectre_activity_mount_invocation})
+
+  defp activity_record(record), do: Map.delete(record, :skill)
 
   @doc false
   @spec subscribe(pid(), pid()) :: :ok | {:error, atom()}
@@ -414,6 +433,15 @@ defmodule Spectre.Server.GAM.Managed do
       when request != :close and request != :info and request != :runtime_checkpoint,
       do: {:reply, {:error, {:gam_storage_unavailable, reason}}, state}
 
+  def handle_call({:mount_owner, control}, _, state) do
+    if is_reference(control) and control == state.options[:runtime_control] and not state.closing do
+      {result, state} = obtain_activity_owner(state, :start)
+      {:reply, result, state}
+    else
+      {:reply, {:error, :untrusted_activity_transport}, state}
+    end
+  end
+
   def handle_call({:activity_owner, mode}, {caller, _}, state) when mode in [:existing, :start] do
     if caller == state.options[:runtime] and not state.closing and is_nil(state.reset_token) do
       {result, state} = obtain_activity_owner(state, mode)
@@ -548,7 +576,7 @@ defmodule Spectre.Server.GAM.Managed do
           options: options,
           current_flow: frozen["current_flow"],
           current_scope: frozen["current_scope"],
-          skill: frozen["skill"]
+          activity_mount: frozen["activity_mount"]
         }
 
         context =
@@ -1172,7 +1200,7 @@ defmodule Spectre.Server.GAM.Managed do
 
   defp recovery_resources(state, :retry) do
     # A local coordination Store belongs to the running Server, including its
-    # Skill checkpoints. Keep that owner while replacing the Domain resources.
+    # Activity checkpoints. Keep that owner while replacing the Domain resources.
     journal = unwrap_journal(state.journal)
     {_, pid} = journal
     retained = Enum.filter(state.owned, &(&1 == pid))

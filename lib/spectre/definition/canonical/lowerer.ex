@@ -7,9 +7,9 @@ defmodule Spectre.Definition.Canonical.Lowerer do
   alias Spectre.Definition.Canonical.PromptLowerer
   alias Spectre.Definition.Component
   alias Spectre.Definition.Ref
-  alias Spectre.Skill.Applicability
-  alias Spectre.Skill.Mount
-  alias Spectre.Skill.PromptBudget
+  alias Spectre.Activity.Applicability
+  alias Spectre.Activity.Mount
+  alias Spectre.Activity.PromptBudget
 
   @component_specs [
     {:identity, "spectre.definition.identity/1", :must_understand},
@@ -19,7 +19,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
     {:policies, "spectre.definition.policies/1", :must_understand},
     {:prompt_fragments, "spectre.prompt.fragments/1", :must_understand},
     {:requirements, "spectre.definition.requirements/1", :must_understand},
-    {:skills, "spectre.definition.skills/1", :must_understand},
+    {:activity_mounts, "spectre.definition.activity_mounts/1", :must_understand},
     {:compiled_runtime, "spectre.definition.compiled-runtime/1", :must_understand},
     {:projection, "spectre.definition.projection/1", :advisory}
   ]
@@ -77,7 +77,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
          {:ok, prompts} <- PromptLowerer.lower(definition, opts),
          {:ok, prompt_fragments} <- prompt_fragments_payload(definition, prompts),
          {:ok, requirements} <- requirements_payload(definition),
-         {:ok, skills} <- skills_payload(definition, opts),
+         {:ok, activity_mounts} <- activity_mounts_payload(definition, opts),
          {:ok, compiled_runtime} <- compiled_runtime_payload(definition),
          {:ok, projection} <- projection_payload() do
       payloads = %{
@@ -88,7 +88,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
         policies: %{declarations: policies},
         prompt_fragments: prompt_fragments,
         requirements: requirements,
-        skills: %{mounts: skills},
+        activity_mounts: %{mounts: activity_mounts},
         compiled_runtime: compiled_runtime,
         projection: projection
       }
@@ -141,7 +141,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
         |> Enum.uniq()
     }
 
-    with :ok <- validate_skill_applicability(definition.kind, declared),
+    with :ok <- validate_activity_mount_applicability(definition.kind, declared),
          {:ok, declared} <-
            Data.structural(declared,
              owner: definition.owner,
@@ -156,13 +156,13 @@ defmodule Spectre.Definition.Canonical.Lowerer do
     end
   end
 
-  @spec validate_skill_applicability(Definition.kind(), term()) :: :ok | {:error, term()}
-  defp validate_skill_applicability(:agent, _declared), do: :ok
+  @spec validate_activity_mount_applicability(Definition.kind(), term()) :: :ok | {:error, term()}
+  defp validate_activity_mount_applicability(:agent, _declared), do: :ok
 
-  defp validate_skill_applicability(:skill, declared) do
+  defp validate_activity_mount_applicability(:activity_mount, declared) do
     case Applicability.new(declared) do
       {:ok, _applicability} -> :ok
-      {:error, reason} -> {:error, {:invalid_compiled_skill_applicability, reason}}
+      {:error, reason} -> {:error, {:invalid_compiled_activity_mount_applicability, reason}}
     end
   end
 
@@ -171,12 +171,12 @@ defmodule Spectre.Definition.Canonical.Lowerer do
   defp prompt_fragments_payload(%Definition{kind: :agent}, prompts),
     do: {:ok, %{fragments: prompts}}
 
-  defp prompt_fragments_payload(%Definition{kind: :skill} = definition, prompts) do
+  defp prompt_fragments_payload(%Definition{kind: :activity_mount} = definition, prompts) do
     cap = Keyword.get(definition.config, :prompt_budget, 512)
 
     case PromptBudget.new(prompts, token_cap: cap) do
       {:ok, budget} -> {:ok, %{fragments: prompts, budget: PromptBudget.to_data(budget)}}
-      {:error, reason} -> {:error, {:invalid_compiled_skill_prompt_budget, reason}}
+      {:error, reason} -> {:error, {:invalid_compiled_activity_mount_prompt_budget, reason}}
     end
   end
 
@@ -312,9 +312,9 @@ defmodule Spectre.Definition.Canonical.Lowerer do
     end
   end
 
-  @spec skills_payload(Definition.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
-  defp skills_payload(definition, opts) do
-    definition.skills
+  @spec activity_mounts_payload(Definition.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  defp activity_mounts_payload(definition, opts) do
+    definition.activity_mounts
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {mount, index}, {:ok, lowered} ->
       case lower_mount(mount, definition.owner, opts, index) do
@@ -330,11 +330,11 @@ defmodule Spectre.Definition.Canonical.Lowerer do
   defp lower_mount(%Mount{} = mount, owner, opts, index) do
     with {:ok, canonical} <- lower(mount.module, opts),
          {:ok, mount_id} <-
-           Data.lower(mount.id, owner: owner, path: [:skills, index, :id]),
+           Data.lower(mount.id, owner: owner, path: [:activity_mounts, index, :id]),
          {:ok, bindings} <-
-           Data.lower(mount.bindings, owner: owner, path: [:skills, index, :bindings]),
+           Data.lower(mount.bindings, owner: owner, path: [:activity_mounts, index, :bindings]),
          {:ok, mount_opts} <-
-           Data.lower(mount.opts, owner: owner, path: [:skills, index, :opts]) do
+           Data.lower(mount.opts, owner: owner, path: [:activity_mounts, index, :opts]) do
       {:ok,
        %{
          id: mount_id,
@@ -348,7 +348,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
   end
 
   defp lower_mount(mount, _owner, _opts, index),
-    do: {:error, {:invalid_compiled_skill_mount, index, shape(mount)}}
+    do: {:error, {:invalid_compiled_activity_mount, index, shape(mount)}}
 
   @spec compiled_runtime_payload(Definition.t()) :: {:ok, map()} | {:error, term()}
   defp compiled_runtime_payload(definition) do

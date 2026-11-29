@@ -1,6 +1,13 @@
 defmodule Spectre.Activity do
   @moduledoc """
-  An on-demand worker that runs application callbacks through `Spectre.Server.Runtime`.
+  An Activity runs application callbacks in its own Server process.
+
+  Use `use Spectre.Activity` with `handle_start/2` for on-demand execution.
+  Use `use Spectre.Activity, server: MyApp.Server` to declare routes, then
+  mount that Activity on the Agent with `activity MyApp.Routes, as: :research`.
+  Both executions share the Root's GAM and accept signals. The Root observes
+  their lifecycle through `c:Spectre.Server.handle_activity/3`. An Activity
+  sends an application message with `Spectre.Server.message_parent/2`.
 
   Register the module in a Stack with `activity :research, MyApp.Research` or
   in a library with `Spectre.Integration.activity/4`. Start it with
@@ -47,6 +54,20 @@ defmodule Spectre.Activity do
   """
   @spec __using__(Macro.t()) :: Macro.t()
   defmacro __using__(opts) do
+    if Keyword.has_key?(opts, :id) or Keyword.has_key?(opts, :server) or opts[:routes] do
+      opts = opts |> Keyword.delete(:routes) |> Keyword.put(:__spectre_kind__, :activity_mount)
+
+      quote do
+        use Spectre.Agent, unquote(opts)
+        @doc false
+        def __spectre_activity__, do: __spectre_config__()
+      end
+    else
+      execution(opts)
+    end
+  end
+
+  defp execution(opts) do
     quote do
       use Spectre.Server, unquote(opts)
       @behaviour Spectre.Activity

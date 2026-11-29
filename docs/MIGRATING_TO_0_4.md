@@ -201,22 +201,22 @@ credentials or the host's production authorization policy.
 The [old tutorial](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/GETTING_STARTED_0_3.md) and
 [old architecture](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/ARCHITECTURE_0_3.md) remain available for comparison.
 
-## Skills
+## Mounted Activities
 
-Add `server:` to reusable Skill declarations and move route bodies into that
+Add `server:` to reusable Activity declarations and move route bodies into that
 Server's `handle_flow` callbacks. Mount with `governed:` operation references
 (or existing logical `bind:` targets). Configure the root AgentServer's allowed
 GAM operations once; Spectre automatically passes its existing Domain and
-execution boundary to every Skill and records invocation provenance. Do not
+execution boundary to every Activity and records invocation provenance. Do not
 create another Domain, copy the authority ledger or extend ingress manually.
 
 Each child has its own GenServer, assigns, workers, streams, pending intentions
 and checkpoint key. They can work concurrently under the same GAM laws. Address
-text replies with `skill:`; UI decisions use the originating mount and exact
-presentation through `Server.decide/4`. Approval in one Skill does not authorize
+text replies with `activity_mount:`; UI decisions use the originating mount and exact
+presentation through `Server.decide/4`. Approval in one Activity does not authorize
 another. Timers record lifecycle changes in the shared ledger without erasing
-Duties. Legacy Instance Skill snapshots are not automatically converted. See
-[the full Skill example and ownership table](SKILLS.md).
+Duties. Legacy Instance Activity snapshots are not automatically converted. See
+[the full Activity example and ownership table](ACTIVITY_MOUNTS.md).
 
 ## Upgrade a durable checkpoint
 

@@ -288,7 +288,7 @@ defmodule Spectre.State.Codec do
   @spec valid_effect_scope?(term()) :: boolean()
   defp valid_effect_scope?(nil), do: true
   defp valid_effect_scope?(:agent), do: true
-  defp valid_effect_scope?({:skill, _mount_id}), do: true
+  defp valid_effect_scope?({kind, _mount_id}) when kind in [:activity_mount, :skill], do: true
   defp valid_effect_scope?(_scope), do: false
 
   @spec encode_awaitable(Awaitable.t()) :: {:ok, map()} | {:error, term()}

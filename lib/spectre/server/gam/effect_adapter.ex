@@ -15,7 +15,7 @@ defmodule Spectre.Server.GAM.EffectAdapter do
   Runs one admitted operation with its frozen arguments and runtime context.
 
   The context includes the installation, effect configuration and schema hash.
-  It can also carry the Agent, identity, command ID, Skill, Activity, input
+  It can also carry the Agent, identity, command ID, Activity, Activity, input
   and current flow. Return a portable success receipt or a classified error.
   Use `:definitive_no_effect` when you know no effect occurred and
   `:ambiguous` when the outcome requires reconciliation.

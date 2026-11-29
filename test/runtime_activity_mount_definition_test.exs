@@ -1,23 +1,23 @@
-defmodule SpectreRuntimeSkillDefinitionTest.Operations do
+defmodule SpectreRuntimeActivityDefinitionTest.Operations do
   @moduledoc false
   def lookup(input), do: input
 end
 
-defmodule SpectreRuntimeSkillDefinitionTest.Agent do
+defmodule SpectreRuntimeActivityDefinitionTest.Agent do
   @moduledoc false
 
-  use Spectre.Agent, id: :runtime_skill_host
+  use Spectre.Agent, id: :runtime_activity_mount_host
 
-  operation(:lookup, {SpectreRuntimeSkillDefinitionTest.Operations, :lookup},
+  operation(:lookup, {SpectreRuntimeActivityDefinitionTest.Operations, :lookup},
     input: :any,
     output: :any
   )
 end
 
-defmodule SpectreRuntimeSkillDefinitionTest.CompiledSkill do
+defmodule SpectreRuntimeActivityDefinitionTest.CompiledActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :lookup,
     version: 1,
     applicability: %{
@@ -35,28 +35,28 @@ defmodule SpectreRuntimeSkillDefinitionTest.CompiledSkill do
   end
 end
 
-defmodule SpectreRuntimeSkillDefinitionTest do
+defmodule SpectreRuntimeActivityDefinitionTest do
   use ExUnit.Case, async: true
 
   alias Spectre.Definition
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Component
   alias Spectre.Operation.Registry
-  alias Spectre.Skill.Definition, as: SkillDefinition
-  alias SpectreRuntimeSkillDefinitionTest.Agent
-  alias SpectreRuntimeSkillDefinitionTest.CompiledSkill
+  alias Spectre.Activity.Definition, as: ActivityDefinition
+  alias SpectreRuntimeActivityDefinitionTest.Agent
+  alias SpectreRuntimeActivityDefinitionTest.CompiledActivity
 
-  test "compiled and runtime Skills converge on one origin-neutral semantic IR" do
-    assert {:ok, compiled} = SkillDefinition.from_compiled(CompiledSkill)
-    assert {:ok, runtime} = SkillDefinition.new(operation_skill())
+  test "compiled and runtime ActivityMounts converge on one origin-neutral semantic IR" do
+    assert {:ok, compiled} = ActivityDefinition.from_compiled(CompiledActivity)
+    assert {:ok, runtime} = ActivityDefinition.new(operation_activity_mount())
 
-    assert SkillDefinition.origin(compiled) == :compiled
-    assert SkillDefinition.origin(runtime) == :runtime
-    assert SkillDefinition.equivalent?(compiled, runtime)
-    assert SkillDefinition.semantic_ir(compiled) == SkillDefinition.semantic_ir(runtime)
-    refute SkillDefinition.ref(compiled) == SkillDefinition.ref(runtime)
+    assert ActivityDefinition.origin(compiled) == :compiled
+    assert ActivityDefinition.origin(runtime) == :runtime
+    assert ActivityDefinition.equivalent?(compiled, runtime)
+    assert ActivityDefinition.semantic_ir(compiled) == ActivityDefinition.semantic_ir(runtime)
+    refute ActivityDefinition.ref(compiled) == ActivityDefinition.ref(runtime)
 
-    definition = Definition.fetch!(CompiledSkill)
+    definition = Definition.fetch!(CompiledActivity)
 
     assert definition.requirements == [
              %{kind: :operation, name: :lookup, mode: :read, opts: []}
@@ -77,13 +77,13 @@ defmodule SpectreRuntimeSkillDefinitionTest do
   end
 
   test "runtime construction aliases and public shapes are closed" do
-    attrs = operation_skill()
+    attrs = operation_activity_mount()
 
-    assert {:ok, keyword_definition} = SkillDefinition.new(Map.to_list(attrs))
-    assert {:ok, runtime_definition} = SkillDefinition.runtime(attrs)
-    assert SkillDefinition.equivalent?(keyword_definition, runtime_definition)
+    assert {:ok, keyword_definition} = ActivityDefinition.new(Map.to_list(attrs))
+    assert {:ok, runtime_definition} = ActivityDefinition.runtime(attrs)
+    assert ActivityDefinition.equivalent?(keyword_definition, runtime_definition)
 
-    assert {:error, {:invalid_runtime_skill, :list}} = SkillDefinition.new([:bad])
+    assert {:error, {:invalid_runtime_activity_mount, :list}} = ActivityDefinition.new([:bad])
 
     for {value, shape} <- [
           {URI.parse("/"), :map},
@@ -91,102 +91,105 @@ defmodule SpectreRuntimeSkillDefinitionTest do
           {{:bad}, :tuple},
           {42, :other}
         ] do
-      assert {:error, {:invalid_runtime_skill, ^shape}} = SkillDefinition.new(value)
-      assert {:error, {:invalid_canonical_skill, ^shape}} = SkillDefinition.from_canonical(value)
+      assert {:error, {:invalid_runtime_activity_mount, ^shape}} = ActivityDefinition.new(value)
+
+      assert {:error, {:invalid_canonical_activity_mount, ^shape}} =
+               ActivityDefinition.from_canonical(value)
     end
 
-    assert_raise ArgumentError, ~r/invalid runtime Skill/, fn ->
-      attrs |> Map.delete(:publisher_ref) |> SkillDefinition.new!()
+    assert_raise ArgumentError, ~r/invalid runtime Activity/, fn ->
+      attrs |> Map.delete(:publisher_ref) |> ActivityDefinition.new!()
     end
 
-    assert {:error, {:canonical_definition_is_not_skill, :agent}} =
-             Agent |> Definition.canonical!() |> SkillDefinition.from_canonical()
+    assert {:error, {:canonical_definition_is_not_activity_mount, :agent}} =
+             Agent |> Definition.canonical!() |> ActivityDefinition.from_canonical()
   end
 
   test "runtime declarations reject malformed metadata, fragments, budgets, flows, and refs" do
-    base = operation_skill()
+    base = operation_activity_mount()
 
-    assert {:error, {:missing_runtime_skill_field, :id}} =
-             base |> Map.delete(:id) |> SkillDefinition.new()
+    assert {:error, {:missing_runtime_activity_mount_field, :id}} =
+             base |> Map.delete(:id) |> ActivityDefinition.new()
 
-    assert {:error, {:missing_runtime_skill_field, :id}} =
-             base |> Map.put(:id, nil) |> SkillDefinition.new()
+    assert {:error, {:missing_runtime_activity_mount_field, :id}} =
+             base |> Map.put(:id, nil) |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_skill_version, 0}} =
-             base |> Map.put(:declared_version, 0) |> SkillDefinition.new()
+    assert {:error, {:invalid_runtime_activity_mount_version, 0}} =
+             base |> Map.put(:declared_version, 0) |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_skill_publisher_ref, nil}} =
-             base |> Map.delete(:publisher_ref) |> SkillDefinition.new()
+    assert {:error, {:invalid_runtime_activity_mount_publisher_ref, nil}} =
+             base |> Map.delete(:publisher_ref) |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_skill_description, 42}} =
-             base |> Map.put(:description, 42) |> SkillDefinition.new()
+    assert {:error, {:invalid_runtime_activity_mount_description, 42}} =
+             base |> Map.put(:description, 42) |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_skill_metadata, :list}} =
-             base |> Map.put(:metadata, []) |> SkillDefinition.new()
+    assert {:error, {:invalid_runtime_activity_mount_metadata, :list}} =
+             base |> Map.put(:metadata, []) |> ActivityDefinition.new()
 
-    assert {:error, {:nonportable_runtime_skill_metadata, _reason}} =
-             base |> Map.put(:metadata, %{pid: self()}) |> SkillDefinition.new()
+    assert {:error, {:nonportable_runtime_activity_mount_metadata, _reason}} =
+             base |> Map.put(:metadata, %{pid: self()}) |> ActivityDefinition.new()
 
-    assert {:error, {:unknown_runtime_skill_fields, [:unknown]}} =
-             base |> Map.put(:unknown, true) |> SkillDefinition.new()
+    assert {:error, {:unknown_runtime_activity_mount_fields, [:unknown]}} =
+             base |> Map.put(:unknown, true) |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_prompt_fragments, :binary}} =
-             base |> Map.put(:prompt_fragments, "bad") |> SkillDefinition.new()
+             base |> Map.put(:prompt_fragments, "bad") |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_prompt_fragment, 0, _reason}} =
-             base |> Map.put(:prompt_fragments, [42]) |> SkillDefinition.new()
+             base |> Map.put(:prompt_fragments, [42]) |> ActivityDefinition.new()
 
     assert {:error,
             {:invalid_runtime_prompt_fragment, 0,
              :runtime_prompt_fragment_requires_closed_content}} =
              base
              |> Map.put(:prompt_fragments, [%{id: :bad, content: nil, token_cap: 1}])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_prompt_fragment, 0, {:invalid_runtime_skill_enum, _, _}}} =
+    assert {:error,
+            {:invalid_runtime_prompt_fragment, 0, {:invalid_runtime_activity_mount_enum, _, _}}} =
              base
              |> Map.put(:prompt_fragments, [
                %{id: :bad, content: "safe", token_cap: 4, visibility: "root"}
              ])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert {:error, {:invalid_runtime_skill_prompt_budget, :bad}} =
-             base |> Map.put(:prompt_budget, :bad) |> SkillDefinition.new()
+    assert {:error, {:invalid_runtime_activity_mount_prompt_budget, :bad}} =
+             base |> Map.put(:prompt_budget, :bad) |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_flows, :binary}} =
-             base |> Map.put(:flows, "bad") |> SkillDefinition.new()
+             base |> Map.put(:flows, "bad") |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_flow, :other}}} =
-             base |> Map.put(:flows, [42]) |> SkillDefinition.new()
+             base |> Map.put(:flows, [42]) |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_flow_routes, :other}}} =
-             base |> Map.put(:flows, [%{id: :bad}]) |> SkillDefinition.new()
+             base |> Map.put(:flows, [%{id: :bad}]) |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_operation_refs, :other}} =
-             base |> Map.put(:operation_refs, :bad) |> SkillDefinition.new()
+             base |> Map.put(:operation_refs, :bad) |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_operation_ref, nil}} =
-             base |> Map.put(:operation_refs, [nil]) |> SkillDefinition.new()
+             base |> Map.put(:operation_refs, [nil]) |> ActivityDefinition.new()
   end
 
   test "runtime fragments, handlers, and operation inputs cover every declarative form" do
-    reply_attrs = reply_skill()
-    reply_definition = SkillDefinition.new!(reply_attrs)
-    [fragment] = SkillDefinition.prompt_fragments(reply_definition)
+    reply_attrs = reply_activity_mount()
+    reply_definition = ActivityDefinition.new!(reply_attrs)
+    [fragment] = ActivityDefinition.prompt_fragments(reply_definition)
 
     assert {:ok, from_fragment_struct} =
              reply_attrs
              |> Map.put(:prompt_fragments, [fragment])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert SkillDefinition.equivalent?(reply_definition, from_fragment_struct)
+    assert ActivityDefinition.equivalent?(reply_definition, from_fragment_struct)
 
     assert {:ok, budget_map} =
              reply_attrs
              |> Map.put(:prompt_budget, %{token_cap: 64, reserved_tokens: 20})
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert SkillDefinition.prompt_budget(budget_map).reserved_tokens == 20
+    assert ActivityDefinition.prompt_budget(budget_map).reserved_tokens == 20
 
     duplicate_fragments =
       Map.put(reply_attrs, :prompt_fragments, [
@@ -195,37 +198,37 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       ])
 
     assert {:error, {:duplicate_runtime_prompt_fragment, :hello_prompt}} =
-             SkillDefinition.new(duplicate_fragments)
+             ActivityDefinition.new(duplicate_fragments)
 
-    [flow] = operation_skill().flows
+    [flow] = operation_activity_mount().flows
     [route] = flow.routes
 
     assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, _reason}}} =
-             operation_skill()
+             operation_activity_mount()
              |> Map.put(:flows, [%{flow | routes: [42]}])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
     assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, _reason}}} =
-             operation_skill()
+             operation_activity_mount()
              |> Map.put(:flows, [%{flow | routes: [%{route | match: nil}]}])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
     for handler <- [%{kind: :unknown}, 42] do
       assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, _reason}}} =
-               operation_skill()
+               operation_activity_mount()
                |> Map.put(:flows, [%{flow | routes: [%{route | handler: handler}]}])
-               |> SkillDefinition.new()
+               |> ActivityDefinition.new()
     end
 
     assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, _reason}}} =
-             operation_skill()
+             operation_activity_mount()
              |> Map.put(:flows, [
                %{flow | routes: [%{route | handler: {:operation, :undeclared}}]}
              ])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
     assert {:ok, tuple_opts} =
-             operation_skill()
+             operation_activity_mount()
              |> Map.put(:flows, [
                %{
                  flow
@@ -234,9 +237,9 @@ defmodule SpectreRuntimeSkillDefinitionTest do
                    ]
                }
              ])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert [%{handler: %{input: :input}}] = SkillDefinition.routes(tuple_opts)
+    assert [%{handler: %{input: :input}}] = ActivityDefinition.routes(tuple_opts)
 
     for input <- [
           {:fixed, %{mode: :safe}},
@@ -244,18 +247,18 @@ defmodule SpectreRuntimeSkillDefinitionTest do
           %{kind: :fixed, value: 42}
         ] do
       assert {:ok, fixed} =
-               operation_skill()
+               operation_activity_mount()
                |> Map.put(:flows, [%{flow | routes: [%{route | input: input}]}])
-               |> SkillDefinition.new()
+               |> ActivityDefinition.new()
 
-      assert [%{handler: %{input: {:fixed, _value}}}] = SkillDefinition.routes(fixed)
+      assert [%{handler: %{input: {:fixed, _value}}}] = ActivityDefinition.routes(fixed)
     end
 
     for input <- [{:fixed, self()}, :invalid] do
       assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, _reason}}} =
-               operation_skill()
+               operation_activity_mount()
                |> Map.put(:flows, [%{flow | routes: [%{route | input: input}]}])
-               |> SkillDefinition.new()
+               |> ActivityDefinition.new()
     end
 
     [reply_flow] = reply_attrs.flows
@@ -271,36 +274,40 @@ defmodule SpectreRuntimeSkillDefinitionTest do
                    ]
                }
              ])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert {:ok, _report} = SkillDefinition.anti_hijack(map_reply)
-    assert %{handler: %{kind: :reply}} = SkillDefinition.semantic_ir(map_reply).routes |> hd()
+    assert {:ok, _report} = ActivityDefinition.anti_hijack(map_reply)
+    assert %{handler: %{kind: :reply}} = ActivityDefinition.semantic_ir(map_reply).routes |> hd()
   end
 
-  test "operation handlers use the explicit Skill Runtime instead of the legacy Agent runner" do
-    assert_raise ArgumentError, ~r/runtime_skill_operation_handler_is_skill_only/, fn ->
-      Code.compile_string("""
-      defmodule SpectreRuntimeSkillDefinitionTest.DirectOperationAgent do
-        use Spectre.Agent
-        operation :lookup, {SpectreRuntimeSkillDefinitionTest.Operations, :lookup}
+  test "operation handlers use the explicit Activity Runtime instead of the legacy Agent runner" do
+    assert_raise ArgumentError,
+                 ~r/runtime_activity_mount_operation_handler_is_activity_mount_only/,
+                 fn ->
+                   Code.compile_string("""
+                   defmodule SpectreRuntimeActivityDefinitionTest.DirectOperationAgent do
+                     use Spectre.Agent
+                     operation :lookup, {SpectreRuntimeActivityDefinitionTest.Operations, :lookup}
 
-        flow :root do
-          on :LOOKUP, check: {:text, "lookup"} do
-            call_operation :lookup
-          end
-        end
-      end
-      """)
-    end
+                     flow :root do
+                       on :LOOKUP, check: {:text, "lookup"} do
+                         call_operation :lookup
+                       end
+                     end
+                   end
+                   """)
+                 end
 
-    assert_raise ArgumentError, ~r/runtime_operation_skill_requires_skill_runtime/, fn ->
-      Code.compile_string("""
-      defmodule SpectreRuntimeSkillDefinitionTest.LegacyMountedOperationAgent do
-        use Spectre.Agent
-        skill SpectreRuntimeSkillDefinitionTest.CompiledSkill, as: :lookup
-      end
-      """)
-    end
+    assert_raise ArgumentError,
+                 ~r/runtime_operation_activity_mount_requires_activity_mount_runtime/,
+                 fn ->
+                   Code.compile_string("""
+                   defmodule SpectreRuntimeActivityDefinitionTest.LegacyMountedOperationAgent do
+                     use Spectre.Agent
+                     activity SpectreRuntimeActivityDefinitionTest.CompiledActivity, as: :lookup
+                   end
+                   """)
+                 end
   end
 
   test "runtime construction accepts JSON-shaped data without creating executable references" do
@@ -332,16 +339,16 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       ]
     }
 
-    assert {:ok, definition} = SkillDefinition.new(data)
+    assert {:ok, definition} = ActivityDefinition.new(data)
     assert definition.canonical.id == "lookup"
-    assert SkillDefinition.operation_refs(definition) == ["lookup"]
+    assert ActivityDefinition.operation_refs(definition) == ["lookup"]
     refute inspect(Canonical.to_data(definition.canonical)) =~ "compiled_only"
     refute inspect(Canonical.to_data(definition.canonical)) =~ "code_ref"
   end
 
   test "runtime canonical Definitions reject smuggled compiled code references" do
-    definition = SkillDefinition.new!(operation_skill())
-    canonical = SkillDefinition.canonical(definition)
+    definition = ActivityDefinition.new!(operation_activity_mount())
+    canonical = ActivityDefinition.canonical(definition)
 
     runtime_component =
       Enum.find(canonical.components, &(&1.component_type == :compiled_runtime))
@@ -360,7 +367,7 @@ defmodule SpectreRuntimeSkillDefinitionTest do
 
     tampered =
       Canonical.new!(
-        kind: :skill,
+        kind: :activity_mount,
         id: canonical.id,
         declared_version: canonical.declared_version,
         origin: :runtime,
@@ -372,38 +379,38 @@ defmodule SpectreRuntimeSkillDefinitionTest do
           end)
       )
 
-    assert {:error, {:runtime_skill_contains_code_ref, _path}} =
-             SkillDefinition.from_canonical(tampered)
+    assert {:error, {:runtime_activity_mount_contains_code_ref, _path}} =
+             ActivityDefinition.from_canonical(tampered)
   end
 
   test "structured applicability and route conflicts fail closed" do
-    assert {:error, {:conflicting_skill_applicability_value, "lookup"}} =
-             operation_skill()
+    assert {:error, {:conflicting_activity_mount_applicability_value, "lookup"}} =
+             operation_activity_mount()
              |> put_in([:applicability, :negative], ["lookup"])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
     conflicting =
-      update_in(operation_skill().flows, fn [flow] ->
+      update_in(operation_activity_mount().flows, fn [flow] ->
         duplicate = flow.routes |> hd() |> Map.put(:label, :DUPLICATE)
         [%{flow | routes: flow.routes ++ [duplicate]}]
       end)
 
-    assert {:error, {:conflicting_skill_route, :LOOKUP, :DUPLICATE}} =
-             SkillDefinition.new(conflicting)
+    assert {:error, {:conflicting_activity_mount_route, :LOOKUP, :DUPLICATE}} =
+             ActivityDefinition.new(conflicting)
 
     hijacking =
-      operation_skill()
+      operation_activity_mount()
       |> put_in([:applicability, :positive], ["not-routed"])
-      |> SkillDefinition.new!()
+      |> ActivityDefinition.new!()
 
     assert {:error,
-            {:skill_anti_hijack_failed,
+            {:activity_mount_anti_hijack_failed,
              %{positive_unmatched: ["not-routed"], negative_matched: []}}} =
-             SkillDefinition.anti_hijack(hijacking)
+             ActivityDefinition.anti_hijack(hijacking)
   end
 
   test "anti-hijack rejects negative examples that ambiguously match multiple routes" do
-    base = operation_skill()
+    base = operation_activity_mount()
 
     admin_flows =
       Enum.map([:admin_one, :admin_two], fn flow_id ->
@@ -423,46 +430,51 @@ defmodule SpectreRuntimeSkillDefinitionTest do
     definition =
       base
       |> Map.put(:flows, base.flows ++ admin_flows)
-      |> SkillDefinition.new!()
+      |> ActivityDefinition.new!()
 
-    assert {:error, {:ambiguous_skill_route, [:admin_one, :admin_two]}} =
-             SkillDefinition.route(definition, "admin")
+    assert {:error, {:ambiguous_activity_mount_route, [:admin_one, :admin_two]}} =
+             ActivityDefinition.route(definition, "admin")
 
     assert {:error,
-            {:skill_anti_hijack_failed, %{positive_unmatched: [], negative_matched: ["admin"]}}} =
-             SkillDefinition.anti_hijack(definition)
+            {:activity_mount_anti_hijack_failed,
+             %{positive_unmatched: [], negative_matched: ["admin"]}}} =
+             ActivityDefinition.anti_hijack(definition)
   end
 
   test "canonical load rejects malformed portable route and requirement entries" do
-    canonical = operation_skill() |> SkillDefinition.new!() |> SkillDefinition.canonical()
+    canonical =
+      operation_activity_mount() |> ActivityDefinition.new!() |> ActivityDefinition.canonical()
 
     malformed_routes =
       canonical
       |> rewrite_component(:routing, &Map.put(&1, :rules, [42]))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_canonical_skill_route, 0, :other}} =
-             SkillDefinition.from_canonical(malformed_routes)
+    assert {:error, {:invalid_canonical_activity_mount_route, 0, :other}} =
+             ActivityDefinition.from_canonical(malformed_routes)
 
     malformed_requirements =
       canonical
       |> rewrite_component(:requirements, &Map.put(&1, :requested, [42]))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_canonical_skill_requirement, 0, :other}} =
-             SkillDefinition.from_canonical(malformed_requirements)
+    assert {:error, {:invalid_canonical_activity_mount_requirement, 0, :other}} =
+             ActivityDefinition.from_canonical(malformed_requirements)
   end
 
   test "canonical load revalidates in-memory envelope headers" do
-    canonical = operation_skill() |> SkillDefinition.new!() |> SkillDefinition.canonical()
+    canonical =
+      operation_activity_mount() |> ActivityDefinition.new!() |> ActivityDefinition.canonical()
+
     forged = %{canonical | canonicalization_version: 99}
 
     assert {:error, {:unsupported_definition_canonicalization_version, 99}} =
-             SkillDefinition.from_canonical(forged)
+             ActivityDefinition.from_canonical(forged)
   end
 
   test "canonical load validates component presence, payload shapes, budgets, and handlers" do
-    canonical = operation_skill() |> SkillDefinition.new!() |> SkillDefinition.canonical()
+    canonical =
+      operation_activity_mount() |> ActivityDefinition.new!() |> ActivityDefinition.canonical()
 
     without_policies =
       canonical
@@ -472,24 +484,24 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> Canonical.new!()
 
-    assert {:error, {:missing_skill_definition_component, :policies}} =
-             SkillDefinition.from_canonical(without_policies)
+    assert {:error, {:missing_activity_mount_definition_component, :policies}} =
+             ActivityDefinition.from_canonical(without_policies)
 
     invalid_payload =
       canonical
       |> rewrite_component(:applicability, fn _payload -> [] end)
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_skill_component_payload, :applicability}} =
-             SkillDefinition.from_canonical(invalid_payload)
+    assert {:error, {:invalid_activity_mount_component_payload, :applicability}} =
+             ActivityDefinition.from_canonical(invalid_payload)
 
     invalid_fragments =
       canonical
       |> rewrite_component(:prompt_fragments, &Map.put(&1, :fragments, :bad))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_canonical_skill_prompt_fragments, :bad}} =
-             SkillDefinition.from_canonical(invalid_fragments)
+    assert {:error, {:invalid_canonical_activity_mount_prompt_fragments, :bad}} =
+             ActivityDefinition.from_canonical(invalid_fragments)
 
     invalid_fragment =
       canonical
@@ -497,40 +509,41 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       |> round_trip_canonical()
 
     assert {:error,
-            {:invalid_canonical_skill_prompt_fragment, 0, {:invalid_prompt_fragment_data, :other}}} =
-             SkillDefinition.from_canonical(invalid_fragment)
+            {:invalid_canonical_activity_mount_prompt_fragment, 0,
+             {:invalid_prompt_fragment_data, :other}}} =
+             ActivityDefinition.from_canonical(invalid_fragment)
 
     invalid_publisher =
       canonical
       |> rewrite_component(:identity, &put_in(&1, [:owner_ref], %{}))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_runtime_skill_publisher_ref, nil}} =
-             SkillDefinition.from_canonical(invalid_publisher)
+    assert {:error, {:invalid_runtime_activity_mount_publisher_ref, nil}} =
+             ActivityDefinition.from_canonical(invalid_publisher)
 
     missing_budget =
       canonical
       |> rewrite_component(:prompt_fragments, &Map.delete(&1, :budget))
       |> round_trip_canonical()
 
-    assert {:error, :runtime_skill_missing_prompt_budget} =
-             SkillDefinition.from_canonical(missing_budget)
+    assert {:error, :runtime_activity_mount_missing_prompt_budget} =
+             ActivityDefinition.from_canonical(missing_budget)
 
     invalid_requirements =
       canonical
       |> rewrite_component(:requirements, &Map.put(&1, :requested, :bad))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_canonical_skill_requirements, :bad}} =
-             SkillDefinition.from_canonical(invalid_requirements)
+    assert {:error, {:invalid_canonical_activity_mount_requirements, :bad}} =
+             ActivityDefinition.from_canonical(invalid_requirements)
 
     invalid_routing =
       canonical
       |> rewrite_component(:routing, &Map.put(&1, :rules, :bad))
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_canonical_skill_routing, :bad}} =
-             SkillDefinition.from_canonical(invalid_routing)
+    assert {:error, {:invalid_canonical_activity_mount_routing, :bad}} =
+             ActivityDefinition.from_canonical(invalid_routing)
 
     invalid_handler =
       canonical
@@ -539,12 +552,14 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:error, {:invalid_skill_handler, 0, {:invalid_canonical_skill_handler, 42}}} =
-             SkillDefinition.from_canonical(invalid_handler)
+    assert {:error,
+            {:invalid_activity_mount_handler, 0, {:invalid_canonical_activity_mount_handler, 42}}} =
+             ActivityDefinition.from_canonical(invalid_handler)
   end
 
-  test "canonical list checks route safely and compiled Skills derive a missing legacy budget" do
-    canonical = operation_skill() |> SkillDefinition.new!() |> SkillDefinition.canonical()
+  test "canonical list checks route safely and compiled ActivityMounts derive a missing legacy budget" do
+    canonical =
+      operation_activity_mount() |> ActivityDefinition.new!() |> ActivityDefinition.canonical()
 
     list_check =
       canonical
@@ -553,8 +568,8 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:ok, definition} = SkillDefinition.from_canonical(list_check)
-    assert {:ok, %{label: :LOOKUP}} = SkillDefinition.route(definition, "lookup")
+    assert {:ok, definition} = ActivityDefinition.from_canonical(list_check)
+    assert {:ok, %{label: :LOOKUP}} = ActivityDefinition.route(definition, "lookup")
 
     unsupported_check =
       canonical
@@ -563,18 +578,20 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:ok, definition} = SkillDefinition.from_canonical(unsupported_check)
-    assert {:error, :skill_route_not_found} = SkillDefinition.route(definition, "lookup")
+    assert {:ok, definition} = ActivityDefinition.from_canonical(unsupported_check)
 
-    assert {:ok, compiled} = SkillDefinition.from_compiled(CompiledSkill)
+    assert {:error, :activity_mount_route_not_found} =
+             ActivityDefinition.route(definition, "lookup")
+
+    assert {:ok, compiled} = ActivityDefinition.from_compiled(CompiledActivity)
 
     legacy =
       compiled.canonical
       |> rewrite_component(:prompt_fragments, &Map.delete(&1, :budget))
       |> round_trip_canonical()
 
-    assert {:ok, restored} = SkillDefinition.from_canonical(legacy)
-    assert SkillDefinition.prompt_budget(restored).fragment_count == 0
+    assert {:ok, restored} = ActivityDefinition.from_canonical(legacy)
+    assert ActivityDefinition.prompt_budget(restored).fragment_count == 0
 
     compiled_action =
       compiled.canonical
@@ -585,14 +602,14 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:ok, restored_action} = SkillDefinition.from_canonical(compiled_action)
+    assert {:ok, restored_action} = ActivityDefinition.from_canonical(compiled_action)
 
     assert %{handler: %{kind: :action}} =
-             SkillDefinition.semantic_ir(restored_action).routes |> hd()
+             ActivityDefinition.semantic_ir(restored_action).routes |> hd()
   end
 
   test "anti-hijack counts a single negative route match as a failure" do
-    base = operation_skill()
+    base = operation_activity_mount()
     [flow] = base.flows
     [route] = flow.routes
 
@@ -609,48 +626,49 @@ defmodule SpectreRuntimeSkillDefinitionTest do
             ]
         }
       ])
-      |> SkillDefinition.new!()
+      |> ActivityDefinition.new!()
 
     assert {:error,
-            {:skill_anti_hijack_failed, %{positive_unmatched: [], negative_matched: ["lookup"]}}} =
-             SkillDefinition.anti_hijack(definition)
+            {:activity_mount_anti_hijack_failed,
+             %{positive_unmatched: [], negative_matched: ["lookup"]}}} =
+             ActivityDefinition.anti_hijack(definition)
   end
 
-  test "Skill routing rejects inputs that cannot be normalized" do
-    definition = SkillDefinition.new!(operation_skill())
+  test "Activity routing rejects inputs that cannot be normalized" do
+    definition = ActivityDefinition.new!(operation_activity_mount())
 
-    assert {:error, {:invalid_skill_input, :tuple}} =
-             SkillDefinition.route(definition, {:not, :stringable})
+    assert {:error, {:invalid_activity_mount_input, :tuple}} =
+             ActivityDefinition.route(definition, {:not, :stringable})
   end
 
   test "runtime prompts are closed, capped, and fail on executable or oversized content" do
-    reply = SkillDefinition.new!(reply_skill())
-    assert [fragment] = SkillDefinition.prompt_fragments(reply)
+    reply = ActivityDefinition.new!(reply_activity_mount())
+    assert [fragment] = ActivityDefinition.prompt_fragments(reply)
     assert fragment.content == "Hello {{input.text}}"
     assert fragment.token_cap == 16
-    assert SkillDefinition.prompt_budget(reply).reserved_tokens == 16
+    assert ActivityDefinition.prompt_budget(reply).reserved_tokens == 16
 
     assert {:error, {:invalid_runtime_prompt_fragment, 0, :executable_prompt_template}} =
-             reply_skill()
+             reply_activity_mount()
              |> put_in(
                [:prompt_fragments, Access.at(0), :content],
                "<%= System.cmd(\"id\", []) %>"
              )
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
 
-    assert {:error, {:skill_prompt_budget_exceeded, 32, 16}} =
-             reply_skill()
+    assert {:error, {:activity_mount_prompt_budget_exceeded, 32, 16}} =
+             reply_activity_mount()
              |> Map.put(:prompt_budget, 16)
              |> put_in([:prompt_fragments, Access.at(0), :token_cap], 32)
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
   end
 
   test "runtime prompt governance is host-owned at construction and canonical load" do
     authored =
-      reply_skill()
+      reply_activity_mount()
       |> put_in(
         [:prompt_fragments, Access.at(0)],
-        Map.merge(hd(reply_skill().prompt_fragments), %{
+        Map.merge(hd(reply_activity_mount().prompt_fragments), %{
           scope: :constitution,
           target: :instructions,
           position: :replace,
@@ -662,10 +680,10 @@ defmodule SpectreRuntimeSkillDefinitionTest do
           granted_priority: :high
         })
       )
-      |> SkillDefinition.new!()
+      |> ActivityDefinition.new!()
 
-    assert [fragment] = SkillDefinition.prompt_fragments(authored)
-    assert fragment.scope == :skill
+    assert [fragment] = ActivityDefinition.prompt_fragments(authored)
+    assert fragment.scope == :activity_mount
     assert fragment.target == :task
     assert fragment.position == :end
     assert fragment.source == %{kind: :runtime_authored, publisher_ref: "host:test"}
@@ -684,13 +702,14 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       |> round_trip_canonical()
 
     assert {:error,
-            {:runtime_skill_prompt_governance_violation, 0,
+            {:runtime_activity_mount_prompt_governance_violation, 0,
              %{granted_priority: :high, target: :instructions}}} =
-             SkillDefinition.from_canonical(tampered)
+             ActivityDefinition.from_canonical(tampered)
   end
 
   test "canonical runtime prompt budgets are recomputed from fragment evidence" do
-    canonical = reply_skill() |> SkillDefinition.new!() |> SkillDefinition.canonical()
+    canonical =
+      reply_activity_mount() |> ActivityDefinition.new!() |> ActivityDefinition.canonical()
 
     understated =
       rewrite_component(canonical, :prompt_fragments, fn payload ->
@@ -698,8 +717,8 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:error, {:canonical_skill_prompt_budget_mismatch, _declared, _derived}} =
-             SkillDefinition.from_canonical(understated)
+    assert {:error, {:canonical_activity_mount_prompt_budget_mismatch, _declared, _derived}} =
+             ActivityDefinition.from_canonical(understated)
 
     oversized =
       rewrite_component(canonical, :prompt_fragments, fn payload ->
@@ -725,11 +744,11 @@ defmodule SpectreRuntimeSkillDefinitionTest do
       end)
       |> round_trip_canonical()
 
-    assert {:error, {:skill_prompt_fragment_over_budget, 0, 10_000, 1}} =
-             SkillDefinition.from_canonical(oversized)
+    assert {:error, {:activity_mount_prompt_fragment_over_budget, 0, 10_000, 1}} =
+             ActivityDefinition.from_canonical(oversized)
   end
 
-  defp operation_skill(overrides \\ %{}) do
+  defp operation_activity_mount(overrides \\ %{}) do
     Map.merge(
       %{
         id: :lookup,
@@ -759,7 +778,7 @@ defmodule SpectreRuntimeSkillDefinitionTest do
     )
   end
 
-  defp reply_skill do
+  defp reply_activity_mount do
     %{
       id: :hello,
       declared_version: 1,

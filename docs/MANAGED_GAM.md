@@ -135,8 +135,8 @@ Root's `server` handle to acknowledge and decide. Render
 `material["rendered_payload"]`, retain `material["presentation_ref"]` and
 call `Spectre.Server.presented(server, presentation_ref)` after actual
 rendering. After the human makes a separate choice, call
-`Spectre.Server.decide(server, skill_or_nil, presentation_ref, :confirm | :reject)`.
-Pass the mount ID for a Skill and `nil` for Root or Activity consent. Only
+`Spectre.Server.decide(server, activity_mount_or_nil, presentation_ref, :confirm | :reject)`.
+Pass the mount ID for an Activity and `nil` for Root or Activity consent. Only
 the configured consumer can use these root APIs. GAM checks the exact
 presentation, pending target and one-use proof during the decision.
 
@@ -153,7 +153,7 @@ envelope for an Activity's governed command. After acknowledgement, match
 to associate the card with its Activity `identity.ref`. Decide through the
 Root with `Spectre.Server.decide(root, nil, presentation_ref, choice)`.
 The pending event is readiness to accept the person's choice. The effect
-result arrives separately. When a relay to an Activity or Skill times out,
+result arrives separately. When a relay to an Activity or Activity times out,
 `decide/4` returns `{:error, :decision_outcome_unknown}`. The target can
 still process its queued decision. Wait for the pending state or governed
 outcome before submitting another decision.
@@ -197,17 +197,17 @@ prepares policy data. The registered executor handles the effect after admission
 [Server contracts](SERVER_CONTRACTS.md) adds optional application schemas and
 permission diagnostics.
 
-## Share the boundary with Skills and Activities
+## Share the boundary with mounted and on-demand Activities
 
-Mounted `Spectre.Skill` servers receive their root's existing GAM connection.
+Mounted `Spectre.Activity` servers receive their root's existing GAM connection.
 They have independent GenServers, state, workers and checkpoints, with one shared
 Domain. Configure identity, storage and root operations once. A mount's
-`governed:` references further restrict its operations; `skill_options` cannot
+`governed:` references further restrict its operations; `activity_mount_options` cannot
 replace the boundary or grant authority.
 
-Every proposal retains Skill provenance. Consent addresses its exact mount and
+Every proposal retains Activity provenance. Consent addresses its exact mount and
 Presentation. Closing a conversation or expiring an intention does not erase an
-Act or Duty. See [Skills](SKILLS.md) for routing and the consumer API.
+Act or Duty. See [mounted Activities](ACTIVITY_MOUNTS.md) for routing and the consumer API.
 
 Activities share the same Domain as the Root. The host's allowed Activity
 types and scoped tools narrow the operations an Activity can use. A governed
@@ -256,7 +256,7 @@ cancel an already committed effect or resolve an existing Duty.
 An independently authenticated reviewer can be configured under
 `gam: [reviewer: [identity: ..., consumer: ...]]`. It must represent a different
 subject or service task and use a different consumer. Its authority is bounded
-to this Agent's causally attached Duties. Normal chat consumers, Skills and
+to this Agent's causally attached Duties. Normal chat consumers, mounted Activities and
 submitters gain no review authority.
 
 ```elixir

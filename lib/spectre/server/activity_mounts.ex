@@ -1,8 +1,8 @@
-defmodule Spectre.Server.Skills do
+defmodule Spectre.Server.ActivityMounts do
   @moduledoc """
-  Supervised mounted Skill runtimes sharing their Agent's automatic GAM integration.
+  Supervised mounted Activity runtimes sharing their Agent's automatic GAM integration.
 
-  A Skill with a `server:` binding gets an independent `Spectre.Server.Runtime`.
+  An Activity with a `server:` binding gets an independent `Spectre.Server.Runtime`.
   Declarative mounts without a binding continue dispatching to the Agent server.
   Child coordination checkpoints are namespaced under the Agent checkpoint;
   the GAM ledger and its authority remain shared, never copied.
@@ -21,19 +21,45 @@ defmodule Spectre.Server.Skills do
 
   @impl true
   def init(state) do
-    children =
-      Enum.map(mounts(state.agent), fn mount ->
-        %{id: mount.id, start: {Runtime, :start_link, [options(state, mount)]}}
-      end)
-
+    children = Enum.map(mounts(state.agent), &mount_spec(state, &1, []))
     Supervisor.init(children, strategy: :one_for_one)
   end
 
   @doc false
-  @spec mounts(module()) :: [Spectre.Skill.Mount.t()]
+  def restart(state, key, previous) do
+    with %{} = mount <- Enum.find(mounts(state.agent), &(&1.id == key)),
+         {:ok, _pid} <-
+           Supervisor.start_child(
+             state.activity_mount_supervisor,
+             mount_spec(state, mount, retry_of: previous, command_id: state.active_command)
+           ),
+         {:ok, {owner, _}} <- Spectre.Server.ActivityBinding.query_owner(state),
+         {:ok, identity} <- Spectre.Server.Activities.view(owner, key) do
+      {:ok, Map.take(identity, [:ref, :key])}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :unknown_activity}
+    end
+  end
+
+  defp mount_spec(state, mount, retry) do
+    policy = Keyword.get(mount.opts, :restart, :transient)
+    opts = options(state, mount)
+    restart = if policy == :temporary, do: {{:mount, mount.id}, %{}, [mounted: true]}
+    opts = Keyword.put(opts, :mount_registration, Keyword.put(retry, :restart, restart))
+
+    %{
+      id: mount.id,
+      restart: policy,
+      start: {Spectre.Server.ActivityBinding, :start_mount, [state, mount, opts]}
+    }
+  end
+
+  @doc false
+  @spec mounts(module()) :: [Spectre.Activity.Mount.t()]
   def mounts(agent) do
-    if function_exported?(agent, :__spectre_skills__, 0) do
-      Enum.filter(agent.__spectre_skills__(), & &1.module.__spectre_server__())
+    if function_exported?(agent, :__spectre_activity_mounts__, 0) do
+      Enum.filter(agent.__spectre_activity_mounts__(), & &1.module.__spectre_server__())
     else
       []
     end
@@ -41,16 +67,16 @@ defmodule Spectre.Server.Skills do
 
   @doc false
   @spec lookup(pid() | nil, term()) :: {:ok, pid()} | {:error, atom()}
-  def lookup(nil, _id), do: {:error, :skill_not_running}
+  def lookup(nil, _id), do: {:error, :activity_mount_not_running}
 
   def lookup(supervisor, id) do
     case Enum.find(Supervisor.which_children(supervisor), &(elem(&1, 0) == id)) do
       {^id, pid, _, _} when is_pid(pid) -> {:ok, pid}
-      nil -> {:error, :unknown_skill}
-      _ -> {:error, :skill_restarting}
+      nil -> {:error, :unknown_activity_mount}
+      _ -> {:error, :activity_mount_restarting}
     end
   catch
-    :exit, _ -> {:error, :skill_supervisor_unavailable}
+    :exit, _ -> {:error, :activity_mount_supervisor_unavailable}
   end
 
   @doc false
@@ -76,27 +102,32 @@ defmodule Spectre.Server.Skills do
       Spectre.Server.input(pid, input, opts)
     end
   catch
-    :exit, reason -> {:error, {:skill_unavailable, reason}}
+    :exit, reason -> {:error, {:activity_mount_unavailable, reason}}
   end
 
   @doc false
   @spec dispatch(pid() | nil, term(), binary(), term(), map() | nil) ::
-          {:delegated, map()} | {:error, term()} | {:skill_unknown, map()}
+          {:delegated, map()} | {:error, term()} | {:activity_mount_unknown, map()}
   def dispatch(supervisor, mount, invocation, input, dispatch) do
     with :ok <- validate_input(input),
          {:ok, pid} <- lookup(supervisor, mount),
          {:ok, interaction} <-
-           GenServer.call(pid, {Runtime, :skill_input, invocation, input, dispatch}, :infinity) do
-      {:delegated, %{skill: mount, interaction: interaction}}
+           GenServer.call(
+             pid,
+             {Runtime, :activity_mount_input, invocation, input, dispatch},
+             :infinity
+           ) do
+      {:delegated, %{activity_mount: mount, interaction: interaction}}
     end
   catch
-    :exit, reason -> {:skill_unknown, %{skill: mount, interaction: invocation, reason: reason}}
+    :exit, reason ->
+      {:activity_mount_unknown, %{activity_mount: mount, interaction: invocation, reason: reason}}
   end
 
   @doc false
   @spec authorize({Command.t(), term()}, map()) :: {Command.t(), term()}
   def authorize({%Command{kind: :propose, args: [operation, _]} = command, origin}, state) do
-    case Keyword.get(state.opts, :skill) do
+    case Keyword.get(state.opts, :activity_mount) do
       nil ->
         {command, origin}
 
@@ -109,7 +140,7 @@ defmodule Spectre.Server.Skills do
         else
           {%Command{
              kind: :tool_rejected,
-             args: [{:error, {:skill_operation_not_allowed, operation}}],
+             args: [{:error, {:activity_mount_operation_not_allowed, operation}}],
              opts: Keyword.put_new(command.opts, :on_result, :propose)
            }, origin}
         end
@@ -123,12 +154,12 @@ defmodule Spectre.Server.Skills do
   def routing(state, event) do
     routing = if event, do: event.routing, else: %{}
 
-    case Keyword.get(state.opts, :skill) do
+    case Keyword.get(state.opts, :activity_mount) do
       nil ->
         routing
 
       %{id: id, module: module} ->
-        scope = {:skill, id}
+        scope = {:activity_mount, id}
         route = Map.get(routing, :route) || %Spectre.Route{owner: module, scope: scope}
         Map.merge(routing, %{route: route, scope: scope})
     end
@@ -142,16 +173,28 @@ defmodule Spectre.Server.Skills do
 
   def local_key(key, _opts), do: key
 
-  @spec options(map(), Spectre.Skill.Mount.t()) :: keyword()
+  @spec options(map(), Spectre.Activity.Mount.t()) :: keyword()
   defp options(state, mount) do
     allowed = Keyword.get(mount.opts, :governed, Map.values(mount.bindings))
 
     unless is_list(allowed),
-      do: raise(ArgumentError, "Skill governed: must list host operation references")
+      do: raise(ArgumentError, "Activity governed: must list host operation references")
 
-    skill = %{id: mount.id, module: mount.module, governed: allowed, bindings: mount.bindings}
+    activity_mount = %{
+      id: mount.id,
+      module: mount.module,
+      governed: allowed,
+      bindings: mount.bindings
+    }
+
     checkpoint = checkpoint(Keyword.get(state.opts, :checkpoint), mount.id)
-    options = state.opts |> Keyword.get(:skill_options, %{}) |> Map.new() |> Map.get(mount.id, [])
+
+    options =
+      state.opts
+      |> Keyword.get(:activity_mount_options, %{})
+      |> Map.new()
+      |> Map.get(mount.id, [])
+
     options = Keyword.merge(mount.opts, Keyword.take(options, [:init_arg, :assigns]))
 
     state.opts
@@ -159,10 +202,10 @@ defmodule Spectre.Server.Skills do
     |> Keyword.put(:agent, state.agent)
     |> Keyword.put(:server, mount.module.__spectre_server__())
     |> Keyword.put(:consumer, state.runtime_pid)
-    |> Keyword.put(:skill_parent, {state.runtime_pid, state.control})
+    |> Keyword.put(:activity_mount_parent, {state.runtime_pid, state.control})
     |> Keyword.put(:session_generation, state.submission_epoch)
-    |> Keyword.put(:skill, skill)
-    |> Keyword.put(:runtime_scope, {:skill, mount.id})
+    |> Keyword.put(:activity_mount, activity_mount)
+    |> Keyword.put(:runtime_scope, {:activity_mount, mount.id})
     |> Keyword.put(:identity, state.identity)
     |> Keyword.put(
       :assigns,
@@ -188,7 +231,7 @@ defmodule Spectre.Server.Skills do
           opts
         else
           current = Spectre.Server.GAM.Managed.runtime_checkpoint(owner)
-          Keyword.put(opts, :checkpoint, checkpoint(current, opts[:skill].id))
+          Keyword.put(opts, :checkpoint, checkpoint(current, opts[:activity_mount].id))
         end
 
       nil ->
@@ -199,8 +242,10 @@ defmodule Spectre.Server.Skills do
   @spec checkpoint(term(), term()) :: term()
   @doc false
   def checkpoint(nil, _id), do: nil
-  def checkpoint({store, key}, id), do: {store, {:spectre_skill, key, id}}
-  def checkpoint({module, store, key}, id), do: {module, store, {:spectre_skill, key, id}}
+  def checkpoint({store, key}, id), do: {store, {:spectre_activity_mount, key, id}}
+
+  def checkpoint({module, store, key}, id),
+    do: {module, store, {:spectre_activity_mount, key, id}}
 
   @doc false
   @spec validate_input(term()) :: :ok | {:error, term()}

@@ -1,10 +1,10 @@
 defmodule Spectre.Server.PermissionDiagnosticsTest do
   use ExUnit.Case, async: true
   alias Spectre.Server.PermissionDiagnostics
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
 
   defmodule Agent do
-    def __spectre_skills__ do
+    def __spectre_activity_mounts__ do
       [
         %Mount{id: :mail, bindings: %{send: :send_email}},
         %Mount{id: :notes, bindings: %{save: :remember}, opts: [governed: [:search, :search]]},
@@ -24,7 +24,7 @@ defmodule Spectre.Server.PermissionDiagnosticsTest do
   end
 
   test "strict validation is opt-in and rejects mismatches before bootstrap" do
-    assert_raise ArgumentError, ~r/incompatible Skill operation permissions/, fn ->
+    assert_raise ArgumentError, ~r/incompatible Activity operation permissions/, fn ->
       PermissionDiagnostics.validate_options!(Agent,
         strict_permissions: true,
         gam: [operations: %{}]

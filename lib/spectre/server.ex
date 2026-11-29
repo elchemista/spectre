@@ -18,12 +18,12 @@ defmodule Spectre.Server do
   application's `:gam` options declare permitted operations and persistence;
   they cannot replace the kernel or its execution protocol.
 
-  Mounted Skill Servers run in independent GenServers with local state,
+  Mounted Activity Servers run in independent GenServers with local state,
   workers, streams, pending intentions and checkpoint keys. They automatically
   reuse the root's same GAM integration, Domain and authority ledger. Mount
   operation restrictions can only narrow the configured authority; provenance
-  identifies each Skill proposal, and consent cannot cross mounts or exact
-  presentations. See the Skills guide for concurrency and lifecycle behavior.
+  identifies each Activity proposal, and consent cannot cross mounts or exact
+  presentations. See the mounted Activities guide for concurrency and lifecycle behavior.
   """
   alias Spectre.Server.{Command, Context, Runtime}
   alias Spectre.Server.Registry, as: ServerRegistry
@@ -36,6 +36,8 @@ defmodule Spectre.Server do
   @typedoc "An Activity's logical identity and revision. Lifecycle events also carry an event ID."
   @type activity_identity :: %{
           optional(:event_id) => String.t(),
+          optional(:type) => activity_type(),
+          optional(:label) => String.t() | nil,
           ref: String.t(),
           key: atom() | nil,
           parent: String.t() | nil,
@@ -58,8 +60,6 @@ defmodule Spectre.Server do
   @doc "Adds request-specific policy to a governed proposal before GAM admission."
   @callback handle_action(map(), Context.t()) ::
               :default | :confirm | {:confirm, map()} | {:reject, term()}
-  @doc "Handles a lifecycle or output event forwarded from a mounted Skill."
-  @callback handle_skill(term(), term(), Context.t()) :: Context.t()
   @doc "Handles an Activity event on the root Server. Use the event identity to distinguish executions and revisions."
   @callback handle_activity(activity_identity(), term(), Context.t()) :: Context.t()
   @doc "Handles an external approval inbox event or delegates it to the default with `:default`."
@@ -115,7 +115,7 @@ defmodule Spectre.Server do
           reset: 1,
           reset: 2,
           status: 1,
-          skill_server: 2,
+          activity_server: 2,
           inspect: 1,
           inspect: 2,
           trace: 2,
@@ -166,7 +166,6 @@ defmodule Spectre.Server do
 
       def handle_result(tag, result, ctx), do: Spectre.Server.default_result(tag, result, ctx)
 
-      def handle_skill(_skill, _event, ctx), do: no_response(ctx)
       def handle_activity(_identity, _event, ctx), do: ctx
 
       def handle_call(request, _from, ctx),
@@ -187,7 +186,6 @@ defmodule Spectre.Server do
                      handle_flow: 3,
                      handle_pending: 3,
                      handle_result: 3,
-                     handle_skill: 3,
                      handle_activity: 3,
                      handle_call: 3,
                      handle_cast: 2,
@@ -247,7 +245,7 @@ defmodule Spectre.Server do
     do: GenServer.call(server, {Runtime, :recover_storage, decision})
 
   @doc """
-  Starts a fresh agent session, including mounted Skills and its GAM Domain.
+  Starts a fresh agent session, including mounted ActivityMounts and its GAM Domain.
 
   Keeps the root PID, name, identity and configuration. Application state is
   initialized from the original startup defaults: `terminate(:reset, context)`
@@ -319,8 +317,8 @@ defmodule Spectre.Server do
     cond do
       Enum.any?(
         [
-          :skill,
-          :skill_parent,
+          :activity_mount,
+          :activity_mount_parent,
           :runtime_scope,
           :activity,
           :managed_attachment,
@@ -422,7 +420,7 @@ defmodule Spectre.Server do
 
   A successful submission returns its interaction ID. Replies are sent to
   the configured consumer. Pass a string, a map with input fields or a
-  `Spectre.Input` struct. Use `skill: id` for a mounted Skill.
+  `Spectre.Input` struct. Use `activity: id` for a mounted Activity.
 
   To answer an owned wait explicitly, pass `pending: {id, revision}` from its
   `:waiting_input` event. Add `activity: ref` for a wait opened by an Activity.
@@ -434,16 +432,16 @@ defmodule Spectre.Server do
   @spec input(GenServer.server(), term(), keyword()) :: {:ok, binary()} | {:error, term()}
   def input(server, input, opts \\ [])
 
-  def input(server, input, skill: id) do
+  def input(server, input, activity: id) when is_atom(id) do
     GenServer.call(server, {Runtime, :transport_input, id, input, []})
   catch
-    :exit, reason -> {:error, {:skill_unavailable, reason}}
+    :exit, reason -> {:error, {:activity_mount_unavailable, reason}}
   end
 
-  def input(server, input, skill: id, pending: pending),
+  def input(server, input, activity: id, pending: pending) when is_atom(id),
     do: targeted_pending_input(server, id, input, pending)
 
-  def input(server, input, pending: pending, skill: id),
+  def input(server, input, pending: pending, activity: id) when is_atom(id),
     do: targeted_pending_input(server, id, input, pending)
 
   def input(server, input, opts), do: GenServer.call(server, {Runtime, :input, input, opts})
@@ -453,7 +451,7 @@ defmodule Spectre.Server do
   defp targeted_pending_input(server, id, input, pending) do
     GenServer.call(server, {Runtime, :transport_input, id, input, [pending: pending]})
   catch
-    :exit, reason -> {:error, {:skill_unavailable, reason}}
+    :exit, reason -> {:error, {:activity_mount_unavailable, reason}}
   end
 
   @doc "Cancels the current turn or foreground wait. Use `cancel_activity/3` for an Activity."
@@ -475,14 +473,14 @@ defmodule Spectre.Server do
   def deliver(server, event_id, tag, result, opts \\ []),
     do: GenServer.call(server, {Runtime, :deliver, event_id, tag, result, opts}, :infinity)
 
-  @doc "Returns a mounted Skill's supervised runtime for native OTP calls or inspection."
-  @spec skill_server(GenServer.server(), term()) :: {:ok, pid()} | {:error, term()}
-  def skill_server(server, id), do: GenServer.call(server, {Runtime, :skill_server, id})
+  @doc "Returns a mounted Activity's supervised runtime for native OTP calls or inspection."
+  @spec activity_server(GenServer.server(), term()) :: {:ok, pid()} | {:error, term()}
+  def activity_server(server, id), do: GenServer.call(server, {Runtime, :activity_server, id})
 
-  @doc "Delegates input to a mounted Skill; acceptance returns through on_result, output through handle_skill/3."
+  @doc "Delegates input to a mounted Activity; acceptance returns through on_result, output through handle_activity/3."
   @spec delegate(Context.t(), term(), term(), keyword()) :: Context.t()
-  def delegate(ctx, skill, input, opts \\ []),
-    do: command(ctx, :delegate, [skill, input], opts)
+  def delegate(ctx, activity_mount, input, opts \\ []),
+    do: command(ctx, :delegate, [activity_mount, input], opts)
 
   @doc "Returns the agent module, its optional subject reference and whether the caller is its consumer."
   @spec identity(GenServer.server()) :: %{
@@ -555,21 +553,21 @@ defmodule Spectre.Server do
   @doc """
   Submits an authenticated consumer decision for one exact presentation.
 
-  Pass the mount name for a Skill, or `nil` for the Root or an Activity. A
+  Pass the mount name for an Activity, or `nil` for the Root or an Activity. A
   relay timeout returns `{:error, :decision_outcome_unknown}` because the
   target may still process the decision. Observe its pending or governed
   outcome before sending another decision.
   """
   @spec decide(GenServer.server(), atom() | nil, String.t(), :confirm | :reject) ::
           {:ok, String.t()} | {:error, term()}
-  def decide(server, skill, presentation_ref, decision),
-    do: GenServer.call(server, {Runtime, :decide, skill, presentation_ref, decision})
+  def decide(server, activity_mount, presentation_ref, decision),
+    do: GenServer.call(server, {Runtime, :decide, activity_mount, presentation_ref, decision})
 
   @doc "Returns the authoritative managed GAM projection, without exposing its Scope."
   @spec gam_view(GenServer.server()) :: {:ok, map()} | {:error, term()}
   def gam_view(server), do: GenServer.call(server, {Runtime, :gam_view})
 
-  @doc "Returns a redacted durable operational snapshot to the configured consumer. Use skill: id for a mounted Skill."
+  @doc "Returns a redacted durable operational snapshot to the configured consumer. Use activity_mount: id for a mounted Activity."
   @spec inspect(GenServer.server(), keyword()) :: {:ok, map()} | {:error, term()}
   def inspect(server, opts \\ []),
     do: GenServer.call(server, {Runtime, :diagnostics, :operational, opts})
@@ -691,6 +689,11 @@ defmodule Spectre.Server do
   def start_activity(ctx, type, args, opts \\ []),
     do: command(ctx, :start_activity, [type, args], opts)
 
+  @doc "Starts a fresh execution of a failed, restartable Activity with its original arguments and tool scope."
+  @spec restart_activity(Context.t(), String.t(), keyword()) :: Context.t()
+  def restart_activity(%Context{} = ctx, ref, opts \\ []),
+    do: command(ctx, :restart_activity, [ref], opts)
+
   @doc """
   Signals an Activity by its reference or logical key.
 
@@ -745,6 +748,11 @@ defmodule Spectre.Server do
       do: {:error, :activity_control_requires_context},
       else: GenServer.call(server, request)
   end
+
+  @doc "Sends a portable application message to the owning Server through handle_activity/3."
+  @spec message_parent(Context.t(), term()) :: Context.t()
+  def message_parent(%Context{activity: %{}} = ctx, payload),
+    do: command(ctx, :message_parent, [payload], [])
 
   @doc false
   @spec complete_activity(Context.t(), term()) :: Context.t()

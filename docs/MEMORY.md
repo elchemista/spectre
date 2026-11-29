@@ -20,13 +20,13 @@ An Activity has separate assigns. Pass the relevant facts explicitly in the
 start arguments, or let it recall through a tool allowed by its scope.
 [Open-chat example](../README.md#open-chat-with-directive-missions).
 
-Mounted Skill Servers use the root's same automatic GAM Domain and authority
+Mounted Activity Servers use the root's same automatic GAM Domain and authority
 ledger, while each keeps its own assigns, conversation, pending intentions and
 checkpoint. Sharing GAM does not automatically merge conversations or memory
 partitions: the installed memory policy determines what each query can recall.
 Writes must satisfy root operation authority and mount `governed:` restrictions;
 each exact presentation needs its own decision. Email consent never authorizes
-a later memory save. See [Skills](SKILLS.md) and the [two-Skill demo](DEMO.md).
+a later memory save. See [mounted Activities](ACTIVITY_MOUNTS.md) and the [two-Activity demo](DEMO.md).
 
 ## Explicit recall and governed writes
 

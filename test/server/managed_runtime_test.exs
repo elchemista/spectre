@@ -273,7 +273,9 @@ defmodule Spectre.Server.ManagedRuntimeTest do
                Server.start_link(agent: Agent, gam: replacement)
     end
 
-    assert {:error, :reserved_server_options} = Server.start_link(agent: Agent, skill: %{})
+    assert {:error, :reserved_server_options} =
+             Server.start_link(agent: Agent, activity_mount: %{})
+
     assert {:error, :invalid_server_identity} = Server.start_link(agent: Agent, identity: "user")
 
     assert {:error, :invalid_server_submitters} =
@@ -1008,7 +1010,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
       routing: %{},
       input: Spectre.Input.new("resume"),
       command_id: "manual-resume-policy",
-      skill: nil,
+      activity_mount: nil,
       interaction: nil
     }
 

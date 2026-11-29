@@ -86,7 +86,7 @@ defmodule SpectreDataDrivenExecutionTest do
   alias Spectre.Execution.Program
   alias Spectre.Prompt.Fragment
   alias Spectre.Prompt.Materializer, as: PromptMaterializer
-  alias Spectre.Skill.Definition, as: SkillDefinition
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias SpectreDataDrivenExecutionTest.Agent
   alias SpectreDataDrivenExecutionTest.Operations
 
@@ -152,7 +152,7 @@ defmodule SpectreDataDrivenExecutionTest do
     assert restored.digest == program.digest
   end
 
-  test "deep runtime Work data is rejected without crashing Skill ingestion" do
+  test "deep runtime Work data is rejected without crashing Activity ingestion" do
     expression =
       Enum.reduce(1..200, {:fixed, "leaf"}, fn _depth, nested ->
         %{kind: :list, items: [nested]}
@@ -167,24 +167,24 @@ defmodule SpectreDataDrivenExecutionTest do
     }
 
     assert {:error, {:invalid_runtime_work, 0, {:execution_expression_depth_exceeded, 48}}} =
-             SkillDefinition.new(%{
-               id: :deep_skill,
+             ActivityDefinition.new(%{
+               id: :deep_activity_mount,
                publisher_ref: "host:depth-test",
                works: [program]
              })
   end
 
-  test "a canonical Skill revalidates its exact Work and operation requirements on load" do
-    definition = runtime_skill(loop_program())
-    canonical = SkillDefinition.canonical(definition)
+  test "a canonical Activity revalidates its exact Work and operation requirements on load" do
+    definition = runtime_activity_mount(loop_program())
+    canonical = ActivityDefinition.canonical(definition)
 
     assert {:ok, encoded} = Canonical.encode(canonical)
     assert {:ok, decoded} = Canonical.decode(encoded)
-    assert {:ok, restored} = SkillDefinition.from_canonical(decoded)
-    assert [program] = SkillDefinition.works(restored)
+    assert {:ok, restored} = ActivityDefinition.from_canonical(decoded)
+    assert [program] = ActivityDefinition.works(restored)
     assert program.digest == loop_program().digest
 
-    assert MapSet.new(SkillDefinition.operation_refs(restored)) ==
+    assert MapSet.new(ActivityDefinition.operation_refs(restored)) ==
              MapSet.new(["continue", "echo"])
 
     execution = component(decoded, :execution)
@@ -195,17 +195,18 @@ defmodule SpectreDataDrivenExecutionTest do
       end)
 
     assert {:error,
-            {:invalid_canonical_skill_work, 0,
+            {:invalid_canonical_activity_mount_work, 0,
              {:execution_program_digest_mismatch, _declared, _actual}}} =
-             SkillDefinition.from_canonical(tampered)
+             ActivityDefinition.from_canonical(tampered)
 
     smuggled_handler =
       rewrite_component(decoded, :routing, fn payload ->
         update_in(payload, [:rules, Access.at(0), :handler], &Map.put(&1, :controller_ref, Agent))
       end)
 
-    assert {:error, {:invalid_skill_handler, 0, :unknown_runtime_skill_handler_fields}} =
-             SkillDefinition.from_canonical(smuggled_handler)
+    assert {:error,
+            {:invalid_activity_mount_handler, 0, :unknown_runtime_activity_mount_handler_fields}} =
+             ActivityDefinition.from_canonical(smuggled_handler)
 
     assert execution.schema_ref == "spectre.definition.execution/1"
     assert execution.criticality == :must_understand
@@ -552,7 +553,7 @@ defmodule SpectreDataDrivenExecutionTest do
     assert {:error, {:invalid_prompt_materialization_context, :list}} =
              PromptMaterializer.render(fragment, "honest", [])
 
-    assert {:error, {:invalid_skill_input, :other}} =
+    assert {:error, {:invalid_activity_mount_input, :other}} =
              PromptMaterializer.render(fragment, fn -> :not_data end, %{audience: :operator})
   end
 
@@ -625,13 +626,13 @@ defmodule SpectreDataDrivenExecutionTest do
     })
   end
 
-  defp runtime_skill(program, opts \\ []) do
+  defp runtime_activity_mount(program, opts \\ []) do
     program
-    |> runtime_skill_attrs(opts)
-    |> SkillDefinition.new!()
+    |> runtime_activity_mount_attrs(opts)
+    |> ActivityDefinition.new!()
   end
 
-  defp runtime_skill_attrs(program, opts) do
+  defp runtime_activity_mount_attrs(program, opts) do
     route = Keyword.get(opts, :route, "run")
 
     fragments =
@@ -649,7 +650,7 @@ defmodule SpectreDataDrivenExecutionTest do
       end
 
     %{
-      id: "execution-skill-#{program.id}",
+      id: "execution-activity_mount-#{program.id}",
       declared_version: 1,
       publisher_ref: "host:data-execution-test",
       applicability: %{

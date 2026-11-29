@@ -17,19 +17,19 @@ satellite adapters. Existing application effects still require an explicit audit
 
 For your first Server, [run the mail walkthrough](HANDLER_WALKTHROUGH.md). For an existing Server, [look up the event that calls your handler](SERVER_CALLBACKS.md). A direct reply reaches the consumer. An asynchronous command can resume in `handle_result/3`. A foreground wait declared by the Server can take the next input in `handle_pending/3`.
 
-## Skill Servers share the root's automatic GAM
+## Activity Servers share the root's automatic GAM
 
-`Spectre.Skill, server: MyApp.SkillServer` gives a mount its own GenServer and
+`Spectre.Activity, server: MyApp.ActivityServer` gives a mount its own GenServer and
 ordinary Server callbacks. It keeps local state, workers, streams, pending
 intentions and a separate checkpoint key. The root automatically supplies its
-existing GAM connection, identity and shared authority ledger; the Skill does
+existing GAM connection, identity and shared authority ledger; the Activity does
 not start another Domain or implement a Host.
 
-Skills can run concurrently while the shared kernel orders admission. Effects
+Mounted Activities can run concurrently while the shared kernel orders admission. Effects
 must satisfy both the root's configured operations and the mount's `governed:`
-allowlist. Proposal provenance identifies the Skill. Consent targets that mount
+allowlist. Proposal provenance identifies the Activity. Consent targets that mount
 and its exact presentation; expiry records lifecycle facts without erasing a
-Duty. See [Skills](SKILLS.md) for the complete shared/local ownership table and
+Duty. See [mounted Activities](ACTIVITY_MOUNTS.md) for the complete shared/local ownership table and
 confirmation example.
 
 ## Root Server example
@@ -763,7 +763,7 @@ The configured consumer resets the root through `Spectre.Server.reset/2`:
 
 The root PID, registered name, identity and configuration remain stable. Reset
 clears conversation history, assigns, private state, queued input, pending waits
-and old continuations; mounted Skill processes restart, so their PIDs change.
+and old continuations; mounted Activity processes restart, so their PIDs change.
 The root runs `terminate(:reset, context)` and initializes again from the original
 startup defaults through `init/2`. Release application-owned timers, monitors,
 workers and other resources in the termination callback; dropping a private
@@ -780,7 +780,7 @@ session. Reset does not merge those histories or erase external effects.
 
 The call returns after activation and initialization. `timeout:` bounds reset
 work and defaults to 30,000 milliseconds. Unresolved governed work returns
-`{:error, :reset_busy}`; reconcile it before resetting. Reset a Skill through its
+`{:error, :reset_busy}`; reconcile it before resetting. Reset an Activity through its
 root. Successful reset emits
 `{Spectre.Server, server, {:reset, %{session: token, previous_domain: old, domain: new}}}`.
 

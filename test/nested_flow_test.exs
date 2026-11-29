@@ -296,7 +296,7 @@ defmodule NestedFlowTest do
             end
           end
           """,
-          prompt_root: "test/fixtures/skill_inject/skill"
+          prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
         )
 
       input = Input.new("nested scope")

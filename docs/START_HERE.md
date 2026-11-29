@@ -24,7 +24,7 @@ the host declares consequential. Existing 0.3 applications start with
 | Combine open chat with supervised work | [Chat and Directive](../README.md#open-chat-with-directive-missions), [Activities](AGENT_SERVER.md#run-a-background-activity), [Runnable examples](EXAMPLES.md) |
 | Add your billing client | [Read a draft and issue it after approval](CUSTOM_STACK_TOOLS.md) |
 | Author a reusable library or install a package | [Integration API](STACK.md#typed-package-integrations), [Stack tools](STACK_TOOLS.md), [Integration boundaries](INTEGRATIONS.md) |
-| Run reusable Skill servers | [Skills](SKILLS.md) |
+| Run reusable Activity servers | [mounted Activities](ACTIVITY_MOUNTS.md) |
 | Prepare and confirm operations | [Actions](ACTIONS.md), [Pending lifecycle](PENDING_LIFECYCLE.md) |
 | Ask a human through another agent | [External approval](EXTERNAL_APPROVALS.md) |
 | Store history and application content | [Domain storage](DOMAIN_STORAGE.md), [Payload storage](PAYLOAD_STORAGE.md), [Memory](MEMORY.md) |

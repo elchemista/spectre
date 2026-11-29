@@ -44,8 +44,8 @@ defmodule Spectre.ServerRoutingReviewTest.UnavailablePipeline do
     do: {:ok, Spectre.Router.Context.put_error(context, {:error, :custom_pipeline_unavailable})}
 end
 
-defmodule Spectre.ServerRoutingReviewTest.Skill do
-  use Spectre.Skill
+defmodule Spectre.ServerRoutingReviewTest.Activity do
+  use Spectre.Activity, routes: true
 
   flow :billing do
     on(:invoice)
@@ -171,7 +171,7 @@ defmodule Spectre.ServerRoutingReviewTest do
           on :pricing
         end
       end
-      skill Spectre.ServerRoutingReviewTest.Skill, as: :accounts
+      activity Spectre.ServerRoutingReviewTest.Activity, as: :accounts
       """)
 
     json =
@@ -181,7 +181,7 @@ defmodule Spectre.ServerRoutingReviewTest do
     keys = Map.new(routes, &{&1["intent"], &1["dispatch"]})
     assert keys["cancel"] == "{nil, :cancel}"
     assert keys["pricing"] == "{[:support, :billing], :pricing}"
-    assert keys["invoice"] == "{{{:skill, :accounts}, :billing}, :invoice}"
+    assert keys["invoice"] == "{{{:activity_mount, :accounts}, :billing}, :invoice}"
   end
 
   test "legacy cache false keeps custom adapter routing for exact and semantic lookup" do

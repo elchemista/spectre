@@ -17,7 +17,7 @@ A local registry is not a distributed placement or ownership protocol. The host
 must ensure exclusive ownership of each durable namespace and provide fencing
 appropriate to its database and deployment topology. Independent agents require
 distinct identities, Domains and checkpoint namespaces. A Root shares its
-GAM Domain with its mounted Skills and started Activities.
+GAM Domain with its mounted Activities and started Activities.
 
 A supervised replacement Root can reattach to the live Managed GAM owner on the
 same node. `gam: [shutdown_timeout: milliseconds]` bounds that owner's wait

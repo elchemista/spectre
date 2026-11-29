@@ -144,10 +144,10 @@ defmodule SpectreTurnCoreErgonomicsTest do
       end
     end
 
-    test "skills cannot declare before_action guards" do
-      assert_raise ArgumentError, ~r/skill_before_action_not_supported/, fn ->
-        defmodule BadGuardSkill do
-          use Spectre.Skill
+    test "activity_mounts cannot declare before_action guards" do
+      assert_raise ArgumentError, ~r/activity_mount_before_action_not_supported/, fn ->
+        defmodule BadGuardActivity do
+          use Spectre.Activity, routes: true
           requires_action(:anything, mode: :read)
           before_action(:anything, run: {SpectreTurnCoreErgonomicsTest.Guards, :veto})
         end

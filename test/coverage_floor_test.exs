@@ -11,9 +11,9 @@ defmodule SpectreCoverageFloorTest.BasicAgent do
   def pong(_input, _ctx), do: "pong"
 end
 
-defmodule SpectreCoverageFloorTest.BasicSkill do
+defmodule SpectreCoverageFloorTest.BasicActivity do
   @moduledoc false
-  use Spectre.Skill
+  use Spectre.Activity, routes: true
 end
 
 defmodule SpectreCoverageFloorTest.UnknownStackAgent do
@@ -709,7 +709,7 @@ defmodule SpectreCoverageFloorTest do
     ref = AgentRef.new(SpectreCoverageFloorTest.BasicAgent)
     assert ^ref = AgentRef.new(ref)
 
-    assert_raise ArgumentError, fn -> AgentRef.new(SpectreCoverageFloorTest.BasicSkill) end
+    assert_raise ArgumentError, fn -> AgentRef.new(SpectreCoverageFloorTest.BasicActivity) end
 
     assert_raise ArgumentError, fn ->
       AgentRef.new(SpectreCoverageFloorTest.BasicAgent, id: self())

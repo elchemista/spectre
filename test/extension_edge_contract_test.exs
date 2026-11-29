@@ -260,7 +260,7 @@ defmodule SpectreExtensionEdgeContractTest do
       compile_module("WrongOwner", """
       Module.register_attribute(__MODULE__, :spectre_extensions, accumulate: true)
       Module.register_attribute(__MODULE__, :spectre_kind, persist: true)
-      @spectre_kind :skill
+      @spectre_kind :activity
       Spectre.Extension.register!(__MODULE__, #{inspect(NoCallbacks)})
       """)
     end

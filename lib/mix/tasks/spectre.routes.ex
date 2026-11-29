@@ -1,13 +1,13 @@
 defmodule Mix.Tasks.Spectre.Routes do
   @moduledoc """
-  Displays an Agent's resolved routing destinations, including mounted Skills.
+  Displays an Agent's resolved routing destinations, including mounted ActivityMounts.
 
       mix spectre.routes MyApp.SupportAgent
       mix spectre.routes MyApp.SupportAgent --json
 
   This reports declared destinations. Arbitrary Elixir guards in a Server's
   callbacks still require behavior tests; the task does not claim static
-  coverage of every possible callback clause. A mounted Skill names its own
+  coverage of every possible callback clause. A mounted Activity names its own
   Server when bound, or inherits the root Server otherwise.
   """
   use Mix.Task

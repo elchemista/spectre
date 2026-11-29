@@ -30,7 +30,7 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
   alias Spectre.Execution.Program
   alias Spectre.Extension.Mount, as: ExtensionMount
   alias Spectre.Prompt.Operation
-  alias Spectre.Skill.Definition, as: SkillDefinition
+  alias Spectre.Activity.Definition, as: ActivityDefinition
 
   alias SpectreCoreDefinitionContractCoverageTest.Agent
 
@@ -165,19 +165,21 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
     assert_invalid(definition(extensions: :bad), "invalid_extensions")
 
     assert_invalid(
-      definition(kind: :skill, extensions: [extension]),
-      "skills_cannot_mount_extensions"
+      definition(kind: :activity_mount, extensions: [extension]),
+      "activity_mounts_cannot_mount_extensions"
     )
 
     action_requirement = %{kind: :action, name: :lookup, mode: :read}
 
-    assert Validator.validate!(definition(kind: :skill, requirements: [action_requirement]))
+    assert Validator.validate!(
+             definition(kind: :activity_mount, requirements: [action_requirement])
+           )
 
     operation_rule = %{label: :LOOKUP, handler: {:operation, :lookup, []}}
 
     assert_invalid(
-      definition(kind: :skill, rules: [operation_rule]),
-      "Skill operation :lookup must be declared"
+      definition(kind: :activity_mount, rules: [operation_rule]),
+      "Activity operation :lookup must be declared"
     )
 
     assert_invalid(
@@ -186,22 +188,26 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
     )
   end
 
-  test "runtime Skill canonical loading rejects forged execution contracts" do
-    definition = execution_skill()
-    canonical = SkillDefinition.canonical(definition)
+  test "runtime Activity canonical loading rejects forged execution contracts" do
+    definition = execution_activity_mount()
+    canonical = ActivityDefinition.canonical(definition)
 
-    assert {:error, {:unknown_skill_work, :missing}} =
-             SkillDefinition.work(definition, :missing)
+    assert {:error, {:unknown_activity_mount_work, :missing}} =
+             ActivityDefinition.work(definition, :missing)
 
-    assert {:error, {:unknown_skill_work, 42}} = SkillDefinition.work(definition, 42)
+    assert {:error, {:unknown_activity_mount_work, 42}} = ActivityDefinition.work(definition, 42)
 
     assert {:error, {:invalid_runtime_works, :other}} =
-             SkillDefinition.new(%{id: :invalid_works, publisher_ref: "host:test", works: :bad})
+             ActivityDefinition.new(%{
+               id: :invalid_works,
+               publisher_ref: "host:test",
+               works: :bad
+             })
 
-    [program] = SkillDefinition.works(definition)
+    [program] = ActivityDefinition.works(definition)
 
     assert {:error, {:duplicate_runtime_work, "contract_work"}} =
-             SkillDefinition.new(%{
+             ActivityDefinition.new(%{
                id: :duplicate_works,
                publisher_ref: "host:test",
                works: [Program.to_data(program), Program.to_data(program)]
@@ -209,14 +215,15 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
 
     for {update, expected} <- [
           {&%{&1 | schema_ref: "spectre.definition.execution/999"},
-           {:invalid_skill_execution_schema_ref, "spectre.definition.execution/999"}},
-          {&%{&1 | criticality: :advisory}, {:invalid_skill_execution_criticality, :advisory}},
-          {&%{&1 | payload: []}, {:invalid_skill_execution_payload, :list}},
+           {:invalid_activity_mount_execution_schema_ref, "spectre.definition.execution/999"}},
+          {&%{&1 | criticality: :advisory},
+           {:invalid_activity_mount_execution_criticality, :advisory}},
+          {&%{&1 | payload: []}, {:invalid_activity_mount_execution_payload, :list}},
           {&%{&1 | payload: Map.put(&1.payload, :extra, true)},
-           :unknown_skill_execution_payload_fields}
+           :unknown_activity_mount_execution_payload_fields}
         ] do
       forged = rewrite_component(canonical, :execution, update)
-      assert {:error, ^expected} = SkillDefinition.from_canonical(forged)
+      assert {:error, ^expected} = ActivityDefinition.from_canonical(forged)
     end
 
     undeclared_operation =
@@ -225,7 +232,7 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
       end)
 
     assert {:error, {:undeclared_execution_operation_ref, "contract_work", "lookup"}} =
-             SkillDefinition.from_canonical(undeclared_operation)
+             ActivityDefinition.from_canonical(undeclared_operation)
 
     unsupported_handler =
       rewrite_component(canonical, :routing, fn component ->
@@ -243,20 +250,22 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
         %{component | payload: %{component.payload | rules: [rule]}}
       end)
 
-    assert {:error, {:invalid_skill_handler, 0, {:unsupported_runtime_skill_handler, :custom}}} =
-             SkillDefinition.from_canonical(unsupported_handler)
+    assert {:error,
+            {:invalid_activity_mount_handler, 0,
+             {:unsupported_runtime_activity_mount_handler, :custom}}} =
+             ActivityDefinition.from_canonical(unsupported_handler)
 
     invalid_applicability =
       rewrite_component(canonical, :applicability, fn component ->
         %{component | payload: %{component.payload | declared: []}}
       end)
 
-    assert {:error, {:invalid_canonical_skill_applicability, []}} =
-             SkillDefinition.from_canonical(invalid_applicability)
+    assert {:error, {:invalid_canonical_activity_mount_applicability, []}} =
+             ActivityDefinition.from_canonical(invalid_applicability)
   end
 
-  test "runtime Skill revalidates prompt evidence referenced by Work programs" do
-    canonical = inference_skill() |> SkillDefinition.canonical()
+  test "runtime Activity revalidates prompt evidence referenced by Work programs" do
+    canonical = inference_activity_mount() |> ActivityDefinition.canonical()
 
     renamed_prompt =
       rewrite_component(canonical, :prompt_fragments, fn component ->
@@ -265,7 +274,7 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
       end)
 
     assert {:error, {:unknown_execution_prompt_ref, "prompt_contract_work", "prompt"}} =
-             SkillDefinition.from_canonical(renamed_prompt)
+             ActivityDefinition.from_canonical(renamed_prompt)
 
     invalid_enum =
       rewrite_component(canonical, :prompt_fragments, fn component ->
@@ -274,37 +283,37 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
       end)
 
     assert {:error,
-            {:invalid_canonical_skill_prompt_fragment, 0,
-             {:invalid_runtime_skill_enum, 42, _allowed}}} =
-             SkillDefinition.from_canonical(invalid_enum)
+            {:invalid_canonical_activity_mount_prompt_fragment, 0,
+             {:invalid_runtime_activity_mount_enum, 42, _allowed}}} =
+             ActivityDefinition.from_canonical(invalid_enum)
   end
 
-  test "runtime Skill routes reject code-shaped and nonportable Work references" do
-    attrs = execution_skill_attrs()
+  test "runtime Activity routes reject code-shaped and nonportable Work references" do
+    attrs = execution_activity_mount_attrs()
     [flow] = attrs.flows
     [route] = flow.routes
 
     for {work, expected} <- [
-          {__MODULE__, {:runtime_skill_code_reference_forbidden, :work_ref}},
-          {nil, {:invalid_runtime_skill_name, :work_ref, nil}},
-          {:missing, {:unknown_runtime_skill_work, :missing}}
+          {__MODULE__, {:runtime_activity_mount_code_reference_forbidden, :work_ref}},
+          {nil, {:invalid_runtime_activity_mount_name, :work_ref, nil}},
+          {:missing, {:unknown_runtime_activity_mount_work, :missing}}
         ] do
       forged_route = %{route | handler: {:work, work}}
 
       assert {:error, {:invalid_runtime_flow, 0, {:invalid_runtime_route, 0, ^expected}}} =
                attrs
                |> Map.put(:flows, [%{flow | routes: [forged_route]}])
-               |> SkillDefinition.new()
+               |> ActivityDefinition.new()
     end
 
     operation_route = %{route | handler: {:operation, self()}}
 
     assert {:error,
             {:invalid_runtime_flow, 0,
-             {:invalid_runtime_route, 0, {:undeclared_runtime_skill_operation, _pid}}}} =
+             {:invalid_runtime_route, 0, {:undeclared_runtime_activity_mount_operation, _pid}}}} =
              attrs
              |> Map.put(:flows, [%{flow | routes: [operation_route]}])
-             |> SkillDefinition.new()
+             |> ActivityDefinition.new()
   end
 
   defp definition(overrides) do
@@ -344,9 +353,9 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
     })
   end
 
-  defp execution_skill_attrs do
+  defp execution_activity_mount_attrs do
     %{
-      id: :contract_skill,
+      id: :contract_activity_mount,
       publisher_ref: "host:contract-coverage",
       operation_refs: [:lookup],
       works: [Program.to_data(execution_program())],
@@ -366,9 +375,9 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
     }
   end
 
-  defp execution_skill, do: execution_skill_attrs() |> SkillDefinition.new!()
+  defp execution_activity_mount, do: execution_activity_mount_attrs() |> ActivityDefinition.new!()
 
-  defp inference_skill do
+  defp inference_activity_mount do
     program =
       Program.new!(%{
         id: :prompt_contract_work,
@@ -387,8 +396,8 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
         ]
       })
 
-    SkillDefinition.new!(%{
-      id: :prompt_contract_skill,
+    ActivityDefinition.new!(%{
+      id: :prompt_contract_activity_mount,
       publisher_ref: "host:contract-coverage",
       prompt_budget: 32,
       prompt_fragments: [%{id: :prompt, content: "Safe {{input.text}}", token_cap: 8}],

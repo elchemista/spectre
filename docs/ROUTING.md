@@ -230,7 +230,7 @@ end
 
 Interrupt rules are prioritized, then current-flow/current-scope rules, then
 remaining routes. Current flow prioritization does not hide other topics.
-Nested flows and mounted Skills keep their complete callback path and scope.
+Nested flows and mounted Activities keep their complete callback path and scope.
 Label-only providers exclude ambiguous duplicate labels; native adapters can
 identify rules by scoped refs. No provider can create an undeclared handler.
 

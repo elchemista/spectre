@@ -296,7 +296,7 @@ defmodule Spectre.Prompt.Materializer do
     {:ok, Input.new(input)}
   rescue
     _error in [ArgumentError, Protocol.UndefinedError] ->
-      {:error, {:invalid_skill_input, shape(input)}}
+      {:error, {:invalid_activity_mount_input, shape(input)}}
   end
 
   @spec get(map(), atom(), term()) :: term()

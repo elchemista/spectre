@@ -268,12 +268,12 @@ defmodule Spectre.ServerAgentTest do
     assert {:ok, {:support, :UNKNOWN}, _metadata} = Router.route(unknown, "hello")
   end
 
-  test "Skill dispatch retains mount scope" do
-    skill = Module.concat(__MODULE__, "Skill#{System.unique_integer([:positive])}")
+  test "Activity dispatch retains mount scope" do
+    activity_mount = Module.concat(__MODULE__, "Activity#{System.unique_integer([:positive])}")
 
     Code.compile_string("""
-    defmodule #{inspect(skill)} do
-      use Spectre.Skill
+    defmodule #{inspect(activity_mount)} do
+      use Spectre.Activity, routes: true
       flow :billing do
         on :invoice, regex: ~r/^invoice$/
       end
@@ -283,10 +283,11 @@ defmodule Spectre.ServerAgentTest do
     agent =
       compile_agent("""
       router strategies: [:regex]
-      skill #{inspect(skill)}, as: :accounts
+      activity #{inspect(activity_mount)}, as: :accounts
       """)
 
-    assert {:ok, {{{:skill, :accounts}, :billing}, :invoice}, %{scope: {:skill, :accounts}}} =
+    assert {:ok, {{{:activity_mount, :accounts}, :billing}, :invoice},
+            %{scope: {:activity_mount, :accounts}}} =
              Router.route(agent, "invoice")
   end
 

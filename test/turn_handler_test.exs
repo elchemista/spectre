@@ -163,12 +163,12 @@ defmodule SpectreTurnHandlerTest do
       """)
     end
 
-    skill = Module.concat(__MODULE__, "Skill#{System.unique_integer([:positive])}")
+    activity_mount = Module.concat(__MODULE__, "Activity#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/skill_cannot_configure_agent_infrastructure/, fn ->
+    assert_raise ArgumentError, ~r/activity_mount_cannot_configure_agent_infrastructure/, fn ->
       Code.compile_string("""
-      defmodule #{inspect(skill)} do
-        use Spectre.Skill
+      defmodule #{inspect(activity_mount)} do
+        use Spectre.Activity, routes: true
         turn_handler SpectreTurnHandlerTest.First
       end
       """)

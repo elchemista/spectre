@@ -1,7 +1,7 @@
 # Stack, Agent, Server and GAM
 
 Spectre's AgentServer separates capability declarations, conversation and
-authority. One Root coordinates the conversation. It can run reusable Skill
+authority. One Root coordinates the conversation. It can run reusable Activity
 mounts and start independent Activities under the same Managed GAM Domain.
 
 ## Responsibilities
@@ -11,7 +11,7 @@ mounts and start independent Activities under the same Managed GAM Domain.
 | `Spectre.Stack` | Installed packages, immutable tool and provider bindings, reusable Flow definitions, Activity types and resource declarations. |
 | `Spectre.Agent` | Router strategies, selectable flows, classifiers and dataset settings. An Agent without installed capabilities can omit its Stack. |
 | `Spectre.Flow.Port` | Reusable, exposed routes and their result callbacks. A Flow runs inside the conversation owner. |
-| `Spectre.Skill` | Reusable scoped routes and an optional mounted Server with its own state. |
+| `Spectre.Activity` | Reusable scoped routes and an optional mounted Server with its own state. |
 | Application `Spectre.Server` module | Conversation and OTP callback implementations. The provided Context carries state and requested commands. |
 | `Spectre.Server.Runtime` | OTP owner, command outbox, workers, streams, pending intentions and checkpoints. |
 | `Spectre.Activity` | One startable execution with local state, callbacks, tool scope and revision. |
@@ -23,31 +23,31 @@ Stack runtime. The Server behaviour runs inside the Runtime process and receives
 application messages through ordinary OTP callbacks. The Runtime handles its
 workers and timers before delegating these callbacks.
 
-## Agent and Skill process tree
+## Agent and Activity process tree
 
-![Architecture: Stack, Agent, Server and GAM: Agent and Skill process tree](assets/architecture-1.svg)
+![Architecture: Stack, Agent, Server and GAM: Agent and Activity process tree](assets/architecture-1.svg)
 
 [Diagram source](assets/architecture-1.mmd).
 
-A mounted Skill with `server:` receives its own GenServer, workers, assigns,
+A mounted Activity with `server:` receives its own GenServer, workers, assigns,
 streaming, pending intentions and checkpoint. Matching its route delegates to
-that process. Its `handle_flow` receives the local `{flow, intent}`; `ctx.skill`
-and the authenticated invocation Evidence retain the mount identity. Skills
+that process. Its `handle_flow` receives the local `{flow, intent}`; `ctx.activity_mount`
+and the authenticated invocation Evidence retain the mount identity. mounted Activities
 without `server:` keep their declarative routing behavior in the Agent Server.
 
-The root stays responsive while Skill workers run. The GAM Domain orders
+The root stays responsive while Activity workers run. The GAM Domain orders
 admission according to its existing laws; process concurrency never grants
 permission. `governed:` restricts the mount's available host operation references.
 Confirmation controls address both the mount and `{pending.id, pending.revision}`.
 
-The root creates the GAM integration once. Each Skill receives that same pinned
-connection: there is no per-Skill Domain, copied ledger, new mandate or manual
+The root creates the GAM integration once. Each Activity receives that same pinned
+connection: there is no per-Activity Domain, copied ledger, new mandate or manual
 ingress to implement. Shared governance does not merge the Servers' local state
-or pending intentions. Every proposal retains its mount provenance; one Skill's
-consent cannot approve another Skill's operation. Timer closure is recorded in
+or pending intentions. Every proposal retains its mount provenance; one Activity's
+consent cannot approve another Activity's operation. Timer closure is recorded in
 the same Domain and cannot erase unresolved Duties.
 
-See [Skills](SKILLS.md) for delegation, native OTP callbacks, recorded provenance,
+See [mounted Activities](ACTIVITY_MOUNTS.md) for delegation, native OTP callbacks, recorded provenance,
 uncertain dispatch recovery and the cancellation contract, or the
 [LiveView showcase](DEMO.md) to exercise this tree interactively.
 
@@ -57,10 +57,10 @@ uncertain dispatch recovery and the cancellation contract, or the
 Root Server → router, conversation and Activity lifecycle callbacks
     │
     ├─ exposed Flow → callbacks in the current owner
-    ├─ Skill Server → mounted runtime with its own state when configured
+    ├─ Activity Server → mounted runtime with its own state when configured
     └─ start_activity → supervised Activity with a stable ref and revision
 
-Root, Skill Servers and Activities → one Managed GAM Domain
+Root, Activity Servers and Activities → one Managed GAM Domain
 ```
 
 The Activity coordinator starts and monitors requested executions. A basic chat

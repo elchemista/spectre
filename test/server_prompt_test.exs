@@ -82,40 +82,40 @@ defmodule Spectre.ServerPromptTest do
   end
 
   @tag :tmp_dir
-  test "mounted Skill keeps its root when a Server root is configured", %{tmp_dir: dir} do
-    skill_root = Path.join(dir, "skill")
+  test "mounted Activity keeps its root when a Server root is configured", %{tmp_dir: dir} do
+    activity_mount_root = Path.join(dir, "activity_mount")
     server_root = Path.join(dir, "server")
-    File.mkdir_p!(skill_root)
+    File.mkdir_p!(activity_mount_root)
     File.mkdir_p!(server_root)
-    path = Path.join(skill_root, "answer.text.heex")
-    File.write!(path, "skill prompt")
+    path = Path.join(activity_mount_root, "answer.text.heex")
+    File.write!(path, "activity_mount prompt")
     File.write!(Path.join(server_root, "answer.text.heex"), "server prompt")
-    skill = Module.concat(__MODULE__, "Skill#{System.unique_integer([:positive])}")
+    activity_mount = Module.concat(__MODULE__, "Activity#{System.unique_integer([:positive])}")
     agent = Module.concat(__MODULE__, "MountedAgent#{System.unique_integer([:positive])}")
 
     Code.compile_string("""
-    defmodule #{inspect(skill)} do
-      use Spectre.Skill, prompt_root: #{inspect(skill_root)}
+    defmodule #{inspect(activity_mount)} do
+      use Spectre.Activity, routes: true, prompt_root: #{inspect(activity_mount_root)}
       flow :billing do
         on :invoice
       end
     end
     defmodule #{inspect(agent)} do
       use Spectre.Agent, server: MyApp.Server
-      skill #{inspect(skill)}, as: :billing
+      activity #{inspect(activity_mount)}, as: :billing
     end
     """)
 
     ctx = %Spectre.Context{
       agent: agent,
       state: %Spectre.State{},
-      route: %Spectre.Route{scope: {:skill, :billing}}
+      route: %Spectre.Route{scope: {:activity_mount, :billing}}
     }
 
     assert {:ok, ^path} =
              Spectre.Prompt.resolve(agent, :answer, ctx, server_prompt_root: server_root)
 
-    assert {:ok, "skill prompt"} =
+    assert {:ok, "activity_mount prompt"} =
              Spectre.Prompt.render_asset(agent, :answer, ctx, server_prompt_root: server_root)
 
     context = %{
@@ -123,7 +123,7 @@ defmodule Spectre.ServerPromptTest do
       input: Spectre.Input.new("question"),
       assigns: %{},
       routing: %{route: ctx.route},
-      options: [prompt_root: server_root, runtime_scope: {:skill, :billing}]
+      options: [prompt_root: server_root, runtime_scope: {:activity_mount, :billing}]
     }
 
     provider_ctx = Spectre.Server.ServiceContext.build(context, context.input, [], %{})

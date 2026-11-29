@@ -6,9 +6,9 @@ defmodule SpectreAgentDSLContractTest.Actions do
   @moduledoc false
 end
 
-defmodule SpectreAgentDSLContractTest.ToolSkill do
+defmodule SpectreAgentDSLContractTest.ToolActivity do
   @moduledoc false
-  use Spectre.Skill, id: :tool_skill
+  use Spectre.Activity, id: :tool_activity_mount
 
   requires_tool(:search, mode: :write, timeout: 250)
 
@@ -64,9 +64,9 @@ defmodule SpectreAgentDSLContractTest do
   alias Spectre.Prompt.Operation
 
   test "tool requirements preserve their complete declarations" do
-    skill = Definition.fetch!(SpectreAgentDSLContractTest.ToolSkill)
+    activity_mount = Definition.fetch!(SpectreAgentDSLContractTest.ToolActivity)
 
-    assert skill.requirements == [
+    assert activity_mount.requirements == [
              %{name: :search, mode: :write, opts: [timeout: 250]}
            ]
   end
@@ -100,26 +100,26 @@ defmodule SpectreAgentDSLContractTest do
              {:action, :danger, [reply: :completed]}
   end
 
-  test "a Skill rejects Agent-only router ownership at compile time" do
-    module = unique_module("SkillWithArbitrator")
+  test "an Activity rejects Agent-only router ownership at compile time" do
+    module = unique_module("ActivityWithArbitrator")
 
-    assert_raise ArgumentError, ~r/Skills inherit the Agent router/, fn ->
+    assert_raise ArgumentError, ~r/Mounted Activities inherit the Agent router/, fn ->
       compile_module("""
       defmodule #{inspect(module)} do
-        use Spectre.Skill, arbitrator: SpectreAgentDSLContractTest.Arbitrator
+        use Spectre.Activity, routes: true, arbitrator: SpectreAgentDSLContractTest.Arbitrator
       end
       """)
     end
   end
 
-  test "mounting a normal Agent as a Skill fails before runtime startup" do
-    module = unique_module("InvalidSkillMount")
+  test "mounting a normal Agent as an Activity fails before runtime startup" do
+    module = unique_module("InvalidActivityMount")
 
-    assert_raise ArgumentError, ~r/skill expects a module using Spectre.Skill/, fn ->
+    assert_raise ArgumentError, ~r/activity expects a module using Spectre.Activity/, fn ->
       compile_module("""
       defmodule #{inspect(module)} do
         use Spectre.Agent
-        skill SpectreAgentDSLContractTest.ConfigAgent
+        activity SpectreAgentDSLContractTest.ConfigAgent
       end
       """)
     end

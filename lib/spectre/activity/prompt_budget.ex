@@ -1,10 +1,10 @@
-defmodule Spectre.Skill.PromptBudget do
+defmodule Spectre.Activity.PromptBudget do
   @moduledoc """
-  Closed per-Skill prompt budget derived from canonical fragments.
+  Closed per-Activity prompt budget derived from canonical fragments.
 
-  A budget is part of the Skill Definition rather than a best-effort option at
-  render time. Runtime Skills must cap every fragment, and the sum of those
-  caps must fit inside the Skill ceiling. Compiled Skills may retain legacy
+  A budget is part of the Activity Definition rather than a best-effort option at
+  render time. Runtime ActivityMounts must cap every fragment, and the sum of those
+  caps must fit inside the Activity ceiling. Compiled ActivityMounts may retain legacy
   uncapped fragments; their current content estimate is charged in full.
   """
 
@@ -36,7 +36,7 @@ defmodule Spectre.Skill.PromptBudget do
           fragment_count: non_neg_integer()
         }
 
-  @doc "Returns the current Skill prompt-budget schema version."
+  @doc "Returns the current Activity prompt-budget schema version."
   @spec schema_version() :: pos_integer()
   def schema_version, do: @schema_version
 
@@ -66,14 +66,17 @@ defmodule Spectre.Skill.PromptBudget do
   end
 
   def new(fragments, opts),
-    do: {:error, {:invalid_skill_prompt_budget_input, shape(fragments), shape(opts)}}
+    do: {:error, {:invalid_activity_mount_prompt_budget_input, shape(fragments), shape(opts)}}
 
   @doc "Builds a prompt budget or raises with its stable validation reason."
   @spec new!([Fragment.t() | map()], keyword()) :: t()
   def new!(fragments, opts \\ []) do
     case new(fragments, opts) do
-      {:ok, budget} -> budget
-      {:error, reason} -> raise ArgumentError, "invalid Skill prompt budget: #{inspect(reason)}"
+      {:ok, budget} ->
+        budget
+
+      {:error, reason} ->
+        raise ArgumentError, "invalid Activity prompt budget: #{inspect(reason)}"
     end
   end
 
@@ -99,7 +102,7 @@ defmodule Spectre.Skill.PromptBudget do
     validate_data(schema_version, token_cap, reserved_tokens, estimated_tokens, fragment_count)
   end
 
-  def from_data(value), do: {:error, {:invalid_skill_prompt_budget, shape(value)}}
+  def from_data(value), do: {:error, {:invalid_activity_mount_prompt_budget, shape(value)}}
 
   @doc "Returns the portable canonical representation."
   @spec to_data(t()) :: map()
@@ -133,13 +136,13 @@ defmodule Spectre.Skill.PromptBudget do
          fragment_count: count
        }}
     else
-      false -> {:error, :invalid_skill_prompt_budget_counters}
+      false -> {:error, :invalid_activity_mount_prompt_budget_counters}
       {:error, _reason} = error -> error
     end
   end
 
   defp validate_data(version, _token_cap, _reserved, _estimated, _count),
-    do: {:error, {:unsupported_skill_prompt_budget_schema, version}}
+    do: {:error, {:unsupported_activity_mount_prompt_budget_schema, version}}
 
   @spec validate_options(keyword()) :: :ok | {:error, term()}
   defp validate_options(opts) when is_list(opts) do
@@ -149,10 +152,10 @@ defmodule Spectre.Skill.PromptBudget do
       :ok
     else
       false ->
-        {:error, :invalid_skill_prompt_budget_options}
+        {:error, :invalid_activity_mount_prompt_budget_options}
 
       [_first | _rest] = unknown ->
-        {:error, {:unknown_skill_prompt_budget_options, Enum.uniq(unknown)}}
+        {:error, {:unknown_activity_mount_prompt_budget_options, Enum.uniq(unknown)}}
     end
   end
 
@@ -161,7 +164,7 @@ defmodule Spectre.Skill.PromptBudget do
     do: :ok
 
   defp validate_cap(cap),
-    do: {:error, {:invalid_skill_prompt_token_cap, cap, @absolute_token_cap}}
+    do: {:error, {:invalid_activity_mount_prompt_token_cap, cap, @absolute_token_cap}}
 
   @spec validate_reserved(term(), pos_integer()) :: :ok | {:error, term()}
   defp validate_reserved(reserved, cap)
@@ -169,7 +172,7 @@ defmodule Spectre.Skill.PromptBudget do
        do: :ok
 
   defp validate_reserved(reserved, cap),
-    do: {:error, {:invalid_skill_prompt_reserved_tokens, reserved, cap}}
+    do: {:error, {:invalid_activity_mount_prompt_reserved_tokens, reserved, cap}}
 
   @spec fragment_usage([Fragment.t() | map()], boolean()) :: {:ok, map()} | {:error, term()}
   defp fragment_usage(fragments, require_caps?) do
@@ -207,7 +210,7 @@ defmodule Spectre.Skill.PromptBudget do
   end
 
   defp fragment_fields(value, index),
-    do: {:error, {:invalid_skill_prompt_fragment, index, shape(value)}}
+    do: {:error, {:invalid_activity_mount_prompt_fragment, index, shape(value)}}
 
   @spec validate_fragment_fields(term(), term(), non_neg_integer()) ::
           {:ok, String.t(), pos_integer() | nil} | {:error, term()}
@@ -216,11 +219,11 @@ defmodule Spectre.Skill.PromptBudget do
        do: {:ok, content, cap}
 
   defp validate_fragment_fields(_content, cap, index),
-    do: {:error, {:invalid_skill_prompt_fragment_cap, index, cap}}
+    do: {:error, {:invalid_activity_mount_prompt_fragment_cap, index, cap}}
 
   @spec require_fragment_cap(term(), boolean(), non_neg_integer()) :: :ok | {:error, term()}
   defp require_fragment_cap(nil, true, index),
-    do: {:error, {:runtime_skill_prompt_fragment_requires_cap, index}}
+    do: {:error, {:runtime_activity_mount_prompt_fragment_requires_cap, index}}
 
   defp require_fragment_cap(_cap, _required?, _index), do: :ok
 
@@ -230,11 +233,13 @@ defmodule Spectre.Skill.PromptBudget do
   defp validate_fragment_cap(cap, estimated, _index) when estimated <= cap, do: :ok
 
   defp validate_fragment_cap(cap, estimated, index),
-    do: {:error, {:skill_prompt_fragment_over_budget, index, estimated, cap}}
+    do: {:error, {:activity_mount_prompt_fragment_over_budget, index, estimated, cap}}
 
   @spec validate_usage(non_neg_integer(), pos_integer()) :: :ok | {:error, term()}
   defp validate_usage(reserved, cap) when reserved <= cap, do: :ok
-  defp validate_usage(reserved, cap), do: {:error, {:skill_prompt_budget_exceeded, reserved, cap}}
+
+  defp validate_usage(reserved, cap),
+    do: {:error, {:activity_mount_prompt_budget_exceeded, reserved, cap}}
 
   @spec estimate(String.t()) :: non_neg_integer()
   defp estimate(""), do: 0

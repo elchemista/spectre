@@ -33,7 +33,7 @@ defmodule Spectre.Doctor do
   @doc """
   Checks the runtime, Agent, Stack and installed package contracts.
 
-  AgentServer bindings and mounted Skill Servers are checked against required
+  AgentServer bindings and mounted Activity Servers are checked against required
   callbacks without invoking them. Stack validation also checks declared
   integrations and reports their binding counts. Runtime GAM/storage options
   and live backend availability are outside these compiled-contract diagnostics.
@@ -252,8 +252,9 @@ defmodule Spectre.Doctor do
 
       server ->
         [{"server.callbacks", server}] ++
-          Enum.map(agent.__spectre_skills__(), fn mount ->
-            {"skill.#{mount.id}.server_callbacks", mount.module.__spectre_server__() || server}
+          Enum.map(agent.__spectre_activity_mounts__(), fn mount ->
+            {"activity_mount.#{mount.id}.server_callbacks",
+             mount.module.__spectre_server__() || server}
           end)
     end
     |> Enum.map(fn {id, module} ->

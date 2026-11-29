@@ -93,7 +93,7 @@ defmodule Spectre.Server.Router do
     end
   end
 
-  @doc "Converts a route to a callback key without dropping nested or Skill scope."
+  @doc "Converts a route to a callback key without dropping nested or Activity scope."
   @spec dispatch_key(Route.t()) :: {term(), atom()}
   def dispatch_key(%Route{rule: rule, flow: flow, scope: scope, label: label}) do
     path = if rule, do: rule.flow_path, else: List.wrap(flow)

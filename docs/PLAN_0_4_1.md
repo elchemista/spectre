@@ -366,7 +366,7 @@ with its own domain logic. Without a custom error clause a failed command
 ends the job. Application callbacks return the normal Context with commands.
 
 The Agent's compiled Stack supplies generic tool bindings to the Root,
-Skills and Activities. Resolve `{:documents, :read}` from that Stack, apply
+mounted and on-demand Activities. Resolve `{:documents, :read}` from that Stack, apply
 the caller's scope and delegate to `Spectre.Server.Tool` for preparation,
 execution and projection. Explicit `tools:` keeps the compiled helpers
 working. An Activity can declare required operations and a scope ceiling,
@@ -491,14 +491,14 @@ that incarnation and return a correlated `{:error, :resource_down}` for
 interrupted reads. Reconcile a possibly executed governed effect before
 reporting its outcome. A replacement pool issues fresh leases.
 
-**Crash and shutdown.** In 0.4.0 the Root explicitly stops on exit of the Skill
+**Crash and shutdown.** In 0.4.0 the Root explicitly stops on exit of the Activity
 supervisor. The Activity pilot gives optional branches their own failure
 boundary. When a branch fails, close its waits, release leases and report
 degradation to the Root. Loss of required GAM blocks affected governed work.
 Agent shutdown ends descendants and records remaining effects. A Root process
 crash invokes the adoption path. Reset closes the old generation. Reject stale
 signals and results after a generation change or an incompatible restore.
-[Existing mounted supervision](../lib/spectre/server/skills.ex),
+[Existing mounted supervision](../lib/spectre/server/activity_mounts.ex),
 [Root exit handling](../lib/spectre/server/runtime.ex)
 
 **Recovery.** Pin starts, signals, steps and effect references to command IDs

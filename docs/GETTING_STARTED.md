@@ -139,7 +139,7 @@ shows website inspection, contact extraction, model drafting, typed Kinetic
 proposals and email confirmation. It requires the named application adapters;
 [the executable Stack integration](https://github.com/elchemista/spectre_ecosystem/tree/main/integration/stack_tools)
 supplies deterministic providers and tests the full loop. The
-[LiveView demo](DEMO.md) adds a browser UI, two Skill servers and PostgreSQL.
+[LiveView demo](DEMO.md) adds a browser UI, two Activity servers and PostgreSQL.
 
 Use [Domain storage](DOMAIN_STORAGE.md) when history must survive restarts,
 [payload storage](PAYLOAD_STORAGE.md) for application-owned content and

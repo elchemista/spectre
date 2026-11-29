@@ -1,8 +1,8 @@
-defmodule SpectreDefinitionCanonicalTest.Skill do
+defmodule SpectreDefinitionCanonicalTest.Activity do
   @moduledoc false
 
-  use Spectre.Skill,
-    id: :canonical_skill,
+  use Spectre.Activity,
+    id: :canonical_activity_mount,
     description: "Reusable search behavior",
     applicability: %{scopes: [:support], positive: ["find a document"]},
     prompt_root: "test/fixtures/canonical_prompts"
@@ -35,7 +35,7 @@ defmodule SpectreDefinitionCanonicalTest.Agent do
     applicability: %{scopes: [:support], negative: ["billing"]},
     prompt_root: "test/fixtures/canonical_prompts"
 
-  skill(SpectreDefinitionCanonicalTest.Skill, as: :search, bind: [search: :search])
+  activity(SpectreDefinitionCanonicalTest.Activity, as: :search, bind: [search: :search])
   inject(:context, into: :context, budget_class: :small, token_cap: 32)
 
   flow :support do
@@ -79,7 +79,7 @@ defmodule SpectreDefinitionCanonicalTest do
     assert Spectre.version() == "0.4.2"
   end
 
-  test "compiled Agent and mounted Skill lower into one portable canonical envelope" do
+  test "compiled Agent and mounted Activity lower into one portable canonical envelope" do
     assert {:ok, canonical} = Canonical.lower(Agent)
     assert Definition.canonical!(Agent) == canonical
     assert Definition.canonical(Agent) == {:ok, canonical}
@@ -110,13 +110,13 @@ defmodule SpectreDefinitionCanonicalTest do
     assert applicability.payload.declared == %{scopes: [:support], negative: ["billing"]}
     assert applicability.payload.inferred.labels == [:SAFE, :LOCAL]
 
-    assert {:ok, skills} = Canonical.fetch_component(canonical, :skills)
+    assert {:ok, activity_mounts} = Canonical.fetch_component(canonical, :activity_mounts)
 
-    assert [%{id: :search, definition_ref: "sha256:" <> skill_digest} = mount] =
-             skills.payload.mounts
+    assert [%{id: :search, definition_ref: "sha256:" <> activity_mount_digest} = mount] =
+             activity_mounts.payload.mounts
 
-    assert byte_size(skill_digest) == 64
-    assert mount.definition["kind"] == :skill
+    assert byte_size(activity_mount_digest) == 64
+    assert mount.definition["kind"] == :activity_mount
     assert mount.bindings == %{search: :search}
 
     assert {:ok, runtime} = Canonical.fetch_component(canonical, :compiled_runtime)

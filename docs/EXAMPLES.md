@@ -203,12 +203,12 @@ automatically creates the Domain, Scope, ingress and execution protocol; no
 application Host is required. The external providers are deterministic fixtures,
 not validation of live transport credentials.
 
-The integration also runs the workflow in a dedicated Skill Server with the
+The integration also runs the workflow in a dedicated Activity Server with the
 same GAM Domain and authority ledger as the root. It verifies the email/save
-Acts and Skill invocation Evidence through the root consumer. Each child keeps
+Acts and Activity invocation Evidence through the root consumer. Each child keeps
 its own state, pending intentions and checkpoint; mount restrictions and exact
 presentation correlation isolate permissions and consent. The [LiveView demo](DEMO.md)
-adds two concurrent Skills so these boundaries can be exercised interactively.
+adds two concurrent mounted Activities so these boundaries can be exercised interactively.
 
 ## Two agents with external human consent
 

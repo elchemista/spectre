@@ -1,7 +1,7 @@
 # Spectre 0.4 LiveView showcase
 
 The [demo application](https://github.com/elchemista/demo_spectre) runs an
-AgentServer, two mounted Skill Servers and on-demand Directive missions against
+AgentServer, two mounted Activity Servers and on-demand Directive missions against
 one shared GAM Domain. The native mission path uses Core 0.4.1 and Directive 0.2.0.
 PostgreSQL/Ecto stores canonical history, persisted Domain records and scoped
 Server checkpoints. The demo is a separate Phoenix application, outside the
@@ -34,18 +34,18 @@ those revisions. For sibling development, `SPECTRE_LOCAL_DEPS=1` explicitly
 selects the local checkouts instead. Run migrations before starting an upgrade;
 application startup performs no DDL or automatic history deletion.
 
-## Separate Skill Servers, one GAM
+## Separate Activity Servers, one GAM
 
-![Root, two Skill Servers, shared GAM and PostgreSQL](https://raw.githubusercontent.com/elchemista/demo_spectre/main/docs/assets/readme-architecture.svg)
+![Root, two Activity Servers, shared GAM and PostgreSQL](https://raw.githubusercontent.com/elchemista/demo_spectre/main/docs/assets/readme-architecture.svg)
 
 Research's `OutreachServer` and `KnowledgeServer` have their own GenServers,
 assigns, workers, streams, pending intentions and checkpoint identities. The
 root starts GAM once and shares its connection with both children. Root operation
 permissions and each mount's `governed:` references both constrain proposals.
-Installing a tool or mounting a Skill does not grant more authority.
+Installing a tool or mounting an Activity does not grant more authority.
 
-Confirmation controls identify the exact Skill and Presentation. Approving an
-email cannot approve another Skill's note or the subsequent memory write.
+Confirmation controls identify the exact Activity and Presentation. Approving an
+email cannot approve another Activity's note or the subsequent memory write.
 Expiry closes the pending intention while preserving committed authority facts
 and unresolved Duties. The demo's
 [source walkthrough](https://github.com/elchemista/demo_spectre/blob/main/docs/SHARED_GAM.md)
@@ -107,7 +107,7 @@ the compiled modules.
 Each browser connection starts a fresh identity, Domain and Server tree.
 Closing it stops that tree but retains PostgreSQL history and local Mnemonic
 files. Reloading creates a new session; it does not reattach an old account.
-The demo uses local browser sessions. The Skill walkthrough uses its bundled
+The demo uses local browser sessions. The Activity walkthrough uses its bundled
 fixture. The native website mission applies the demo's public URL policy.
 
 The [PostgreSQL examples](https://github.com/elchemista/demo_spectre#postgresql-and-history)
@@ -124,7 +124,7 @@ choose its own encryption or object store. See [Payload storage](PAYLOAD_STORAGE
 
 The [verification guide](https://github.com/elchemista/demo_spectre/blob/main/docs/VERIFICATION.md)
 covers `mix precommit`, real PostgreSQL integration and the Chromium/Lightpanda
-suite. Browser checks include simultaneous Skills, stale/replayed consent,
+suite. Browser checks include simultaneous mounted Activities, stale/replayed consent,
 expiry, malformed events, reconnection and lost rendering acknowledgements.
 
 The optional `DEMO_MODEL=openrouter` mode uses credentials from the environment

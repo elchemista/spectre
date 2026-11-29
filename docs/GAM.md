@@ -103,23 +103,23 @@ See [Automatic GAM](MANAGED_GAM.md) for the transport and persistence contract.
 
 `ExGAM` also exposes the kernel's standalone protocol API for integrations
 outside AgentServer. That low-level API is not a second Server startup mode and
-is not required to author an Agent or Skill. Its callers must preserve the same
+is not required to author an Agent or Activity. Its callers must preserve the same
 admission, commitment, evidence and execution rules.
 
-## One Domain for the Root, Skills and Activities
+## One Domain for the Root, mounted and on-demand Activities
 
 The root AgentServer automatically creates the GAM connection used by its
-mounted Skill Servers. Each Skill runs in a separate GenServer with its own
+mounted Activity Servers. Each Activity runs in a separate GenServer with its own
 continuations, pending intentions and checkpoint; all governed proposals enter
-the **same Domain and authority ledger**. There is no per-Skill Host, duplicate
+the **same Domain and authority ledger**. There is no per-Activity Host, duplicate
 ledger or additional grant to provision.
 
 The root's operation configuration and each mount's `governed:` restrictions
-both apply. The runtime records Skill invocation provenance, and the shared
+both apply. The runtime records Activity invocation provenance, and the shared
 kernel orders admission even when workers run concurrently. Consent identifies
-the originating Skill and exact presentation; approval in one Skill cannot
+the originating Activity and exact presentation; approval in one Activity cannot
 approve another. Timers use the same lifecycle ingress and cannot erase a Duty.
-See [Skills](SKILLS.md) for the process tree and two-Skill example.
+See [mounted Activities](ACTIVITY_MOUNTS.md) for the process tree and two-Activity example.
 
 An Activity has its own execution reference, revision and callbacks. Its
 `call_tool/4` command uses the same Stack resolution as the Root, subject to the

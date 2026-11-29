@@ -310,7 +310,7 @@ defmodule SpectreRouterAdapterContractTest do
 
     duplicate_rules = [
       rule(:DUPLICATE, [], via: [:llm_classifier], scope: :agent),
-      rule(:DUPLICATE, [], via: [:llm_classifier], scope: {:skill, :duplicate})
+      rule(:DUPLICATE, [], via: [:llm_classifier], scope: {:activity_mount, :duplicate})
     ]
 
     assert {:cont, ambiguous} =

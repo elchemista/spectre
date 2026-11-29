@@ -26,7 +26,7 @@ defmodule Spectre.GAM do
   `:on_result`, `:confirmation` and an optional `:key` are accepted. A busy Server
   returns `{:error, :busy}` without acquiring an operation; callers may retry
   that rejected submission. An acquired operation must not be blindly retried.
-  Mounted Skills receive work through their parent rather than this API.
+  Mounted ActivityMounts receive work through their parent rather than this API.
 
   A `:key` is a nonempty string of at most 256 bytes. Retrying the same key and
   request returns the original command ID; changing the request returns a

@@ -46,7 +46,7 @@ Mix project version.
   - macros: `expose/1`
   - macros: `pre_route_handler/1`, `pre_route_handler/2`, `pre_route_handlers/1`
   - macros: `classifier/3`, `intent_dataset/1`, `intent_dataset/2`
-  - macros: `__using__/1`, `action_planner/1`, `action_planner/2`, `action_provider/2`, `action_provider/3`, `actions/1`, `actions/2`, `actions/3`, `after_action/2`, `approval_pending_reply/1`, `approval_pending_reply/2`, `arbitrator/1`, `arbitrator/2`, `before_action/2`, `classifier/1`, `classifier/2`, `embedding/1`, `embedding/2`, `fail/1`, `fail/2`, `flow/2`, `flow/3`, `history/1`, `history/2`, `idle/1`, `inject/1`, `inject/2`, `input_pipeline/1`, `interrupt/2`, `interrupt/3`, `journal/1`, `journal/2`, `memory/1`, `model/1`, `model/2`, `operation/2`, `operation/3`, `policy/2`, `protect/1`, `protect/2`, `requires_action/1`, `requires_action/2`, `requires_operation/1`, `requires_operation/2`, `requires_tool/1`, `requires_tool/2`, `router/1`, `shutdown/1`, `skill/1`, `skill/2`, `state/1`, `turn_handler/1`, `turn_handler/2`, `turn_handlers/1`
+  - macros: `__using__/1`, `action_planner/1`, `action_planner/2`, `action_provider/2`, `action_provider/3`, `actions/1`, `actions/2`, `actions/3`, `after_action/2`, `approval_pending_reply/1`, `approval_pending_reply/2`, `arbitrator/1`, `arbitrator/2`, `before_action/2`, `classifier/1`, `classifier/2`, `embedding/1`, `embedding/2`, `fail/1`, `fail/2`, `flow/2`, `flow/3`, `history/1`, `history/2`, `idle/1`, `inject/1`, `inject/2`, `input_pipeline/1`, `interrupt/2`, `interrupt/3`, `journal/1`, `journal/2`, `memory/1`, `model/1`, `model/2`, `operation/2`, `operation/3`, `policy/2`, `protect/1`, `protect/2`, `requires_action/1`, `requires_action/2`, `requires_operation/1`, `requires_operation/2`, `requires_tool/1`, `requires_tool/2`, `router/1`, `shutdown/1`, `activity/1`, `activity/2`, `state/1`, `turn_handler/1`, `turn_handler/2`, `turn_handlers/1`
 - `Spectre.AgentRef`
   - functions: `from_data/1`, `from_id/1`, `from_id/2`, `key/1`, `new/1`, `new/2`, `schema_version/0`, `to_data/1`
 - `Spectre.Awaitable`
@@ -272,15 +272,13 @@ Mix project version.
   - functions: `ambiguity_reason/2`, `ambiguous_labels/2`, `ambiguous_labels/3`, `fallback_route/3`, `format_reason/1`, `labels_for/1`, `log/3`, `log_route/4`, `route_from_result/4`, `route_from_rule/4`, `rules_for/2`, `rules_for/3`, `summarize_local/1`, `terminalize/2`, `with_labels/2`
 - `Spectre.Rule`
   - functions: `checks_match?/2`, `match?/2`, `new/1`
-- `Spectre.Skill`
-  - macros: `__using__/1`
-- `Spectre.Skill.Applicability`
+- `Spectre.Activity.Applicability`
   - functions: `conflicts?/2`, `from_data/1`, `matches?/2`, `new/1`, `new!/1`, `schema_version/0`, `specificity/1`, `to_data/1`
-- `Spectre.Skill.Definition`
+- `Spectre.Activity.Definition`
   - functions: `anti_hijack/1`, `applicability/1`, `canonical/1`, `equivalent?/2`, `from_canonical/1`, `from_compiled/1`, `from_compiled/2`, `new/1`, `new!/1`, `operation_refs/1`, `origin/1`, `prompt_budget/1`, `prompt_fragments/1`, `ref/1`, `route/2`, `routes/1`, `runtime/1`, `semantic_ir/1`, `work/2`, `works/1`
-- `Spectre.Skill.PromptBudget`
+- `Spectre.Activity.PromptBudget`
   - functions: `digest/1`, `from_data/1`, `new/1`, `new/2`, `new!/1`, `new!/2`, `schema_version/0`, `to_data/1`
-- `Spectre.Skill.Mount`
+- `Spectre.Activity.Mount`
   - functions: `new/3`, `scope/1`
 - `Spectre.Stack`
   - functions: `config/2`, `definition/1`, `installation/2`, `resolve/3`, `start_link/1`, `start_link/2`
@@ -342,8 +340,10 @@ Mix project version.
   - functions: `complete/2`, `fail/2`
   - macros: `__using__/1`
   - callbacks: `handle_start/2`, `handle_signal/2`
+- `Spectre.Activity.Chat`
+  - callbacks: `interpret/4`
 - `Spectre.Server`
-  - functions: `reset/1`, `reset/2`, `recover_storage/2`, `deliver/5`
+  - functions: `message_parent/2`, `restart_activity/2`, `restart_activity/3`, `reset/1`, `reset/2`, `recover_storage/2`, `deliver/5`
   - functions: `approval/2`, `approval_inbox/1`, `approval_inbox/2`, `approval_decide/3`, `approval_presented/2`, `receive_approval/2`, `presented/2`, `decide/4`, `gam_view/1`, `gam_inspect/2`
   - functions: `get_pending/2`, `put_private/2`, `put_private/3`, `get_private/2`, `get_private/3`, `delete_private/2`, `close_pending/2`, `close_pending/3`, `close_pending_after/3`, `close_pending_after/4`, `cancel_pending_close/2`, `cancel_pending_close/3`
   - functions: `await_input/2`, `await_input/3`
@@ -351,7 +351,7 @@ Mix project version.
   - functions: `assign/2`, `assign/3`, `await_reply/2`, `await_reply/3`, `call_actor/3`, `call_actor/4`, `cancel/1`, `child_spec/1`, `classify/2`, `classify/3`, `confirm_pending/2`, `deliver/4`, `explain_pending/2`, `generate/2`, `generate/3`, `input/2`, `input/3`, `no_response/1`, `propose/3`, `propose/4`, `reject_pending/2`, `resolve_await/3`, `respond/2`, `respond/3`, `resume_pending/2`, `route_current_input/1`, `route_current_input/2`, `start_link/1`, `status/1`
   - macros: `__using__/1`
   - callbacks: `handle_approval_inbox/2`, `code_change/3`, `format_status/1`, `handle_call/3`, `handle_cast/2`, `handle_continue/2`, `handle_flow/3`, `handle_info/2`, `handle_pending/3`, `handle_result/3`, `init/2`, `terminate/2`
-  - callbacks: `assigns_schema/0`, `continuation_contracts/0`, `handle_action/2`, `handle_activity/3`, `handle_skill/3`
+  - callbacks: `assigns_schema/0`, `continuation_contracts/0`, `handle_action/2`, `handle_activity/3`
 
 - `Spectre.Server.Context`
 

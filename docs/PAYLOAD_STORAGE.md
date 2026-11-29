@@ -151,7 +151,7 @@ store. See [Domain persistence and memory scope](DOMAIN_STORAGE.md).
 ## Profiling the storage boundary
 
 The companion Ledger repository's `bench/otp_profile.exs` runs two independent
-Domains and Skill Servers against an isolated PostgreSQL cluster. To exercise
+Domains and Activity Servers against an isolated PostgreSQL cluster. To exercise
 this option with actual file I/O rather than moving payloads into another
 process's memory, run from that repository:
 

@@ -1,8 +1,8 @@
-defmodule Spectre.Skill.Mount do
+defmodule Spectre.Activity.Mount do
   @moduledoc """
-  Compile-time mount of a reusable `Spectre.Skill` inside an Agent.
+  Compile-time mount of a reusable `Spectre.Activity` inside an Agent.
 
-  A mount assigns a local identifier and binds logical Skill action names to
+  A mount assigns a local identifier and binds logical Activity action names to
   concrete actions owned by the outer Agent.
   """
 
@@ -18,10 +18,10 @@ defmodule Spectre.Skill.Mount do
         }
 
   @doc """
-  Builds and validates a Skill mount from a compiled definition.
+  Builds and validates an Activity mount from a compiled definition.
   """
   @spec new(module(), Spectre.Definition.t(), keyword()) :: t()
-  def new(module, %Spectre.Definition{kind: :skill} = definition, opts)
+  def new(module, %Spectre.Definition{kind: :activity_mount} = definition, opts)
       when is_atom(module) and is_list(opts) do
     case Keyword.fetch(opts, :governed) do
       :error ->
@@ -29,10 +29,10 @@ defmodule Spectre.Skill.Mount do
 
       {:ok, operations} when is_list(operations) ->
         unless Enum.all?(operations, &(is_atom(&1) or is_binary(&1) or is_tuple(&1))),
-          do: raise(ArgumentError, "Skill governed: expects host operation references")
+          do: raise(ArgumentError, "Activity governed: expects host operation references")
 
       _ ->
-        raise ArgumentError, "Skill governed: expects a list of host operation references"
+        raise ArgumentError, "Activity governed: expects a list of host operation references"
     end
 
     id = Keyword.get(opts, :as, definition.id)
@@ -51,14 +51,14 @@ defmodule Spectre.Skill.Mount do
   @doc """
   Returns the runtime scope represented by a mount.
   """
-  @spec scope(t()) :: {:skill, term()}
-  def scope(%__MODULE__{id: id}), do: {:skill, id}
+  @spec scope(t()) :: {:activity_mount, term()}
+  def scope(%__MODULE__{id: id}), do: {:activity_mount, id}
 
   @spec normalize_bindings(keyword() | map()) :: map()
   defp normalize_bindings(bindings) when is_list(bindings), do: Map.new(bindings)
   defp normalize_bindings(bindings) when is_map(bindings), do: bindings
 
   defp normalize_bindings(bindings) do
-    raise ArgumentError, "Skill bind: must be a keyword list or map, got: #{inspect(bindings)}"
+    raise ArgumentError, "Activity bind: must be a keyword list or map, got: #{inspect(bindings)}"
   end
 end

@@ -94,6 +94,15 @@ defmodule Spectre.Stack.Binding do
       for installation <- StackDefinition.fetch!(stack).installations,
           %Integration{services: entries} <- [installation.adapters[:integration]],
           {role, provider} <- entries do
+        provider =
+          case {role, provider} do
+            {Spectre.Activity.Chat, {module, opts}} ->
+              {module, Keyword.put(opts, :installation, installation.id)}
+
+            _ ->
+              provider
+          end
+
         {role, {installation.id, provider}}
       end
 

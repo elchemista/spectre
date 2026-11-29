@@ -51,7 +51,7 @@ defmodule Spectre.Effect do
         }
 
   @doc """
-  Builds a pending effect outside a routed Skill context.
+  Builds a pending effect outside a routed Activity context.
 
   Effects staged through this generic compatibility API default to Agent scope.
   Routed actions should use `stage_action/3` so ownership cannot be omitted.
@@ -352,7 +352,7 @@ defmodule Spectre.Effect do
   def owner(%__MODULE__{owner: owner}), do: owner
 
   @doc """
-  Returns the Agent or mounted-Skill scope that staged the effect.
+  Returns the Agent or mounted-Activity scope that staged the effect.
 
   Older persisted effects may not carry a scope and return `nil`.
   """

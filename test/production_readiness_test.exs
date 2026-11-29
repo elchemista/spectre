@@ -109,7 +109,7 @@ defmodule SpectreProductionReadinessTest do
       Effect.stage_action(
         %{name: :perform, args: %{count: 2}},
         SpectreProductionReadinessTest.Actions,
-        {:skill, :support}
+        {:activity_mount, :support}
       )
 
     state =
@@ -117,10 +117,10 @@ defmodule SpectreProductionReadinessTest do
         revision: 7,
         conversation_id: "codec",
         current_flow: :operations,
-        current_scope: {:skill, :support},
+        current_scope: {:activity_mount, :support},
         data: %{nested: {:ok, DateTime.utc_now(:second)}}
       }
-      |> State.put_pending_effect(effect, {{:skill, :support}, :confirm})
+      |> State.put_pending_effect(effect, {{:activity_mount, :support}, :confirm})
       |> State.trace(%{type: :codec_test, at: DateTime.utc_now(:second)})
 
     assert {:ok, json} = Codec.encode_json(state)
@@ -128,7 +128,7 @@ defmodule SpectreProductionReadinessTest do
 
     assert %Effect{
              owner: SpectreProductionReadinessTest.Actions,
-             scope: {:skill, :support}
+             scope: {:activity_mount, :support}
            } = State.pending_effect(state)
 
     refute Map.has_key?(effect.payload, :owner)
@@ -158,7 +158,7 @@ defmodule SpectreProductionReadinessTest do
       Effect.stage_action(
         %{name: :perform},
         SpectreProductionReadinessTest.Actions,
-        {:skill, :support}
+        {:activity_mount, :support}
       )
 
     state = State.put_pending_effect(%State{}, effect, nil)
@@ -166,7 +166,7 @@ defmodule SpectreProductionReadinessTest do
     assert {:ok, encoded} = Codec.encode(state)
     assert {:ok, restored} = encoded |> legacy_v3_state(true) |> Codec.decode()
 
-    assert %Effect{owner: nil, scope: {:skill, :support}} =
+    assert %Effect{owner: nil, scope: {:activity_mount, :support}} =
              restored_effect =
              State.pending_effect(restored)
 

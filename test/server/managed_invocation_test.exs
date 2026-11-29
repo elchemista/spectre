@@ -60,8 +60,8 @@ defmodule Spectre.Server.ManagedInvocationTest do
     refute Map.has_key?(evidence.payload, :consent_proof)
   end
 
-  test "legacy Skill attribution retains its durable vocabulary", data do
-    invocation = Map.merge(data.invocation, %{skill: :research, module: __MODULE__})
+  test "legacy Activity attribution retains its durable vocabulary", data do
+    invocation = Map.merge(data.invocation, %{activity_mount: :research, module: __MODULE__})
     assert {:ok, evidence} = Invocation.evidence(data.context, invocation, 1_000)
     assert evidence.proposition == {:spectre_skill_invocation, "command:send"}
     assert is_binary(evidence.bindings["spectre_skill_invocation_digest"])
@@ -71,7 +71,7 @@ defmodule Spectre.Server.ManagedInvocationTest do
     invocation = Map.merge(data.invocation, %{source: :agent, agent: __MODULE__})
 
     for field <- [:domain_ref, :scope_ref, :principal_ref] do
-      assert {:error, :invalid_skill_invocation} =
+      assert {:error, :invalid_activity_mount_invocation} =
                Invocation.evidence(data.context, Map.put(invocation, field, "forged"), 1_000)
     end
   end
@@ -85,7 +85,7 @@ defmodule Spectre.Server.ManagedInvocationTest do
           submitter_ref: actor
         })
 
-      assert {:error, :invalid_skill_invocation} =
+      assert {:error, :invalid_activity_mount_invocation} =
                Invocation.evidence(data.context, invocation, 1_000)
     end
   end

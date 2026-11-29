@@ -93,7 +93,7 @@ concrete arguments, obtain actual presentation acknowledgement and a separate
 human choice, then let GAM verify admission. An observed Outcome is separate from
 admission; uncertain effects require reconciliation.
 
-Skills with `server:` have independent GenServers and state while sharing the
+Mounted Activities with `server:` have independent GenServers and state while sharing the
 root Domain. Mount `governed:` references restrict existing authority. External
 approval uses the same requesting Domain; the receiving agent mediates the human
 choice. Pulse delivery acceptance never implies consent.
@@ -103,7 +103,7 @@ coordination and per-record Domain projections. A fresh RAM recovery Domain cann
 reuse previous grants or consent. `payload_store` lets the application choose
 content retention, references, encryption and backend through two callbacks.
 
-Read [Managed GAM](docs/MANAGED_GAM.md), [Skills](docs/SKILLS.md),
+Read [Managed GAM](docs/MANAGED_GAM.md), [mounted Activities](docs/ACTIVITY_MOUNTS.md),
 [External approval](docs/EXTERNAL_APPROVALS.md), [Domain storage](docs/DOMAIN_STORAGE.md)
 and [Payload storage](docs/PAYLOAD_STORAGE.md) for these contracts.
 

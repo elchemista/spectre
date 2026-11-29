@@ -1,15 +1,15 @@
-defmodule SpectreSkillInjectTest.LLM do
+defmodule SpectreActivityInjectTest.LLM do
   @moduledoc false
   @behaviour Spectre.LLM
 
   @impl Spectre.LLM
   def complete(prompt, opts) do
-    if pid = Keyword.get(opts, :test_pid), do: send(pid, {:skill_prompt, prompt})
+    if pid = Keyword.get(opts, :test_pid), do: send(pid, {:activity_mount_prompt, prompt})
     {:ok, "MODEL_REPLY"}
   end
 end
 
-defmodule SpectreSkillInjectTest.StructuredLLM do
+defmodule SpectreActivityInjectTest.StructuredLLM do
   @moduledoc false
   @behaviour Spectre.LLM
 
@@ -28,7 +28,7 @@ defmodule SpectreSkillInjectTest.StructuredLLM do
   end
 end
 
-defmodule SpectreSkillInjectTest.ContextProvider do
+defmodule SpectreActivityInjectTest.ContextProvider do
   @moduledoc false
 
   def account(ctx, _opts), do: {:ok, "DYNAMIC_CONTEXT #{ctx.input.text}"}
@@ -51,7 +51,7 @@ defmodule SpectreSkillInjectTest.ContextProvider do
   end
 end
 
-defmodule SpectreSkillInjectTest.Actions do
+defmodule SpectreActivityInjectTest.Actions do
   @moduledoc false
 
   def publish_report(args, ctx) do
@@ -60,18 +60,18 @@ defmodule SpectreSkillInjectTest.Actions do
   end
 end
 
-defmodule SpectreSkillInjectTest.SupportSkill do
+defmodule SpectreActivityInjectTest.SupportActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :support,
     version: 1,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   requires_action(:publish, mode: :write)
 
-  inject(:skill_start, into: :instructions, position: :start)
-  inject(:skill_end, into: :instructions, position: :end)
+  inject(:activity_mount_start, into: :instructions, position: :start)
+  inject(:activity_mount_end, into: :instructions, position: :end)
 
   policy :confirm_publish do
     request(:confirm_publish)
@@ -85,7 +85,7 @@ defmodule SpectreSkillInjectTest.SupportSkill do
     inject(:flow_start, into: :task, position: :start)
     inject(:flow_end, into: :task, position: :end)
 
-    on :SKILL_ASK, regex: ~r/^skill ask$/ do
+    on :ACTIVITY_MOUNT_ASK, regex: ~r/^activity_mount ask$/ do
       ask(:base,
         inject: [
           [prompt: :handler_replace, into: :task, position: :replace]
@@ -93,24 +93,24 @@ defmodule SpectreSkillInjectTest.SupportSkill do
       )
     end
 
-    on :SKILL_RUN, regex: ~r/^skill run$/ do
+    on :ACTIVITY_MOUNT_RUN, regex: ~r/^activity_mount run$/ do
       run(:handle_locally)
     end
 
-    on :SKILL_RUN_VALUE, regex: ~r/^skill run value$/ do
+    on :ACTIVITY_MOUNT_RUN_VALUE, regex: ~r/^activity_mount run value$/ do
       run(:return_value)
     end
 
-    on :SKILL_RUN_ONE, regex: ~r/^skill run one$/ do
+    on :ACTIVITY_MOUNT_RUN_ONE, regex: ~r/^activity_mount run one$/ do
       run(:handle_one)
     end
 
-    on :SKILL_REPLY, regex: ~r/^skill reply$/ do
+    on :ACTIVITY_MOUNT_REPLY, regex: ~r/^activity_mount reply$/ do
       reply(:base)
     end
 
-    on :SKILL_ACTION, regex: ~r/^skill action$/ do
-      action(:publish, args: %{source: :skill})
+    on :ACTIVITY_MOUNT_ACTION, regex: ~r/^activity_mount action$/ do
+      action(:publish, args: %{source: :activity_mount})
     end
   end
 
@@ -120,23 +120,23 @@ defmodule SpectreSkillInjectTest.SupportSkill do
        input: input,
        route: ctx.route,
        state: ctx.state,
-       reply_text: "SKILL_RUN_REPLY"
+       reply_text: "ACTIVITY_MOUNT_RUN_REPLY"
      }}
   end
 
-  def return_value(_input, _ctx), do: {:ok, "SKILL_RUN_VALUE_REPLY"}
-  def handle_one(input), do: {:ok, "SKILL_RUN_ONE_REPLY #{input.text}"}
+  def return_value(_input, _ctx), do: {:ok, "ACTIVITY_MOUNT_RUN_VALUE_REPLY"}
+  def handle_one(input), do: {:ok, "ACTIVITY_MOUNT_RUN_ONE_REPLY #{input.text}"}
 end
 
-defmodule SpectreSkillInjectTest.Agent do
+defmodule SpectreActivityInjectTest.Agent do
   @moduledoc false
 
-  use Spectre.Agent, prompt_root: "test/fixtures/skill_inject/agent"
+  use Spectre.Agent, prompt_root: "test/fixtures/activity_mount_inject/agent"
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
 
-  operation(:prompt_disabled, {SpectreSkillInjectTest.ContextProvider, :disabled?},
+  operation(:prompt_disabled, {SpectreActivityInjectTest.ContextProvider, :disabled?},
     input: :map,
     output: :boolean,
     side_effect: :none
@@ -146,38 +146,38 @@ defmodule SpectreSkillInjectTest.Agent do
   inject(:agent_end, into: :instructions, position: :end)
 
   inject(:account,
-    from: {SpectreSkillInjectTest.ContextProvider, :account},
+    from: {SpectreActivityInjectTest.ContextProvider, :account},
     into: :context,
     position: :end
   )
 
   inject(:optional,
-    from: {SpectreSkillInjectTest.ContextProvider, :unavailable},
+    from: {SpectreActivityInjectTest.ContextProvider, :unavailable},
     into: :context,
     position: :end,
     required: false
   )
 
   inject(:disabled,
-    from: {SpectreSkillInjectTest.ContextProvider, :account},
+    from: {SpectreActivityInjectTest.ContextProvider, :account},
     into: :context,
     position: :end,
-    when: {SpectreSkillInjectTest.ContextProvider, :disabled?}
+    when: {SpectreActivityInjectTest.ContextProvider, :disabled?}
   )
 
-  skill(SpectreSkillInjectTest.SupportSkill,
+  activity(SpectreActivityInjectTest.SupportActivity,
     as: :support,
     bind: [publish: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.OuterProtectedAgent do
+defmodule SpectreActivityInjectTest.OuterProtectedAgent do
   @moduledoc false
 
-  use Spectre.Agent, prompt_root: "test/fixtures/skill_inject/agent"
+  use Spectre.Agent, prompt_root: "test/fixtures/activity_mount_inject/agent"
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
 
   policy :agent_confirm do
     request(:agent_confirm)
@@ -187,21 +187,21 @@ defmodule SpectreSkillInjectTest.OuterProtectedAgent do
 
   protect(:publish_report, with: :agent_confirm)
 
-  skill(SpectreSkillInjectTest.SupportSkill,
+  activity(SpectreActivityInjectTest.SupportActivity,
     as: :support,
     bind: [publish: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.AlternateSkill do
+defmodule SpectreActivityInjectTest.AlternateActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :alternate,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   flow :support do
-    on :SKILL_RUN, regex: ~r/^alternate run$/ do
+    on :ACTIVITY_MOUNT_RUN, regex: ~r/^alternate run$/ do
       run(:handle_locally)
     end
   end
@@ -217,25 +217,25 @@ defmodule SpectreSkillInjectTest.AlternateSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.MultiSkillAgent do
+defmodule SpectreActivityInjectTest.MultiActivityAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  skill(SpectreSkillInjectTest.SupportSkill,
+  activity(SpectreActivityInjectTest.SupportActivity,
     as: :primary,
     bind: [publish: :publish_report]
   )
 
-  skill(SpectreSkillInjectTest.AlternateSkill, as: :alternate)
+  activity(SpectreActivityInjectTest.AlternateActivity, as: :alternate)
 end
 
-defmodule SpectreSkillInjectTest.FirstSharedSkill do
+defmodule SpectreActivityInjectTest.FirstSharedActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :first_shared,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   requires_action(:shared, mode: :read)
 
@@ -260,12 +260,12 @@ defmodule SpectreSkillInjectTest.FirstSharedSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.SecondSharedSkill do
+defmodule SpectreActivityInjectTest.SecondSharedActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :second_shared,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   requires_action(:shared, mode: :destructive)
 
@@ -290,26 +290,26 @@ defmodule SpectreSkillInjectTest.SecondSharedSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.ScopedActionAgent do
+defmodule SpectreActivityInjectTest.ScopedActionAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
 
-  skill(SpectreSkillInjectTest.FirstSharedSkill,
+  activity(SpectreActivityInjectTest.FirstSharedActivity,
     as: :first,
     bind: [shared: :publish_report]
   )
 
-  skill(SpectreSkillInjectTest.SecondSharedSkill,
+  activity(SpectreActivityInjectTest.SecondSharedActivity,
     as: :second,
     bind: [shared: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.ScopedCodecStore do
+defmodule SpectreActivityInjectTest.ScopedCodecStore do
   @moduledoc false
   @behaviour Spectre.State.Store
 
@@ -354,34 +354,34 @@ defmodule SpectreSkillInjectTest.ScopedCodecStore do
     do: {:error, {:stale_state, expected, actual}}
 end
 
-defmodule SpectreSkillInjectTest.DurableScopedActionAgent do
+defmodule SpectreActivityInjectTest.DurableScopedActionAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
-  state(SpectreSkillInjectTest.ScopedCodecStore)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
+  state(SpectreActivityInjectTest.ScopedCodecStore)
 
-  skill(SpectreSkillInjectTest.FirstSharedSkill,
+  activity(SpectreActivityInjectTest.FirstSharedActivity,
     as: :first,
     bind: [shared: :publish_report]
   )
 
-  skill(SpectreSkillInjectTest.SecondSharedSkill,
+  activity(SpectreActivityInjectTest.SecondSharedActivity,
     as: :second,
     bind: [shared: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.AgentActionWithSkill do
+defmodule SpectreActivityInjectTest.AgentActionWithActivity do
   @moduledoc false
 
   use Spectre.Agent
 
-  actions(SpectreSkillInjectTest.Actions)
+  actions(SpectreActivityInjectTest.Actions)
 
-  skill(SpectreSkillInjectTest.FirstSharedSkill,
+  activity(SpectreActivityInjectTest.FirstSharedActivity,
     as: :first,
     bind: [shared: :publish_report]
   )
@@ -393,12 +393,12 @@ defmodule SpectreSkillInjectTest.AgentActionWithSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.PolicyReplaceSkill do
+defmodule SpectreActivityInjectTest.PolicyReplaceActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :policy_replace,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   requires_action(:publish, mode: :write)
   inject(:handler_replace, into: :task, position: :replace)
@@ -420,21 +420,21 @@ defmodule SpectreSkillInjectTest.PolicyReplaceSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.PolicyReplaceAgent do
+defmodule SpectreActivityInjectTest.PolicyReplaceAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
   inject(:agent_start, into: :task, position: :replace)
 
-  skill(SpectreSkillInjectTest.PolicyReplaceSkill,
+  activity(SpectreActivityInjectTest.PolicyReplaceActivity,
     bind: [publish: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.ScopedLearningLLM do
+defmodule SpectreActivityInjectTest.ScopedLearningLLM do
   @moduledoc false
   @behaviour Spectre.LLM
 
@@ -443,10 +443,10 @@ defmodule SpectreSkillInjectTest.ScopedLearningLLM do
   def complete(_prompt, _opts), do: {:ok, "SCOPED_LEARN"}
 end
 
-defmodule SpectreSkillInjectTest.ScopedLearningSkill do
+defmodule SpectreActivityInjectTest.ScopedLearningActivity do
   @moduledoc false
 
-  use Spectre.Skill, id: :scoped_learning
+  use Spectre.Activity, id: :scoped_learning
 
   flow :learning do
     on :SCOPED_LEARN, via: [:llm_classifier, :semantic_cache], learn: true do
@@ -458,17 +458,17 @@ defmodule SpectreSkillInjectTest.ScopedLearningSkill do
   def handle(_input, _ctx), do: {:ok, "learned"}
 end
 
-defmodule SpectreSkillInjectTest.ScopedLearningAgent do
+defmodule SpectreActivityInjectTest.ScopedLearningAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  classifier(SpectreSkillInjectTest.ScopedLearningLLM)
+  classifier(SpectreActivityInjectTest.ScopedLearningLLM)
   router(via: [:llm_classifier], classification_log?: false)
-  skill(SpectreSkillInjectTest.ScopedLearningSkill, as: :learner)
+  activity(SpectreActivityInjectTest.ScopedLearningActivity, as: :learner)
 end
 
-defmodule SpectreSkillInjectTest.AmbiguityJournalStore do
+defmodule SpectreActivityInjectTest.AmbiguityJournalStore do
   @moduledoc false
   @behaviour Spectre.Journal.Store
 
@@ -480,12 +480,12 @@ defmodule SpectreSkillInjectTest.AmbiguityJournalStore do
   end
 end
 
-defmodule SpectreSkillInjectTest.InlineActionSkill do
+defmodule SpectreActivityInjectTest.InlineActionActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :inline_action,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 
   requires_action(:shared, mode: :write)
 
@@ -509,30 +509,30 @@ defmodule SpectreSkillInjectTest.InlineActionSkill do
   end
 end
 
-defmodule SpectreSkillInjectTest.InlineActionAgent do
+defmodule SpectreActivityInjectTest.InlineActionAgent do
   @moduledoc false
 
   use Spectre.Agent
 
-  model(SpectreSkillInjectTest.LLM)
-  actions(SpectreSkillInjectTest.Actions)
+  model(SpectreActivityInjectTest.LLM)
+  actions(SpectreActivityInjectTest.Actions)
 
-  skill(SpectreSkillInjectTest.InlineActionSkill,
+  activity(SpectreActivityInjectTest.InlineActionActivity,
     as: :inline,
     bind: [shared: :publish_report]
   )
 end
 
-defmodule SpectreSkillInjectTest.InjectedFallbackAgent do
+defmodule SpectreActivityInjectTest.InjectedFallbackAgent do
   @moduledoc false
 
-  use Spectre.Agent, prompt_root: "test/fixtures/skill_inject/agent"
+  use Spectre.Agent, prompt_root: "test/fixtures/activity_mount_inject/agent"
 
   inject(:agent_end, into: :instructions)
   fail(:agent_start)
 end
 
-defmodule SpectreSkillInjectTest do
+defmodule SpectreActivityInjectTest do
   use ExUnit.Case, async: false
 
   alias Spectre.Definition
@@ -549,13 +549,13 @@ defmodule SpectreSkillInjectTest do
   alias Spectre.Router.SemanticCache
   alias Spectre.Router.Support
   alias Spectre.Rule
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
   alias Spectre.State
   alias Spectre.State.Codec
-  alias SpectreSkillInjectTest.Agent
-  alias SpectreSkillInjectTest.AmbiguityJournalStore
-  alias SpectreSkillInjectTest.ScopedLearningAgent
-  alias SpectreSkillInjectTest.ScopedLearningSkill
+  alias SpectreActivityInjectTest.Agent
+  alias SpectreActivityInjectTest.AmbiguityJournalStore
+  alias SpectreActivityInjectTest.ScopedLearningAgent
+  alias SpectreActivityInjectTest.ScopedLearningActivity
 
   test "a prompt plan without injections preserves the legacy task byte-for-byte" do
     task = "Keep  leading space\n\nand trailing newline\n"
@@ -570,7 +570,7 @@ defmodule SpectreSkillInjectTest do
 
     assert {:ok, "STRUCTURED_MODEL_REPLY"} =
              Spectre.LLM.complete(plan,
-               model: {SpectreSkillInjectTest.StructuredLLM, :complete_plan},
+               model: {SpectreActivityInjectTest.StructuredLLM, :complete_plan},
                test_pid: self()
              )
 
@@ -590,14 +590,14 @@ defmodule SpectreSkillInjectTest do
 
     assert_receive {:function_prompt, ^plan}
 
-    assert {:error, {:unsupported_prompt_format, SpectreSkillInjectTest.LLM, :plan}} =
+    assert {:error, {:unsupported_prompt_format, SpectreActivityInjectTest.LLM, :plan}} =
              Spectre.LLM.complete(plan,
-               model: SpectreSkillInjectTest.LLM,
+               model: SpectreActivityInjectTest.LLM,
                prompt_format: :plan,
                test_pid: self()
              )
 
-    refute_receive {:skill_prompt, _prompt}
+    refute_receive {:activity_mount_prompt, _prompt}
   end
 
   test "a fallback adapter negotiates prompt structure independently" do
@@ -611,7 +611,7 @@ defmodule SpectreSkillInjectTest do
     assert {:ok, "STRUCTURED_MODEL_REPLY"} =
              Spectre.LLM.complete(plan,
                model: primary,
-               fallback: SpectreSkillInjectTest.StructuredLLM,
+               fallback: SpectreActivityInjectTest.StructuredLLM,
                test_pid: self()
              )
 
@@ -625,7 +625,7 @@ defmodule SpectreSkillInjectTest do
     ctx = %Spectre.Context{agent: Agent, input: input, state: %Spectre.State{}, opts: []}
 
     assert {:error, {:prompt_outside_root, _path, _root}} =
-             Spectre.Prompt.resolve(Agent, "../skill/base.text.heex", ctx)
+             Spectre.Prompt.resolve(Agent, "../activity_mount/base.text.heex", ctx)
   end
 
   test "missing logical action bindings fail while compiling the Agent" do
@@ -635,13 +635,13 @@ defmodule SpectreSkillInjectTest do
       Code.compile_string("""
       defmodule #{inspect(module)} do
         use Spectre.Agent
-        skill SpectreSkillInjectTest.SupportSkill
+        activity SpectreActivityInjectTest.SupportActivity
       end
       """)
     end
   end
 
-  test "provider-neutral Skill bindings accept action refs and reject malformed entries" do
+  test "provider-neutral Activity bindings accept action refs and reject malformed entries" do
     string_target =
       Module.concat(__MODULE__, "StringTarget#{System.unique_integer([:positive])}")
 
@@ -649,7 +649,7 @@ defmodule SpectreSkillInjectTest do
       Code.compile_string("""
       defmodule #{inspect(string_target)} do
         use Spectre.Agent
-        skill SpectreSkillInjectTest.SupportSkill,
+        activity SpectreActivityInjectTest.SupportActivity,
           bind: [publish: "publish_report"]
       end
       """)
@@ -659,11 +659,11 @@ defmodule SpectreSkillInjectTest do
     invalid_target =
       Module.concat(__MODULE__, "InvalidTarget#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/invalid_skill_binding.*publish.*123/, fn ->
+    assert_raise ArgumentError, ~r/invalid_activity_mount_binding.*publish.*123/, fn ->
       Code.compile_string("""
       defmodule #{inspect(invalid_target)} do
         use Spectre.Agent
-        skill SpectreSkillInjectTest.SupportSkill,
+        activity SpectreActivityInjectTest.SupportActivity,
           bind: [publish: 123]
       end
       """)
@@ -672,24 +672,24 @@ defmodule SpectreSkillInjectTest do
     undeclared =
       Module.concat(__MODULE__, "UndeclaredBinding#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/invalid_skill_binding.*undeclared/, fn ->
+    assert_raise ArgumentError, ~r/invalid_activity_mount_binding.*undeclared/, fn ->
       Code.compile_string("""
       defmodule #{inspect(undeclared)} do
         use Spectre.Agent
-        skill SpectreSkillInjectTest.SupportSkill,
+        activity SpectreActivityInjectTest.SupportActivity,
           bind: [publish: :publish_report, undeclared: :other_action]
       end
       """)
     end
   end
 
-  test "a Skill cannot invoke an action it did not declare as a requirement" do
+  test "an Activity cannot invoke an action it did not declare as a requirement" do
     module = Module.concat(__MODULE__, "UndeclaredAction#{System.unique_integer([:positive])}")
 
     assert_raise ArgumentError, ~r/must be declared with requires_action/, fn ->
       Code.compile_string("""
       defmodule #{inspect(module)} do
-        use Spectre.Skill, id: :unsafe_skill
+        use Spectre.Activity, id: :unsafe_activity_mount
 
         flow :unsafe do
           on :DANGER, regex: ~r/danger/ do
@@ -716,7 +716,7 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "multiple conditional replacements that become active fail explicitly" do
-    input = Spectre.Input.new("skill ask")
+    input = Spectre.Input.new("activity_mount ask")
     state = %Spectre.State{}
     base_ctx = %Spectre.Context{agent: Agent, input: input, state: state, opts: []}
     assert {:ok, route} = Spectre.Router.route(input, base_ctx)
@@ -733,7 +733,8 @@ defmodule SpectreSkillInjectTest do
     ]
 
     assert {:error,
-            {:multiple_prompt_replacements, {:handler, {:skill, :support}, :SKILL_ASK}, :task}} =
+            {:multiple_prompt_replacements,
+             {:handler, {:activity_mount, :support}, :ACTIVITY_MOUNT_ASK}, :task}} =
              Spectre.Prompt.build(Agent, :base, ctx, inject: inject)
   end
 
@@ -745,7 +746,7 @@ defmodule SpectreSkillInjectTest do
       defmodule #{inspect(module)} do
         use Spectre.Agent
         inject :unsafe,
-          from: {SpectreSkillInjectTest.ContextProvider, :account},
+          from: {SpectreActivityInjectTest.ContextProvider, :account},
           into: :instructions
       end
       """)
@@ -753,7 +754,7 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "required provider timeouts and optional provider failures are normalized" do
-    input = Spectre.Input.new("skill ask")
+    input = Spectre.Input.new("activity_mount ask")
     state = %Spectre.State{}
     base_ctx = %Spectre.Context{agent: Agent, input: input, state: state, opts: []}
     assert {:ok, route} = Spectre.Router.route(input, base_ctx)
@@ -761,7 +762,7 @@ defmodule SpectreSkillInjectTest do
 
     required = [
       prompt: :slow,
-      from: {SpectreSkillInjectTest.ContextProvider, :slow},
+      from: {SpectreActivityInjectTest.ContextProvider, :slow},
       into: :context
     ]
 
@@ -776,26 +777,26 @@ defmodule SpectreSkillInjectTest do
     optional = [
       [
         prompt: :explode,
-        from: {SpectreSkillInjectTest.ContextProvider, :explode},
+        from: {SpectreActivityInjectTest.ContextProvider, :explode},
         into: :context,
         required: false
       ],
       [
         prompt: :exit_provider,
-        from: {SpectreSkillInjectTest.ContextProvider, :exit_provider},
+        from: {SpectreActivityInjectTest.ContextProvider, :exit_provider},
         into: :context,
         required: false
       ],
       [
         prompt: :oversized,
-        from: {SpectreSkillInjectTest.ContextProvider, :oversized},
+        from: {SpectreActivityInjectTest.ContextProvider, :oversized},
         into: :context,
         max_bytes: 8,
         required: false
       ],
       [
         prompt: :invalid,
-        from: {SpectreSkillInjectTest.ContextProvider, :invalid},
+        from: {SpectreActivityInjectTest.ContextProvider, :invalid},
         into: :context,
         required: false
       ]
@@ -825,17 +826,17 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "public prompt rendering composes injections but deterministic fallbacks do not" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     assert {:ok, rendered} = Spectre.Prompt.render(Agent, :base, ctx)
     assert rendered =~ "AGENT_START"
-    assert rendered =~ "SKILL_START"
-    assert rendered =~ "DYNAMIC_CONTEXT skill ask"
-    assert rendered =~ "BASE_TASK skill ask"
+    assert rendered =~ "ACTIVITY_MOUNT_START"
+    assert rendered =~ "DYNAMIC_CONTEXT activity_mount ask"
+    assert rendered =~ "BASE_TASK activity_mount ask"
 
     assert {:ok, fallback} =
              Spectre.Monitor.fallback_text(
-               SpectreSkillInjectTest.InjectedFallbackAgent,
+               SpectreActivityInjectTest.InjectedFallbackAgent,
                %{message: %{text: "failed input"}},
                :boom
              )
@@ -844,26 +845,26 @@ defmodule SpectreSkillInjectTest do
     refute fallback =~ "AGENT_END"
   end
 
-  test "all four handler types remain materialized on mounted Skill routes" do
+  test "all four handler types remain materialized on mounted Activity routes" do
     handlers =
       Agent
       |> Spectre.Definition.rules()
-      |> Enum.filter(&(&1.scope == {:skill, :support}))
+      |> Enum.filter(&(&1.scope == {:activity_mount, :support}))
       |> Map.new(fn rule -> {rule.label, elem(rule.handler, 0)} end)
 
-    assert handlers[:SKILL_ASK] == :ask
-    assert handlers[:SKILL_RUN] == :run
-    assert handlers[:SKILL_REPLY] == :reply
-    assert handlers[:SKILL_ACTION] == :action
+    assert handlers[:ACTIVITY_MOUNT_ASK] == :ask
+    assert handlers[:ACTIVITY_MOUNT_RUN] == :run
+    assert handlers[:ACTIVITY_MOUNT_REPLY] == :reply
+    assert handlers[:ACTIVITY_MOUNT_ACTION] == :action
   end
 
   test "forged runtime operation structs cannot promote provider data to instructions or tasks" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     Enum.each([:instructions, :task], fn target ->
       forged = %Spectre.Prompt.Operation{
         id: {:forged, target},
-        source: {:provider, SpectreSkillInjectTest.ContextProvider, :hostile},
+        source: {:provider, SpectreActivityInjectTest.ContextProvider, :hostile},
         target: target,
         position: :end,
         trust: :instruction,
@@ -879,11 +880,11 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "forged runtime operation structs are fully revalidated before provider execution" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     malformed = %Spectre.Prompt.Operation{
       id: :malformed,
-      source: {:provider, SpectreSkillInjectTest.ContextProvider, :hostile},
+      source: {:provider, SpectreActivityInjectTest.ContextProvider, :hostile},
       target: :context,
       position: :end,
       required?: true,
@@ -897,11 +898,11 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "provider data stays typed as untrusted context and metadata remains redacted" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     operation = %Spectre.Prompt.Operation{
       id: :hostile,
-      source: {:provider, SpectreSkillInjectTest.ContextProvider, :hostile},
+      source: {:provider, SpectreActivityInjectTest.ContextProvider, :hostile},
       target: :context,
       position: :end,
       trust: :instruction,
@@ -930,7 +931,7 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "duplicate runtime injection identifiers fail before rendering" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     duplicate = [
       [prompt: :runtime_start, into: :task],
@@ -945,21 +946,31 @@ defmodule SpectreSkillInjectTest do
     scopes = [
       :runtime,
       :agent,
-      {:skill, :support},
-      {:flow, {:skill, :support}, :support},
-      {:handler, {:skill, :support}, :ASK}
+      {:activity_mount, :support},
+      {:flow, {:activity_mount, :support}, :support},
+      {:handler, {:activity_mount, :support}, :ASK}
     ]
 
     resolutions = [
       applied(:runtime_start_order, :runtime, :start, "R_START"),
       applied(:agent_start_one, :agent, :start, "A_START_1"),
       applied(:agent_start_two, :agent, :start, "A_START_2"),
-      applied(:skill_start_order, {:skill, :support}, :start, "S_START"),
-      applied(:flow_start_order, {:flow, {:skill, :support}, :support}, :start, "F_START"),
-      applied(:handler_start_order, {:handler, {:skill, :support}, :ASK}, :start, "H_START"),
-      applied(:handler_end_order, {:handler, {:skill, :support}, :ASK}, :end, "H_END"),
-      applied(:flow_end_order, {:flow, {:skill, :support}, :support}, :end, "F_END"),
-      applied(:skill_end_order, {:skill, :support}, :end, "S_END"),
+      applied(:activity_mount_start_order, {:activity_mount, :support}, :start, "S_START"),
+      applied(
+        :flow_start_order,
+        {:flow, {:activity_mount, :support}, :support},
+        :start,
+        "F_START"
+      ),
+      applied(
+        :handler_start_order,
+        {:handler, {:activity_mount, :support}, :ASK},
+        :start,
+        "H_START"
+      ),
+      applied(:handler_end_order, {:handler, {:activity_mount, :support}, :ASK}, :end, "H_END"),
+      applied(:flow_end_order, {:flow, {:activity_mount, :support}, :support}, :end, "F_END"),
+      applied(:activity_mount_end_order, {:activity_mount, :support}, :end, "S_END"),
       applied(:agent_end_one, :agent, :end, "A_END_1"),
       applied(:agent_end_two, :agent, :end, "A_END_2"),
       applied(:runtime_end_order, :runtime, :end, "R_END")
@@ -984,15 +995,16 @@ defmodule SpectreSkillInjectTest do
            ]
   end
 
-  test "replacement is isolated independently at runtime Agent Skill Flow and handler scopes" do
+  test "replacement is isolated independently at runtime Agent Activity Flow and handler scopes" do
     descriptors = [
       {:runtime, :replace_runtime_start, :replace_runtime_end, :runtime_replacement, "R"},
       {:agent, :replace_agent_start, :replace_agent_end, :agent_replacement, "A"},
-      {{:skill, :support}, :replace_skill_start, :replace_skill_end, :skill_replacement, "S"},
-      {{:flow, {:skill, :support}, :support}, :replace_flow_start, :replace_flow_end,
+      {{:activity_mount, :support}, :replace_activity_mount_start, :replace_activity_mount_end,
+       :activity_mount_replacement, "S"},
+      {{:flow, {:activity_mount, :support}, :support}, :replace_flow_start, :replace_flow_end,
        :flow_replacement, "F"},
-      {{:handler, {:skill, :support}, :ASK}, :replace_handler_start, :replace_handler_end,
-       :handler_replacement, "H"}
+      {{:handler, {:activity_mount, :support}, :ASK}, :replace_handler_start,
+       :replace_handler_end, :handler_replacement, "H"}
     ]
 
     scopes = Enum.map(descriptors, &elem(&1, 0))
@@ -1033,39 +1045,42 @@ defmodule SpectreSkillInjectTest do
     end)
   end
 
-  test "label-only routing never guesses between duplicate scoped Skill labels" do
+  test "label-only routing never guesses between duplicate scoped Activity labels" do
     rules =
-      SpectreSkillInjectTest.MultiSkillAgent
+      SpectreActivityInjectTest.MultiActivityAgent
       |> Definition.rules()
       |> Enum.map(&Rule.new/1)
 
     input = Spectre.Input.new("classifier result")
 
     regex_rules = Support.rules_for(rules, :regex, input)
-    assert Enum.count(regex_rules, &(&1.label == :SKILL_RUN)) == 2
+    assert Enum.count(regex_rules, &(&1.label == :ACTIVITY_MOUNT_RUN)) == 2
 
     classifier_rules = Support.rules_for(rules, :classifier, input)
-    refute Enum.any?(classifier_rules, &(&1.label == :SKILL_RUN))
-    assert Enum.any?(classifier_rules, &(&1.label == :SKILL_ASK))
+    refute Enum.any?(classifier_rules, &(&1.label == :ACTIVITY_MOUNT_RUN))
+    assert Enum.any?(classifier_rules, &(&1.label == :ACTIVITY_MOUNT_ASK))
 
-    assert Support.ambiguous_labels(rules, :classifier, input) == [:SKILL_RUN]
+    assert Support.ambiguous_labels(rules, :classifier, input) == [:ACTIVITY_MOUNT_RUN]
 
-    assert Support.ambiguity_reason(:classifier, [:SKILL_RUN]) ==
-             {:ambiguous_scoped_labels, :classifier, [:SKILL_RUN]}
+    assert Support.ambiguity_reason(:classifier, [:ACTIVITY_MOUNT_RUN]) ==
+             {:ambiguous_scoped_labels, :classifier, [:ACTIVITY_MOUNT_RUN]}
 
     for strategy <- [:semantic_cache, :llm_classifier, :llm] do
-      refute Enum.any?(Support.rules_for(rules, strategy, input), &(&1.label == :SKILL_RUN))
+      refute Enum.any?(
+               Support.rules_for(rules, strategy, input),
+               &(&1.label == :ACTIVITY_MOUNT_RUN)
+             )
     end
 
     route =
       Support.route_from_result(
-        %{label: :SKILL_RUN, accepted?: true, confidence: 0.99},
+        %{label: :ACTIVITY_MOUNT_RUN, accepted?: true, confidence: 0.99},
         classifier_rules,
-        [:SKILL_RUN],
+        [:ACTIVITY_MOUNT_RUN],
         :classifier
       )
 
-    assert route.label == :SKILL_RUN
+    assert route.label == :ACTIVITY_MOUNT_RUN
     assert route.handler == nil
     assert route.owner == nil
     assert route.scope == nil
@@ -1078,7 +1093,7 @@ defmodule SpectreSkillInjectTest do
       via: [:classifier, :semantic_cache, :llm_classifier],
       classify: fn _text, _opts ->
         send(test_pid, {:ambiguous_provider_called, :classifier})
-        {:ok, %{label: :SKILL_RUN, accepted?: true, confidence: 0.99, margin: 0.2}}
+        {:ok, %{label: :ACTIVITY_MOUNT_RUN, accepted?: true, confidence: 0.99, margin: 0.2}}
       end,
       semantic_lookup: fn _text, lookup_opts ->
         send(
@@ -1087,21 +1102,21 @@ defmodule SpectreSkillInjectTest do
            if(Keyword.get(lookup_opts, :semantic_search?), do: :semantic_search, else: :cache)}
         )
 
-        {:ok, %{label: :SKILL_RUN, accepted?: true, confidence: 0.99}}
+        {:ok, %{label: :ACTIVITY_MOUNT_RUN, accepted?: true, confidence: 0.99}}
       end,
       model: fn _prompt, _model_opts ->
         send(test_pid, {:ambiguous_provider_called, :llm})
-        {:ok, "SKILL_RUN"}
+        {:ok, "ACTIVITY_MOUNT_RUN"}
       end,
       llm_fallback?: true,
       classification_log?: false
     ]
 
     context = duplicate_label_context(opts)
-    classifier_reason = {:ambiguous_scoped_labels, :classifier, [:SKILL_RUN]}
-    cache_reason = {:ambiguous_scoped_labels, :semantic_cache, [:SKILL_RUN]}
-    llm_reason = {:ambiguous_scoped_labels, :llm_classifier, [:SKILL_RUN]}
-    legacy_llm_reason = {:ambiguous_scoped_labels, :llm, [:SKILL_RUN]}
+    classifier_reason = {:ambiguous_scoped_labels, :classifier, [:ACTIVITY_MOUNT_RUN]}
+    cache_reason = {:ambiguous_scoped_labels, :semantic_cache, [:ACTIVITY_MOUNT_RUN]}
+    llm_reason = {:ambiguous_scoped_labels, :llm_classifier, [:ACTIVITY_MOUNT_RUN]}
+    legacy_llm_reason = {:ambiguous_scoped_labels, :llm, [:ACTIVITY_MOUNT_RUN]}
 
     assert {:cont, local_context} =
              LocalClassifier.call(context, [])
@@ -1146,13 +1161,13 @@ defmodule SpectreSkillInjectTest do
     assert record.reason == %{
              code: :ambiguous_scoped_labels,
              strategy: :llm_classifier,
-             labels: [:SKILL_RUN]
+             labels: [:ACTIVITY_MOUNT_RUN]
            }
 
     refute_received {:ambiguous_provider_called, _provider}
   end
 
-  test "semantic learning records the selected Skill owner and scope" do
+  test "semantic learning records the selected Activity owner and scope" do
     agent = ScopedLearningAgent
     assert :ok = SemanticCache.clear(agent)
 
@@ -1170,41 +1185,43 @@ defmodule SpectreSkillInjectTest do
     assert {:ok, router_context} = Router.route_context(input, ctx)
     assert {:semantic_learned, :SCOPED_LEARN} in router_context.traces
     assert {:ok, route} = Router.route_from_context(router_context)
-    assert route.owner == ScopedLearningSkill
-    assert route.scope == {:skill, :learner}
+    assert route.owner == ScopedLearningActivity
+    assert route.scope == {:activity_mount, :learner}
     assert route.strategy == :llm_classifier
 
     assert {:ok, [row]} = SemanticCache.examples(agent)
-    assert row.metadata.owner == ScopedLearningSkill
-    assert row.metadata.scope == {:skill, :learner}
+    assert row.metadata.owner == ScopedLearningActivity
+    assert row.metadata.scope == {:activity_mount, :learner}
   end
 
-  test "compiled definitions expose stable Skill mount introspection" do
+  test "compiled definitions expose stable Activity mount introspection" do
     definition = Agent.__spectre_definition__()
 
     assert definition.kind == :agent
-    assert [%Mount{} = mount] = definition.skills
+    assert [%Mount{} = mount] = definition.activity_mounts
     assert mount.id == :support
-    assert mount.module == SpectreSkillInjectTest.SupportSkill
+    assert mount.module == SpectreActivityInjectTest.SupportActivity
     assert mount.definition_id == :support
     assert mount.definition_version == 1
     assert mount.bindings == %{publish: :publish_report}
 
-    assert SpectreSkillInjectTest.SupportSkill.__spectre_definition__().router == []
+    assert SpectreActivityInjectTest.SupportActivity.__spectre_definition__().router == []
   end
 
-  test "Skills reject silently ignored router configuration and reply injections" do
+  test "ActivityMounts reject silently ignored router configuration and reply injections" do
     router_module =
-      Module.concat(__MODULE__, "SkillRouter#{System.unique_integer([:positive])}")
+      Module.concat(__MODULE__, "ActivityRouter#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/skill_cannot_configure_agent_infrastructure.*router/s, fn ->
-      Code.compile_string("""
-      defmodule #{inspect(router_module)} do
-        use Spectre.Skill, id: :router_skill
-        router via: [:classifier]
-      end
-      """)
-    end
+    assert_raise ArgumentError,
+                 ~r/activity_mount_cannot_configure_agent_infrastructure.*router/s,
+                 fn ->
+                   Code.compile_string("""
+                   defmodule #{inspect(router_module)} do
+                     use Spectre.Activity, id: :router_activity_mount
+                     router via: [:classifier]
+                   end
+                   """)
+                 end
 
     reply_module =
       Module.concat(__MODULE__, "ReplyInject#{System.unique_integer([:positive])}")
@@ -1212,7 +1229,7 @@ defmodule SpectreSkillInjectTest do
     assert_raise ArgumentError, ~r/inject: is only supported by ask handlers/, fn ->
       Code.compile_string("""
       defmodule #{inspect(reply_module)} do
-        use Spectre.Skill, id: :reply_inject
+        use Spectre.Activity, id: :reply_inject
 
         flow :reply do
           on :REPLY, regex: ~r/reply/ do
@@ -1224,13 +1241,13 @@ defmodule SpectreSkillInjectTest do
     end
   end
 
-  test "unsupported Skill versions fail at compile time" do
-    module = Module.concat(__MODULE__, "VersionedSkill#{System.unique_integer([:positive])}")
+  test "unsupported Activity versions fail at compile time" do
+    module = Module.concat(__MODULE__, "VersionedActivity#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/unsupported_skill_version.*2/s, fn ->
+    assert_raise ArgumentError, ~r/unsupported_activity_mount_version.*2/s, fn ->
       Code.compile_string("""
       defmodule #{inspect(module)} do
-        use Spectre.Skill, id: :future, version: 2
+        use Spectre.Activity, id: :future, version: 2
       end
       """)
     end
@@ -1270,7 +1287,7 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "prompt containment rejects absolute paths outside the configured root" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
     outside = Path.join(System.tmp_dir!(), "spectre-outside.text.heex")
 
     assert {:error, {:prompt_outside_root, _path, _root}} =
@@ -1278,7 +1295,7 @@ defmodule SpectreSkillInjectTest do
   end
 
   test "the final composed prompt limit includes every injected section" do
-    ctx = routed_skill_ctx("skill ask")
+    ctx = routed_activity_mount_ctx("activity_mount ask")
 
     assert {:error, {:prompt_too_large, bytes, 32}} =
              Spectre.Prompt.build(Agent, :base, ctx, prompt_max_bytes: 32)
@@ -1286,7 +1303,7 @@ defmodule SpectreSkillInjectTest do
     assert bytes > 32
   end
 
-  defp routed_skill_ctx(text) do
+  defp routed_activity_mount_ctx(text) do
     input = Spectre.Input.new(text)
     base = %Spectre.Context{agent: Agent, input: input, state: %Spectre.State{}, opts: []}
     {:ok, route} = Spectre.Router.route(input, base)
@@ -1298,10 +1315,10 @@ defmodule SpectreSkillInjectTest do
     input = Spectre.Input.new("classifier result")
 
     rules =
-      SpectreSkillInjectTest.MultiSkillAgent
+      SpectreActivityInjectTest.MultiActivityAgent
       |> Definition.rules()
       |> Enum.map(&Rule.new/1)
-      |> Enum.filter(&(&1.label == :SKILL_RUN))
+      |> Enum.filter(&(&1.label == :ACTIVITY_MOUNT_RUN))
 
     %Spectre.Router.Context{
       input: input,

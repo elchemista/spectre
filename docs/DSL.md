@@ -44,7 +44,7 @@ clause. The Server prompt root belongs in
 | `flow name, defaults: [...] do ... end` | Group routes and inherit common declaration options. |
 | `on label, opts` | Declare recognition and a Server dispatch destination. |
 | `expose :documents` | Expose the single reusable flow contributed by the installed `:documents` package. Use `expose flows: [{:documents, :search}]` to choose a specific scope. |
-| `skill Module, as: mount, governed: refs` | Mount reusable scoped routes and, when the Skill declares `server:`, its own Server process under the root's shared GAM. |
+| `activity Module, as: mount, governed: refs` | Mount reusable scoped routes and, when the Activity declares `server:`, its own Server process under the root's shared GAM. |
 
 The classifier may be another model or a host implementation. A named local
 binding accepts `function:`/`with:` when needed; classifier options are not
@@ -64,23 +64,23 @@ permission grants. A missing model/adapter is not replaced by an invented API.
 | `protected:` | Marks a sensitive route and requests standard bridge confirmation; not a mandate. |
 
 Flow nesting retains the complete taxonomy. A single flow uses `{flow, label}`;
-nested routes retain their path and mounted Skill routes retain scope. Use the scoped key when similar labels appear on different mounts. Do not discard those keys in a catch-all dispatcher.
+nested routes retain their path and mounted Activity routes retain scope. Use the scoped key when similar labels appear on different mounts. Do not discard those keys in a catch-all dispatcher.
 The input pipeline can normalize input and attach metadata before pending or
 routing dispatch; it runs once for an admitted input.
 
-## Skill declarations and shared authority
+## Activity declarations and shared authority
 
-Declare `server: MyApp.ResearchServer` in `use Spectre.Skill`, then mount that
-Skill in the Agent. Its Server uses ordinary callbacks and selects the existing
+Declare `server: MyApp.ResearchServer` in `use Spectre.Activity`, then mount that
+Activity in the Agent. Its Server uses ordinary callbacks and selects the existing
 Stack with `use Spectre.Server, tools: MyApp.AI`. Each mount owns local state,
 workers, streams, pending intentions and a checkpoint key.
 
 The root automatically supplies its same GAM connection, Domain and authority
-ledger. No Skill GAM DSL, extra Host or ingress implementation is required.
+ledger. No Activity GAM DSL, extra Host or ingress implementation is required.
 `governed:` restricts root-configured operations; it grants no additional
-authority. Provenance identifies each Skill proposal, and consent targets the
+authority. Provenance identifies each Activity proposal, and consent targets the
 exact mount and presentation. Parallel work and timer closure remain subject to
-the shared kernel laws. See [Skills](SKILLS.md) for the complete example.
+the shared kernel laws. See [mounted Activities](ACTIVITY_MOUNTS.md) for the complete example.
 
 Register background work with `activity :research, MyApp.Research` in the
 Stack. The second argument is a module using `Spectre.Activity`. Start it from

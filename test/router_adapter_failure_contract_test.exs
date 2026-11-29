@@ -70,13 +70,13 @@ defmodule SpectreRouterAdapterFailureContractTest.EvaluateOnly do
   def evaluate(_request), do: :skip
 end
 
-defmodule SpectreRouterAdapterFailureContractTest.MountedSkill do
+defmodule SpectreRouterAdapterFailureContractTest.MountedActivity do
   @moduledoc false
 
   def __spectre_definition__ do
     %Spectre.Definition{
-      kind: :skill,
-      id: :coverage_skill,
+      kind: :activity_mount,
+      id: :coverage_activity_mount,
       owner: __MODULE__,
       rules: [
         %{label: :MOUNTED_DEGRADED, via: [:regex, :missing_adapter], opts: []}
@@ -99,7 +99,7 @@ defmodule SpectreRouterAdapterFailureContractTest do
   alias Spectre.Router.Context, as: RouterContext
   alias Spectre.Router.RecentChat
   alias Spectre.Rule
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
 
   @provider SpectreRouterAdapterFailureContractTest.Provider
   @descriptor_probe SpectreRouterAdapterFailureContractTest.DescriptorProbe
@@ -234,10 +234,10 @@ defmodule SpectreRouterAdapterFailureContractTest do
     assert error.message =~ "unknown router via step"
   end
 
-  test "definition validation and dependency reports cover Skill and mounted scopes" do
-    skill = %Definition{
-      kind: :skill,
-      id: :coverage_skill,
+  test "definition validation and dependency reports cover Activity and mounted scopes" do
+    activity_mount = %Definition{
+      kind: :activity_mount,
+      id: :coverage_activity_mount,
       rules: [
         %{label: :EMPTY, via: [], opts: []},
         %{label: :INVISIBLE, via: [:missing_adapter], opts: []},
@@ -249,7 +249,7 @@ defmodule SpectreRouterAdapterFailureContractTest do
              errors: [
                %{
                  label: :INVISIBLE,
-                 scope: {:skill, :coverage_skill},
+                 scope: {:activity_mount, :coverage_activity_mount},
                  status: :error,
                  unresolved: [:missing_adapter]
                }
@@ -257,33 +257,34 @@ defmodule SpectreRouterAdapterFailureContractTest do
              warnings: [
                %{
                  label: :DEGRADED,
-                 scope: {:skill, :coverage_skill},
+                 scope: {:activity_mount, :coverage_activity_mount},
                  status: :warning,
                  unresolved: [:missing_adapter]
                }
              ]
-           } = Compiler.dependency_report(skill, [])
+           } = Compiler.dependency_report(activity_mount, [])
 
-    assert Compiler.dependency_report(skill) == Compiler.dependency_report(skill, [])
+    assert Compiler.dependency_report(activity_mount) ==
+             Compiler.dependency_report(activity_mount, [])
 
     assert :ok =
              Compiler.validate_definition(%Definition{
-               kind: :skill,
-               id: :empty_skill,
+               kind: :activity_mount,
+               id: :empty_activity_mount,
                rules: [%{label: :EMPTY, via: [], opts: []}]
              })
 
     mounted = %Definition{
       kind: :agent,
-      skills: [
+      activity_mounts: [
         %Mount{
           id: :mounted,
-          module: SpectreRouterAdapterFailureContractTest.MountedSkill
+          module: SpectreRouterAdapterFailureContractTest.MountedActivity
         }
       ]
     }
 
-    assert %{warnings: [%{scope: {:skill, :mounted}}]} =
+    assert %{warnings: [%{scope: {:activity_mount, :mounted}}]} =
              Compiler.dependency_report(mounted, [])
 
     invalid_via = %Definition{
@@ -392,8 +393,8 @@ defmodule SpectreRouterAdapterFailureContractTest do
 
     scoped_rule = %{
       rule_view()
-      | ref: {{:skill, :mounted}, :ROUTE},
-        scope: {:skill, :mounted},
+      | ref: {{:activity_mount, :mounted}, :ROUTE},
+        scope: {:activity_mount, :mounted},
         flow: nil
     }
 
@@ -401,7 +402,7 @@ defmodule SpectreRouterAdapterFailureContractTest do
              Conformance.run(@provider, %{
                request
                | current_flow: nil,
-                 current_scope: {:skill, :mounted},
+                 current_scope: {:activity_mount, :mounted},
                  rules: [scoped_rule]
              })
   end
@@ -479,13 +480,13 @@ defmodule SpectreRouterAdapterFailureContractTest do
     assert Adapter.examples("one") == ["one"]
     assert Adapter.examples(examples: ["one", nil]) == ["one"]
 
-    assert Adapter.result({{:skill, :mounted}, :ROUTE}, 1) == %{
-             rule: {{:skill, :mounted}, :ROUTE},
+    assert Adapter.result({{:activity_mount, :mounted}, :ROUTE}, 1) == %{
+             rule: {{:activity_mount, :mounted}, :ROUTE},
              score: 1
            }
 
     assert_raise ArgumentError, ~r/invalid router Adapter rule scope/, fn ->
-      Adapter.result({{:skill, nil}, :ROUTE}, 0.5)
+      Adapter.result({{:activity_mount, nil}, :ROUTE}, 0.5)
     end
 
     assert_raise ArgumentError, ~r/invalid router Adapter rule scope/, fn ->
@@ -530,11 +531,11 @@ defmodule SpectreRouterAdapterFailureContractTest do
     assert checks["router.adapter_dependencies"].status == :warning
     assert checks["router.adapter_dependencies"].details.warning_count == 1
 
-    missing = Module.concat(__MODULE__, "MissingSkill#{System.unique_integer([:positive])}")
+    missing = Module.concat(__MODULE__, "MissingActivity#{System.unique_integer([:positive])}")
 
     broken = %Definition{
       router: [via: [:regex]],
-      skills: [%Mount{id: :missing, module: missing}]
+      activity_mounts: [%Mount{id: :missing, module: missing}]
     }
 
     [broken_inventory | _checks] = Diagnostics.checks(broken, [])

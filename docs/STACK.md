@@ -67,7 +67,7 @@ and connections.
 ## Installed Does Not Mean Authorized
 
 Installation answers which capabilities exist in the environment. It does not
-make every Operation or Action visible to a model, Flow, Work, or Skill.
+make every Operation or Action visible to a model, Flow, Work, or Activity.
 Binding and policy remain separate:
 
 - package manifests declare capabilities;
@@ -76,19 +76,19 @@ Binding and policy remain separate:
 - the Server selects its generated tool surface with `tools: MyApp.AI`;
 - a governed tool names a closed host operation binding;
 - GAM and the host mediate the declared consequence before executor capability
-  is released. Legacy Flow/Work/Skill policy bindings retain their separate API.
+  is released. Legacy Flow/Work/Activity policy bindings retain their separate API.
 
 An installed package may intentionally contribute an Action provider, but that
 does not make every operation planner-visible or bypass protection and host
 authorization.
 
-Process-based Skills select the same Stack with `use Spectre.Server, tools: ...`.
+Process-based mounted Activities select the same Stack with `use Spectre.Server, tools: ...`.
 Their generated helpers reuse its supervised resources; no second installation
-or package-specific Skill adapter is needed. Each Skill owns its runtime state
+or package-specific Activity adapter is needed. Each Activity owns its runtime state
 and checkpoint, but the root automatically passes the same GAM connection and
 authority ledger. Mount `governed:` references restrict the root's configured
 operations, not grant new permissions. Consent and provenance stay associated
-with the exact Skill and presentation. See [Skills](SKILLS.md).
+with the exact Activity and presentation. See [mounted Activities](ACTIVITY_MOUNTS.md).
 
 ## Tool registration with descriptor maps
 

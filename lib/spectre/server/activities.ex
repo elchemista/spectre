@@ -3,7 +3,15 @@ defmodule Spectre.Server.Activities do
 
   use GenServer
 
-  alias Spectre.Server.{Checkpoint, Delivery, GAM.Managed, InputWait, Skills, TaskSupervisor}
+  alias Spectre.Server.{
+    Checkpoint,
+    Delivery,
+    GAM.Managed,
+    InputWait,
+    ActivityMounts,
+    TaskSupervisor
+  }
+
   alias Spectre.Server.Registry, as: ServerRegistry
 
   @default_terminal_limit 256
@@ -41,6 +49,18 @@ defmodule Spectre.Server.Activities do
   catch
     :exit, _ -> {:error, :activity_start_outcome_unknown}
   end
+
+  @doc false
+  def attach_mount(owner, token, key, activity, pid, registration),
+    do:
+      GenServer.call(
+        owner,
+        {:attach_mount, token, key, activity.ref, activity.output_token, pid, registration}
+      )
+
+  @doc false
+  def restart_spec(owner, token, ref, parent),
+    do: GenServer.call(owner, {:restart_spec, token, ref, parent})
 
   @spec reserve(pid(), term(), child(), keyword()) :: {:ok, ref()} | {:error, term()}
   def reserve(owner, command_id, child, opts \\ []),
@@ -255,6 +275,45 @@ defmodule Spectre.Server.Activities do
   end
 
   @impl true
+  def handle_call(
+        {:attach_mount, token, key, ref, output, pid, registration},
+        _,
+        %{activity_control: token} = state
+      )
+      when is_reference(token) do
+    if name_busy?(state, key) or not retry_available?(state, registration[:retry_of]) do
+      {:reply, {:error, :already_running}, state}
+    else
+      opts = Keyword.merge(registration, as: key, type: {:mount, key})
+
+      {:reply, {:ok, ^ref}, state} =
+        reserve_available(state, registration[:command_id] || ref, nil, opts, ref)
+
+      state = put_in(state.entries[ref].attempt, {output, nil, nil})
+      {:reply, :ok, adopt(state, ref, {:ok, pid})}
+    end
+  end
+
+  def handle_call({:attach_mount, _, _, _, _, _, _}, _, state),
+    do: {:reply, {:error, :untrusted_activity_transport}, state}
+
+  def handle_call({:restart_spec, token, ref, parent}, _, %{activity_control: token} = state)
+      when is_reference(token) do
+    case state.entries[ref] do
+      %{parent: ^parent, status: :failed, restarted_as: nil, restart: {_, _, _} = spec} ->
+        {:reply, {:ok, spec}, state}
+
+      %{parent: ^parent} ->
+        {:reply, {:error, :activity_not_restartable}, state}
+
+      _ ->
+        {:reply, {:error, :unknown_activity}, state}
+    end
+  end
+
+  def handle_call({:restart_spec, _, _, _}, _, state),
+    do: {:reply, {:error, :unknown_activity}, state}
+
   def handle_call({:start, command_id, child, opts}, from, state) do
     case handle_call({:reserve, command_id, child, opts}, from, state) do
       {:reply, {:ok, ref}, state} -> handle_call({:resume, ref}, from, state)
@@ -673,6 +732,10 @@ defmodule Spectre.Server.Activities do
 
     state =
       Enum.reduce(state.entries, state, fn
+        {ref, %{type: {:mount, _}, status: :running, pid: pid}}, acc when is_pid(pid) ->
+          send(pid, {__MODULE__, state.activity_control, :storage_generation, ref, control})
+          acc
+
         {ref, %{status: status}}, acc when status in [:starting, :reserved, :running] ->
           fail(acc, ref, :gam_storage_recovered)
 
@@ -692,6 +755,17 @@ defmodule Spectre.Server.Activities do
   end
 
   defp reserve_new(state, command_id, child, opts) do
+    if retry_available?(state, opts[:retry_of]),
+      do: reserve_execution(state, command_id, child, opts),
+      else: {:reply, {:error, :activity_not_restartable}, state}
+  end
+
+  defp retry_available?(_state, nil), do: true
+
+  defp retry_available?(state, ref),
+    do: match?(%{status: :failed, restarted_as: nil, restart: {_, _, _}}, state.entries[ref])
+
+  defp reserve_execution(state, command_id, child, opts) do
     key = opts[:as]
 
     cond do
@@ -718,14 +792,17 @@ defmodule Spectre.Server.Activities do
   defp name_busy?(state, key),
     do: Enum.any?(state.entries, &live_key?(state, &1, key))
 
-  defp reserve_available(state, command_id, child, opts) do
-    ref = Spectre.Identity.uuid7()
-
+  defp reserve_available(state, command_id, child, opts, ref \\ Spectre.Identity.uuid7()) do
     entry = %{
       command_id: command_id,
       child: child,
       intent: intent(child, opts),
       key: opts[:as],
+      type: opts[:type],
+      label: opts[:label],
+      restart: opts[:restart],
+      restarted_as: nil,
+      retry_of: opts[:retry_of],
       parent: opts[:parent],
       status: :reserved,
       pid: nil,
@@ -738,6 +815,11 @@ defmodule Spectre.Server.Activities do
       transition: nil,
       last_control: nil
     }
+
+    state =
+      if previous = opts[:retry_of],
+        do: put_in(state.entries[previous].restarted_as, ref),
+        else: state
 
     state = put_in(state.commands[command_id], ref) |> update_live_children(entry.parent, 1)
     {:reply, {:ok, ref}, put_entry(state, ref, entry)}
@@ -760,6 +842,13 @@ defmodule Spectre.Server.Activities do
         :erlang.term_to_binary(Keyword.get(opts, :intent, child), [:deterministic])
       )
 
+  defp live_key?(
+         _state,
+         {_ref, %{key: key, type: {:mount, key}, status: :running, pid: pid}},
+         key
+       ),
+       do: is_pid(pid) and Process.alive?(pid)
+
   defp live_key?(state, {ref, entry}, key),
     do:
       entry.key == key and entry.status in [:reserved, :starting, :running] and
@@ -769,6 +858,10 @@ defmodule Spectre.Server.Activities do
     do: %{
       ref: ref,
       key: entry.key,
+      type: entry.type,
+      label: entry.label,
+      restartable: not is_nil(entry.restart) and is_nil(entry.restarted_as),
+      retry_of: entry.retry_of,
       parent: entry.parent,
       status: entry.status,
       revision: entry.revision
@@ -950,6 +1043,20 @@ defmodule Spectre.Server.Activities do
       do: send(entry.pid, {__MODULE__, state.activity_control, :cancel, entry.revision + 1})
 
     {error, terminal(state, ref, entry, :failed, {:failed, error})}
+  end
+
+  defp report_entry(
+         state,
+         ref,
+         %{revision: rev, transition: nil} = entry,
+         {:message, rev, id, payload}
+       ) do
+    event = {:message, payload}
+
+    case entry.parent do
+      nil -> enqueue_event(state, id, public(ref, entry), event)
+      _parent -> emit_to_parent(state, ref, entry, event)
+    end
   end
 
   defp report_entry(state, ref, entry, {:pending, presentation, show_ref}) do
@@ -1242,9 +1349,8 @@ defmodule Spectre.Server.Activities do
             output_token: output_token
           })
 
-        opts
-        |> Keyword.put(:activity, binding)
-        |> Keyword.update(:checkpoint, nil, &Skills.checkpoint(&1, {:activity, ref}))
+        opts = Keyword.put(opts, :activity, binding)
+        Keyword.update(opts, :checkpoint, nil, &ActivityMounts.checkpoint(&1, {:activity, ref}))
     end
   end
 
@@ -1347,7 +1453,7 @@ defmodule Spectre.Server.Activities do
   defp adopt(state, ref, :ignore), do: fail(state, ref, :activity_start_ignored)
 
   defp child_checkpoint({Spectre.Server.Runtime, opts}, ref),
-    do: Skills.checkpoint(opts[:checkpoint], {:activity, ref})
+    do: ActivityMounts.checkpoint(opts[:checkpoint], {:activity, ref})
 
   defp child_checkpoint(_child, _ref), do: nil
 

@@ -137,7 +137,7 @@ defmodule Spectre.Server.GAM.Effect do
   end
 
   @spec fetch_effect(map(), term()) :: {:ok, t()} | {:error, term()}
-  defp fetch_effect(catalog, {{:skill, _mount}, provider, name}),
+  defp fetch_effect(catalog, {{:activity_mount, _mount}, provider, name}),
     do: fetch_effect(catalog, {provider, name})
 
   defp fetch_effect(catalog, operation) do
@@ -182,7 +182,15 @@ defmodule Spectre.Server.GAM.Effect do
   defp invoke(effect, args, context) do
     adapter_context =
       context
-      |> Map.take([:agent, :identity, :command_id, :skill, :activity, :input, :current_flow])
+      |> Map.take([
+        :agent,
+        :identity,
+        :command_id,
+        :activity_mount,
+        :activity,
+        :input,
+        :current_flow
+      ])
       |> Map.put(
         :options,
         Keyword.take(Map.get(context, :options, []), [:stack_runtime, :namespace])

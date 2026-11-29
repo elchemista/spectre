@@ -8,7 +8,7 @@ asynchronously. The host connects each transport to that conversation owner.
 UI / Beam / Pulse / application actor
     -> authenticated host input boundary
     -> Server.input -> owned wait or recognition
-    -> Root, Skill or exposed Flow callback
+    -> Root, Activity or exposed Flow callback
     -> reply, tool, governed proposal or Activity start
     -> handle_result on the command owner or lifecycle event
 ```
@@ -56,19 +56,19 @@ responses. An Activity `ref` identifies one background execution. Its
 for a targeted answer. A GAM decision uses its separate Presentation
 reference. [Callback and event order](SERVER_CALLBACKS.md).
 
-## Reusable Skill processes
+## Reusable Activity processes
 
-A Skill with `server:` has its own GenServer, callbacks, workers, streams, pending
+An Activity with `server:` has its own GenServer, callbacks, workers, streams, pending
 intentions and checkpoint key. The root AgentServer automatically connects that
 child to its existing GAM Domain, shared ledger and execution boundary. Stack
-resources are reused; a Skill requires neither another GAM bootstrap nor a Host.
+resources are reused; an Activity requires neither another GAM bootstrap nor a Host.
 
 Effects must be enabled by the root's operation configuration and permitted by
 the mount's `governed:` references. The shared kernel orders admission and retains
-Skill invocation provenance while workers can operate concurrently. Confirmation
+Activity invocation provenance while workers can operate concurrently. Confirmation
 must identify the originating mount and exact presentation; it cannot cross to
-another Skill's pending request. Timer closure is recorded in the same Domain
-and never disposes of a Duty. See [Skills](SKILLS.md) and the [demo](DEMO.md).
+another Activity's pending request. Timer closure is recorded in the same Domain
+and never disposes of a Duty. See [mounted Activities](ACTIVITY_MOUNTS.md) and the [demo](DEMO.md).
 
 ## Use native OTP callbacks for application events
 

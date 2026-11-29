@@ -15,7 +15,7 @@ defmodule Spectre.Stack.Contract.V2 do
   alias Spectre.Execution.Closure
   alias Spectre.Execution.Program
   alias Spectre.Operation.Registry, as: OperationRegistry
-  alias Spectre.Skill.Definition, as: SkillDefinition
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Stack.Definition, as: StackDefinition
   alias Spectre.Stack.Installation
 
@@ -101,24 +101,24 @@ defmodule Spectre.Stack.Contract.V2 do
   end
 
   @doc """
-  Builds Contract V2 for a compiled Agent/Skill and its canonical projection.
+  Builds Contract V2 for a compiled Agent/Activity and its canonical projection.
   """
   @spec from_compiled(CompiledDefinition.t(), Canonical.t(), keyword()) ::
           {:ok, t()} | {:error, term()}
   def from_compiled(%CompiledDefinition{} = definition, %Canonical{} = canonical, opts \\ [])
       when is_list(opts) do
     with {:ok, compiled_modules} <- compiled_modules(definition) do
-      skills = skill_definitions(canonical)
+      activity_mounts = activity_mount_definitions(canonical)
 
       opts =
         opts
         |> prepend_option(:owner_modules, compiled_modules)
-        |> Keyword.put_new(:prompt_fragment_digests, prompt_digests(canonical, skills))
-        |> prepend_option(:contract_refs, canonical_contract_refs(canonical, skills))
-        |> prepend_option(:model_profile_refs, model_profile_refs(skills))
+        |> Keyword.put_new(:prompt_fragment_digests, prompt_digests(canonical, activity_mounts))
+        |> prepend_option(:contract_refs, canonical_contract_refs(canonical, activity_mounts))
+        |> prepend_option(:model_profile_refs, model_profile_refs(activity_mounts))
         |> prepend_option(
           :projection_generators,
-          projection_generators(canonical, skills),
+          projection_generators(canonical, activity_mounts),
           &Enum.uniq_by(&1, fn generator -> {generator.id, generator.version} end)
         )
 
@@ -287,7 +287,7 @@ defmodule Spectre.Stack.Contract.V2 do
     do: {:ok, base_compiled_modules(definition, [])}
 
   defp base_compiled_modules(definition, operation_modules) do
-    [definition.owner | Enum.map(definition.skills, & &1.module)]
+    [definition.owner | Enum.map(definition.activity_mounts, & &1.module)]
     |> Kernel.++(operation_modules)
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
@@ -299,11 +299,11 @@ defmodule Spectre.Stack.Contract.V2 do
       else: {:ok, []}
   end
 
-  @spec prompt_digests(Canonical.t(), [SkillDefinition.t()]) :: [String.t()]
-  defp prompt_digests(canonical, skills) do
+  @spec prompt_digests(Canonical.t(), [ActivityDefinition.t()]) :: [String.t()]
+  defp prompt_digests(canonical, activity_mounts) do
     nested =
-      skills
-      |> Enum.flat_map(&SkillDefinition.prompt_fragments/1)
+      activity_mounts
+      |> Enum.flat_map(&ActivityDefinition.prompt_fragments/1)
       |> Enum.map(& &1.digest)
 
     direct =
@@ -323,10 +323,10 @@ defmodule Spectre.Stack.Contract.V2 do
     |> Enum.sort()
   end
 
-  @spec projection_generators(Canonical.t(), [SkillDefinition.t()]) :: [map()]
-  defp projection_generators(canonical, skills) do
+  @spec projection_generators(Canonical.t(), [ActivityDefinition.t()]) :: [map()]
+  defp projection_generators(canonical, activity_mounts) do
     canonicals = [
-      canonical | Enum.map(skills, &SkillDefinition.canonical/1)
+      canonical | Enum.map(activity_mounts, &ActivityDefinition.canonical/1)
     ]
 
     canonicals
@@ -357,47 +357,47 @@ defmodule Spectre.Stack.Contract.V2 do
     end
   end
 
-  @spec canonical_contract_refs(Canonical.t(), [SkillDefinition.t()]) :: [String.t()]
-  defp canonical_contract_refs(canonical, skills) do
+  @spec canonical_contract_refs(Canonical.t(), [ActivityDefinition.t()]) :: [String.t()]
+  defp canonical_contract_refs(canonical, activity_mounts) do
     operation_refs =
-      skills
-      |> Enum.flat_map(&SkillDefinition.operation_refs/1)
+      activity_mounts
+      |> Enum.flat_map(&ActivityDefinition.operation_refs/1)
       |> Enum.map(&("spectre.operation:" <> stable_ref(&1)))
 
     Enum.sort(Enum.uniq(code_contract_refs(canonical) ++ operation_refs))
   end
 
-  @spec model_profile_refs([SkillDefinition.t()]) :: [String.t()]
-  defp model_profile_refs(skills) do
-    skills
-    |> Enum.flat_map(&SkillDefinition.works/1)
+  @spec model_profile_refs([ActivityDefinition.t()]) :: [String.t()]
+  defp model_profile_refs(activity_mounts) do
+    activity_mounts
+    |> Enum.flat_map(&ActivityDefinition.works/1)
     |> Enum.flat_map(&Program.profile_refs/1)
     |> Enum.uniq()
     |> Enum.sort()
   end
 
-  @spec skill_definitions(Canonical.t()) :: [SkillDefinition.t()]
-  defp skill_definitions(%Canonical{kind: :skill} = canonical) do
-    case SkillDefinition.from_canonical(canonical) do
-      {:ok, skill} -> [skill]
+  @spec activity_mount_definitions(Canonical.t()) :: [ActivityDefinition.t()]
+  defp activity_mount_definitions(%Canonical{kind: :activity_mount} = canonical) do
+    case ActivityDefinition.from_canonical(canonical) do
+      {:ok, activity_mount} -> [activity_mount]
       {:error, _reason} -> []
     end
   end
 
-  defp skill_definitions(%Canonical{} = canonical) do
-    with {:ok, component} <- Canonical.fetch_component(canonical, :skills),
+  defp activity_mount_definitions(%Canonical{} = canonical) do
+    with {:ok, component} <- Canonical.fetch_component(canonical, :activity_mounts),
          mounts when is_list(mounts) <- value(component.payload, :mounts, []) do
-      Enum.flat_map(mounts, &mounted_skill_definition/1)
+      Enum.flat_map(mounts, &mounted_activity_mount_definition/1)
     else
       _missing -> []
     end
   end
 
-  defp mounted_skill_definition(mount) do
+  defp mounted_activity_mount_definition(mount) do
     with data when is_map(data) <- value(mount, :definition),
-         {:ok, skill_canonical} <- Canonical.from_data(data),
-         {:ok, skill} <- SkillDefinition.from_canonical(skill_canonical) do
-      [skill]
+         {:ok, activity_mount_canonical} <- Canonical.from_data(data),
+         {:ok, activity_mount} <- ActivityDefinition.from_canonical(activity_mount_canonical) do
+      [activity_mount]
     else
       _invalid -> []
     end

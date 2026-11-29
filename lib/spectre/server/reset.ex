@@ -1,7 +1,7 @@
 defmodule Spectre.Server.Reset do
   @moduledoc false
 
-  alias Spectre.Server.{Runtime, Session, Skills, TaskGuard, Tool}
+  alias Spectre.Server.{Runtime, Session, ActivityMounts, TaskGuard, Tool}
   alias Spectre.Server.GAM.Managed
 
   @doc false
@@ -43,7 +43,7 @@ defmodule Spectre.Server.Reset do
     parent = self()
     token = make_ref()
     control = make_ref()
-    staging = Map.take(state, [:agent, :skill_supervisor, :managed_owner, :control])
+    staging = Map.take(state, [:agent, :activity_mount_supervisor, :managed_owner, :control])
 
     {:ok, pid} =
       Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
@@ -82,7 +82,7 @@ defmodule Spectre.Server.Reset do
   end
 
   defp stage(state, opts, parent, token, control) do
-    with :ok <- freeze_skills(state),
+    with :ok <- freeze_activity_mounts(state),
          {:ok, info} <- Managed.prepare_reset(state.managed_owner, state.control),
          mode = if(opts[:storage] == :ephemeral, do: :memory, else: info.session.mode),
          {:ok, candidate, managed_opts} <- Session.prepare(info.session, mode),
@@ -122,12 +122,12 @@ defmodule Spectre.Server.Reset do
 
   defp durable_generation(_candidate), do: nil
 
-  defp freeze_skills(%{skill_supervisor: nil}), do: :ok
+  defp freeze_activity_mounts(%{activity_mount_supervisor: nil}), do: :ok
 
-  defp freeze_skills(state) do
+  defp freeze_activity_mounts(state) do
     frozen =
-      Enum.reduce_while(Skills.mounts(state.agent), {:ok, []}, fn mount, {:ok, pids} ->
-        with {:ok, pid} <- Skills.lookup(state.skill_supervisor, mount.id),
+      Enum.reduce_while(ActivityMounts.mounts(state.agent), {:ok, []}, fn mount, {:ok, pids} ->
+        with {:ok, pid} <- ActivityMounts.lookup(state.activity_mount_supervisor, mount.id),
              :ok <- GenServer.call(pid, {Runtime, :freeze_reset, state.control}) do
           {:cont, {:ok, [pid | pids]}}
         else
@@ -136,7 +136,7 @@ defmodule Spectre.Server.Reset do
       end)
 
     with {:ok, pids} <- frozen,
-         :ok <- :sys.suspend(state.skill_supervisor) do
+         :ok <- :sys.suspend(state.activity_mount_supervisor) do
       if Enum.all?(pids, &Process.alive?/1), do: :ok, else: {:error, :reset_busy}
     end
   end
@@ -144,20 +144,19 @@ defmodule Spectre.Server.Reset do
   @doc false
   @spec resume(map()) :: :ok
   def resume(state) do
-    staging = Map.take(state, [:agent, :skill_supervisor, :managed_owner, :control])
+    staging = Map.take(state, [:agent, :activity_mount_supervisor, :managed_owner, :control])
 
     Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
       try do
-        if staging.skill_supervisor, do: :sys.resume(staging.skill_supervisor)
+        Managed.resume_reset(staging.managed_owner, staging.control)
+        if staging.activity_mount_supervisor, do: :sys.resume(staging.activity_mount_supervisor)
 
-        Enum.each(Skills.mounts(staging.agent), fn mount ->
-          case Skills.lookup(staging.skill_supervisor, mount.id) do
+        Enum.each(ActivityMounts.mounts(staging.agent), fn mount ->
+          case ActivityMounts.lookup(staging.activity_mount_supervisor, mount.id) do
             {:ok, pid} -> GenServer.cast(pid, {Runtime, :resume_reset, staging.control})
             _ -> :ok
           end
         end)
-
-        Managed.resume_reset(staging.managed_owner, staging.control)
       catch
         :exit, _ -> :ok
       end

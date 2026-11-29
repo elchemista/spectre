@@ -321,28 +321,28 @@ Server with the real Stack. Include preparation rejection, the projected
 result, and consent rejection or expiry for governed paths.
 [Testing](TESTING.md).
 
-## The same helpers inside a Skill
+## The same helpers inside an Activity
 
-A Skill's callback module selects `use Spectre.Server, tools: MyApp.AI`, exactly
+An Activity's callback module selects `use Spectre.Server, tools: MyApp.AI`, exactly
 like the root Server. No second package installation or invented import is
 needed. Stack resources are resolved by the same host runtime; conversation
-state and pending intentions belong to the calling Skill. A scoped Kinetic
+state and pending intentions belong to the calling Activity. A scoped Kinetic
 proposal retains its mounted operation reference, for example
-`{{:skill, :research}, :kinetic, :send_email}`. Declare that reference in both
+`{{:activity_mount, :research}, :kinetic, :send_email}`. Declare that reference in both
 the mount's `governed:` list and the root AgentServer's allowed operations.
 
-The root passes its existing automatic GAM connection to each Skill. All
-governed commands share one Domain and authority ledger; mounting a Skill
+The root passes its existing automatic GAM connection to each Activity. All
+governed commands share one Domain and authority ledger; mounting an Activity
 creates no new grant and requires no extra Host or ingress. The runtime records
 the originating mount for each proposal. Independent workers may run concurrently
-while the shared kernel orders admission. Consent identifies the exact Skill and
-presentation, so a confirmation cannot authorize a different Skill's command.
+while the shared kernel orders admission. Consent identifies the exact Activity and
+presentation, so a confirmation cannot authorize a different Activity's command.
 Local checkpoints and timer state remain separate; lifecycle changes are recorded
 in the shared Domain and do not erase Duties.
 
 Bound Mnemonic/Beam/Pulse/Lens effects similarly need their host operation in
 the mount's allowlist. Cognitive reads do not acquire authority. Ledger/Lab
-inspect the calling runtime's checkpoint by default. See [Skills](SKILLS.md)
+inspect the calling runtime's checkpoint by default. See [mounted Activities](ACTIVITY_MOUNTS.md)
 and the [LiveView showcase](DEMO.md).
 
 ## Mnemonic request ergonomics
@@ -359,6 +359,6 @@ mnemonic(ctx, {:forget, memory_id}, on_result: :forgotten)
 The tuple carries library operation arguments and options. `on_result` and
 `timeout` outside the tuple belong to the Server. `search` returns flat portable
 hits with source/id/record; `recall` returns a richer packet. Writes require their
-own Stack `bind:` entries and allowed GAM operations; mounting a Skill also requires
+own Stack `bind:` entries and allowed GAM operations; mounting an Activity also requires
 the matching `governed:` allowance. Read helpers do not reinforce graph/attention
 or reveal secrets. See [Mnemonic's complete operation catalogue](https://github.com/elchemista/spectre_mnemonic/blob/0.2.0/docs/AGENT_SERVER.md).

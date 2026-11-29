@@ -1136,33 +1136,34 @@ defmodule SpectreRouterNativeAdapterTest do
     assert [%{opts: [binary: [%Regex{}]]}] = agent.__spectre_rules__()
   end
 
-  test "keeps custom Skill dependencies logical and resolves them on the mounting Agent" do
-    skill =
+  test "keeps custom Activity dependencies logical and resolves them on the mounting Agent" do
+    activity_mount =
       compile_module("""
-      use Spectre.Skill, id: :adapter_skill
+      use Spectre.Activity, id: :adapter_activity_mount
 
       flow :support do
-        on :SKILL_ROUTE, binary: ["skill"], via: [:binary] do
-          reply :skill_route
+        on :ACTIVITY_MOUNT_ROUTE, binary: ["activity_mount"], via: [:binary] do
+          reply :activity_mount_route
         end
       end
       """)
 
-    assert [%{via: [:binary]}] = skill.__spectre_rules__()
+    assert [%{via: [:binary]}] = activity_mount.__spectre_rules__()
 
     mounted =
       compile_agent("""
       router via: [SpectreRouterNativeAdapterTest.Binary]
-      skill #{inspect(skill)}, as: :adapter_skill
+      activity #{inspect(activity_mount)}, as: :adapter_activity_mount
       """)
 
-    assert [%Spectre.Skill.Mount{id: :adapter_skill}] = mounted.__spectre_skills__()
+    assert [%Spectre.Activity.Mount{id: :adapter_activity_mount}] =
+             mounted.__spectre_activity_mounts__()
   end
 
-  test "warns for an unavailable Skill Adapter with a fallback and rejects total invisibility" do
-    fallback_skill =
+  test "warns for an unavailable Activity Adapter with a fallback and rejects total invisibility" do
+    fallback_activity_mount =
       compile_module("""
-      use Spectre.Skill, id: :fallback_skill
+      use Spectre.Activity, id: :fallback_activity_mount
 
       flow :support do
         on :FALLBACK, preferred_binary: ["fallback"], via: [:preferred_binary, :llm_classifier] do
@@ -1175,16 +1176,16 @@ defmodule SpectreRouterNativeAdapterTest do
       capture_io(:stderr, fn ->
         compile_agent("""
         router via: [:llm_classifier]
-        skill #{inspect(fallback_skill)}, as: :fallback_skill
+        activity #{inspect(fallback_activity_mount)}, as: :fallback_activity_mount
         """)
       end)
 
     assert warning =~ "preferred_binary"
     assert warning =~ "FALLBACK"
 
-    invisible_skill =
+    invisible_activity_mount =
       compile_module("""
-      use Spectre.Skill, id: :invisible_skill
+      use Spectre.Activity, id: :invisible_activity_mount
 
       flow :support do
         on :INVISIBLE, missing_binary: ["missing"], via: [:missing_binary] do
@@ -1194,7 +1195,9 @@ defmodule SpectreRouterNativeAdapterTest do
       """)
 
     assert_raise ArgumentError, ~r/unresolvable_router_rule.*missing_binary/s, fn ->
-      compile_agent("skill #{inspect(invisible_skill)}, as: :invisible_skill")
+      compile_agent(
+        "activity #{inspect(invisible_activity_mount)}, as: :invisible_activity_mount"
+      )
     end
   end
 

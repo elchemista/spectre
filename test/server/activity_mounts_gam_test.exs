@@ -2,7 +2,7 @@
 # Application AgentServers always start through the automatic Spectre.Server API.
 Code.require_file("../support/gam/helper.exs", __DIR__)
 
-defmodule Spectre.Server.SkillsGAMTest do
+defmodule Spectre.Server.ActivityMountsGAMTest do
   use ExUnit.Case, async: false
   alias ExGAM, as: GAM
   alias ExGAM.{Candidate, Consent, Domain, Presentation, Scope}
@@ -11,7 +11,7 @@ defmodule Spectre.Server.SkillsGAMTest do
   alias Spectre.Server
 
   defmodule Mind do
-    use GAM.Mind, ref: "mind:skills"
+    use GAM.Mind, ref: "mind:activity_mounts"
     def deliberate(_, _), do: {:ok, []}
   end
 
@@ -67,20 +67,20 @@ defmodule Spectre.Server.SkillsGAMTest do
 
       {:ok, evidence} =
         GAM.Attempt.Executor.outcome_evidence(act, attempt, :succeeded, Runtime.now(),
-          payload: %{receipt: "skill-receipt"}
+          payload: %{receipt: "activity_mount-receipt"}
         )
 
-      {:ok, %{evidence: [evidence], details_ref: "receipt:skills"}}
+      {:ok, %{evidence: [evidence], details_ref: "receipt:activity_mounts"}}
     end
   end
 
-  defmodule SkillServer do
+  defmodule ActivityServer do
     use Spectre.Server
 
     def init(_, ctx) do
       send(
-        :ets.lookup_element(Spectre.Server.SkillsGAMTest.Fixtures, "observer", 2),
-        {:started, ctx.skill.id, self()}
+        :ets.lookup_element(Spectre.Server.ActivityMountsGAMTest.Fixtures, "observer", 2),
+        {:started, ctx.activity_mount.id, self()}
       )
 
       {:ok, ctx}
@@ -92,7 +92,7 @@ defmodule Spectre.Server.SkillsGAMTest do
     def handle_flow({:billing, :forbidden}, _, ctx),
       do: propose(ctx, :root_only, %{amount: 500}, on_result: :refunded)
 
-    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "skill unmatched")
+    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "activity_mount unmatched")
     def handle_pending(pending, %{text: "yes"}, ctx), do: confirm_pending(ctx, pending.id)
 
     def handle_pending(pending, %{text: "close"}, ctx),
@@ -102,11 +102,11 @@ defmodule Spectre.Server.SkillsGAMTest do
     def handle_pending(pending, _, ctx), do: route_current_input(ctx, suspend: pending.id)
 
     def handle_result(:refunded, {:governed, %{outcome: %{status: :succeeded}}}, ctx) do
-      if :ets.lookup(Spectre.Server.SkillsGAMTest.Fixtures, :hold_result) == [
+      if :ets.lookup(Spectre.Server.ActivityMountsGAMTest.Fixtures, :hold_result) == [
            {:hold_result, true}
          ] do
         send(
-          :ets.lookup_element(Spectre.Server.SkillsGAMTest.Fixtures, "observer", 2),
+          :ets.lookup_element(Spectre.Server.ActivityMountsGAMTest.Fixtures, "observer", 2),
           {:result_ready, self()}
         )
 
@@ -126,7 +126,7 @@ defmodule Spectre.Server.SkillsGAMTest do
   end
 
   defmodule Billing do
-    use Spectre.Skill, id: :billing, server: SkillServer
+    use Spectre.Activity, id: :billing, server: ActivityServer
 
     flow :billing do
       on(:refund, regex: ~r/^refund$/, protected: true)
@@ -147,7 +147,7 @@ defmodule Spectre.Server.SkillsGAMTest do
            entry.command.kind == :delegate_route and entry.execution_started == true
          end) do
         send(
-          :ets.lookup_element(Spectre.Server.SkillsGAMTest.Fixtures, "observer", 2),
+          :ets.lookup_element(Spectre.Server.ActivityMountsGAMTest.Fixtures, "observer", 2),
           {:dispatch_durable, key}
         )
       end
@@ -160,9 +160,9 @@ defmodule Spectre.Server.SkillsGAMTest do
     use Spectre.Server
     def handle_flow({:root, :status}, _, ctx), do: respond(ctx, "ready")
     def handle_flow({:root, :delegate_yes}, _, ctx), do: delegate(ctx, :one, "yes")
-    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "choose a skill")
+    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "choose a activity_mount")
 
-    def handle_result(:delegate, {:skill_unknown, _}, ctx),
+    def handle_result(:delegate, {:activity_mount_unknown, _}, ctx),
       do: respond(ctx, "delegation uncertain")
 
     def handle_result(tag, result, ctx), do: super(tag, result, ctx)
@@ -177,8 +177,8 @@ defmodule Spectre.Server.SkillsGAMTest do
       on(:delegate_yes, regex: ~r/^delegate yes$/)
     end
 
-    skill(Billing, as: :one, governed: [:refund])
-    skill(Billing, as: :two, governed: [:refund])
+    activity(Billing, as: :one, governed: [:refund])
+    activity(Billing, as: :two, governed: [:refund])
   end
 
   def candidate(args, turn, context) do
@@ -245,7 +245,7 @@ defmodule Spectre.Server.SkillsGAMTest do
 
   setup do
     Runtime.reset(Fixture.default_now())
-    namespace = "skills-#{System.unique_integer([:positive])}"
+    namespace = "activity_mounts-#{System.unique_integer([:positive])}"
     domain_ref = "v0.4:#{namespace}:domain"
 
     fixture =
@@ -290,25 +290,42 @@ defmodule Spectre.Server.SkillsGAMTest do
     )
   end
 
-  test "two skills share one ledger, require their own confirmation and keep root responsive",
+  test "two activity_mounts share one ledger, require their own confirmation and keep root responsive",
        c do
     root = start(c)
-    {:ok, _} = Server.input(root, "refund", skill: :one)
-    {:ok, _} = Server.input(root, "refund", skill: :two)
-    assert_receive {Server, ^root, {:skill, :one, {:pending, _, _}}}, 3000
-    assert_receive {Server, ^root, {:skill, :two, {:pending, _, _}}}, 3000
+    {:ok, _} = Server.input(root, "refund", activity: :one)
+    {:ok, _} = Server.input(root, "refund", activity: :two)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one}, {:output, {:pending, _, _}}}},
+                   3000
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :two}, key: :two}, {:output, {:pending, _, _}}}},
+                   3000
+
     refute_receive {:effect, "refund.issue", _}
     {:ok, status} = Server.input(root, "status")
     assert_receive {Server, ^root, {:response, ^status, "ready", _}}, 2000
     {:ok, yes} = Server.input(root, "yes")
-    assert_receive {Server, ^root, {:response, ^yes, "choose a skill", _}}, 2000
+    assert_receive {Server, ^root, {:response, ^yes, "choose a activity_mount", _}}, 2000
     {:ok, _} = Server.input(root, "delegate yes")
-    assert_receive {Server, ^root, {:skill, :one, {:response, _, "skill unmatched", _}}}, 2000
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, _, "activity_mount unmatched", _}}}},
+                   2000
+
     refute_receive {:effect, "refund.issue", _}
     Runtime.set_time(Runtime.now() + 1)
-    {:ok, _} = Server.input(root, "yes", skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:response, _, "refunded", _}}}, 3000
-    {:ok, second} = Server.skill_server(root, :two)
+    {:ok, _} = Server.input(root, "yes", activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, _, "refunded", _}}}},
+                   3000
+
+    {:ok, second} = Server.activity_server(root, :two)
     assert length(Server.status(second).pending) == 1
     {:ok, view} = GAM.view(c.scope)
     refunds = Enum.filter(view.acts, &(&1.class == "refund.issue"))
@@ -317,54 +334,70 @@ defmodule Spectre.Server.SkillsGAMTest do
     invocations =
       Enum.filter(view.evidence, &match?({:spectre_skill_invocation, _}, &1.proposition))
 
-    assert Enum.sort(Enum.map(invocations, & &1.payload.skill)) == [:one, :two]
+    assert Enum.sort(Enum.map(invocations, & &1.payload.activity_mount)) == [:one, :two]
     assert Enum.all?(invocations, &(&1.bindings["domain_ref"] == Scope.domain_ref(c.scope)))
   end
 
-  test "a skill cannot propose a root-only operation, including native callbacks", c do
+  test "a activity_mount cannot propose a root-only operation, including native callbacks", c do
     root = start(c)
-    {:ok, _} = Server.input(root, "forbidden", skill: :one)
+    {:ok, _} = Server.input(root, "forbidden", activity: :one)
 
     assert_receive {Server, ^root,
-                    {:skill, :one,
-                     {:response, _, "{:skill_operation_not_allowed, :root_only}", _}}},
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output,
+                      {:response, _, "{:activity_mount_operation_not_allowed, :root_only}", _}}}},
                    2000
 
-    {:ok, skill} = Server.skill_server(root, :one)
-    GenServer.cast(skill, :forbidden)
+    {:ok, activity_mount} = Server.activity_server(root, :one)
+    GenServer.cast(activity_mount, :forbidden)
 
     assert_receive {Server, ^root,
-                    {:skill, :one,
-                     {:response, nil, "{:skill_operation_not_allowed, :root_only}", _}}},
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output,
+                      {:response, nil, "{:activity_mount_operation_not_allowed, :root_only}", _}}}},
                    2000
 
     refute_receive {:effect, _, _}
   end
 
   @tag :tmp_dir
-  test "skill timers close pending through shared GAM lifecycle", c do
+  test "activity_mount timers close pending through shared GAM lifecycle", c do
     store = start_supervised!({Server.Store.Disk, path: Path.join(c.tmp_dir, "timer.snapshot")})
     root = start(c, checkpoint: {store, "agent"})
-    {:ok, _} = Server.input(root, "refund", skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:pending, _, _}}}, 3000
-    {:ok, _} = Server.input(root, "close", skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:response, _, "closed", _}}}, 3000
+    {:ok, _} = Server.input(root, "refund", activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one}, {:output, {:pending, _, _}}}},
+                   3000
+
+    {:ok, _} = Server.input(root, "close", activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, _, "closed", _}}}},
+                   3000
+
     {:ok, view} = GAM.view(c.scope)
     assert Enum.any?(view.evidence, &match?({:spectre_server_lifecycle, _}, &1.proposition))
     refute_receive {:effect, "refund.issue", _}
   end
 
   @tag :tmp_dir
-  test "a Skill crash after the effect recovers its scoped inbox without executing twice", c do
+  test "an Activity crash after the effect recovers its scoped inbox without executing twice",
+       c do
     store = start_supervised!({Server.Store.Disk, path: Path.join(c.tmp_dir, "crash.snapshot")})
     config = Keyword.put(c.config, :store, store)
     root = start(%{c | config: config}, checkpoint: {store, "agent"})
     assert_receive {:started, :one, old}
-    {:ok, _} = Server.input(root, "refund", skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:pending, _, _}}}, 3000
+    {:ok, _} = Server.input(root, "refund", activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one}, {:output, {:pending, _, _}}}},
+                   3000
+
     Runtime.set_time(Runtime.now() + 1)
     :ets.insert(__MODULE__.Fixtures, {:hold_result, true})
-    {:ok, confirmation} = Server.input(root, "yes", skill: :one)
+    {:ok, confirmation} = Server.input(root, "yes", activity: :one)
     assert_receive {:effect, "refund.issue", _}, 3000
     assert_receive {:result_ready, ^old}, 3000
     :ets.insert(__MODULE__.Fixtures, {:hold_result, false})
@@ -374,7 +407,9 @@ defmodule Spectre.Server.SkillsGAMTest do
     assert_receive {:started, :one, restarted}, 3000
     assert restarted != old
 
-    assert_receive {Server, ^root, {:skill, :one, {:response, ^confirmation, "refunded", _}}},
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, ^confirmation, "refunded", _}}}},
                    3000
 
     assert Server.status(restarted).pending == []
@@ -389,22 +424,30 @@ defmodule Spectre.Server.SkillsGAMTest do
 
     root = start(c, checkpoint: {store, "agent"})
     {:ok, _} = Server.input(root, "refund")
-    assert_receive {Server, ^root, {:skill, mount, {:pending, invocation, _}}}, 3000
+
+    assert_receive {Server, ^root,
+                    {:activity, %{key: mount}, {:output, {:pending, invocation, _}}}},
+                   3000
+
     assert_receive {:effect, "presentation.show", _}
-    {:ok, skill} = Server.skill_server(root, mount)
+    {:ok, activity_mount} = Server.activity_server(root, mount)
 
     assert {:ok, ^invocation} =
-             GenServer.call(skill, {Server.Runtime, :skill_input, invocation, "refund", nil})
+             GenServer.call(
+               activity_mount,
+               {Server.Runtime, :activity_mount_input, invocation, "refund", nil}
+             )
 
     refute_receive {:effect, "presentation.show", _}
   end
 
-  test "missing authenticated Skill attribution fails before presentation or effect", c do
+  test "missing authenticated Activity attribution fails before presentation or effect", c do
     root = start(%{c | config: Keyword.put(c.config, :ingress_opts, omit_invocation: true)})
-    {:ok, _} = Server.input(root, "refund", skill: :one)
+    {:ok, _} = Server.input(root, "refund", activity: :one)
 
     assert_receive {Server, ^root,
-                    {:skill, :one, {:response, _, ":skill_invocation_evidence_missing", _}}},
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, _, ":activity_mount_invocation_evidence_missing", _}}}},
                    3000
 
     refute_receive {:effect, _, _}
@@ -417,8 +460,8 @@ defmodule Spectre.Server.SkillsGAMTest do
       start_supervised!({Server.Store.Disk, path: Path.join(c.tmp_dir, "root-loss.snapshot")})
 
     root = start(c, checkpoint: {DispatchStore, store, "agent"})
-    {:ok, child} = Server.skill_server(root, :one)
-    {:ok, other} = Server.skill_server(root, :two)
+    {:ok, child} = Server.activity_server(root, :one)
+    {:ok, other} = Server.activity_server(root, :two)
     :sys.suspend(child)
     :sys.suspend(other)
     {:ok, _} = Server.input(root, "refund")
@@ -438,9 +481,9 @@ defmodule Spectre.Server.SkillsGAMTest do
   end
 
   test "the GAM bridge rechecks mount operations before proposing recovered work", c do
-    context = %{skill: %{id: :one, module: Billing, governed: []}}
+    context = %{activity_mount: %{id: :one, module: Billing, governed: []}}
 
-    assert {:error, {:skill_operation_not_allowed, :refund}} =
+    assert {:error, {:activity_mount_operation_not_allowed, :refund}} =
              Server.GAM.propose(:refund, %{amount: 500}, context, bridge_config: c.config)
 
     refute_receive {:effect, _, _}
@@ -448,23 +491,34 @@ defmodule Spectre.Server.SkillsGAMTest do
 
   test "confirmation controls pin a pending id and presentation revision", c do
     root = start(c)
-    {:ok, _} = Server.input(root, "refund", skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:pending, _, _}}}, 3000
-    {:ok, child} = Server.skill_server(root, :one)
+    {:ok, _} = Server.input(root, "refund", activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one}, {:output, {:pending, _, _}}}},
+                   3000
+
+    {:ok, child} = Server.activity_server(root, :one)
     [pending] = Server.status(child).pending
 
     assert {:error, :stale_pending} =
-             Server.input(root, "yes", skill: :one, pending: {pending.id, pending.revision + 1})
+             Server.input(root, "yes",
+               activity: :one,
+               pending: {pending.id, pending.revision + 1}
+             )
 
     assert {:error, :stale_pending} =
-             Server.input(root, "yes", skill: :two, pending: {pending.id, pending.revision})
+             Server.input(root, "yes", activity: :two, pending: {pending.id, pending.revision})
 
     refute_receive {:effect, "refund.issue", _}
     Runtime.set_time(Runtime.now() + 1)
-    {:ok, _} = Server.input(root, "yes", pending: {pending.id, pending.revision}, skill: :one)
-    assert_receive {Server, ^root, {:skill, :one, {:response, _, "refunded", _}}}, 3000
+    {:ok, _} = Server.input(root, "yes", pending: {pending.id, pending.revision}, activity: :one)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :one}, key: :one},
+                     {:output, {:response, _, "refunded", _}}}},
+                   3000
 
     assert {:error, :stale_pending} =
-             Server.input(root, "yes", skill: :one, pending: {pending.id, pending.revision})
+             Server.input(root, "yes", activity: :one, pending: {pending.id, pending.revision})
   end
 end

@@ -170,8 +170,8 @@ defmodule Spectre.Server.ServicesTest do
   test "scoped operation identity and schema drift are checked before a binding can execute" do
     alias Spectre.Server.Catalog
     action = Spectre.Action.new(%{name: :same, via: :foreign})
-    first = {:skill, :first}
-    second = {:skill, :second}
+    first = {:activity_mount, :first}
+    second = {:activity_mount, :second}
     assert Catalog.operation(action, first) != Catalog.operation(action, second)
 
     metadata = %{

@@ -4,12 +4,12 @@ Spectre requires Elixir `~> 1.19` and installs Vettore and ExGAM automatically. 
 Elixir's standard `JSON` module; applications using Jason directly must declare
 Jason themselves.
 
-Mounting a process-based Skill reuses the root AgentServer's Stack resources and
+Mounting a process-based Activity reuses the root AgentServer's Stack resources and
 automatic GAM Domain. Install packages once in the selected Stack, select that
 Stack with `use Spectre.Server, tools: MyApp.AI` in each callback module, and
-declare the mount's permitted `governed:` operations. Each Skill has its own
+declare the mount's permitted `governed:` operations. Each Activity has its own
 runtime state and checkpoint; no second GAM installation, Domain or Host is
-required. See [Skills](SKILLS.md).
+required. See [mounted Activities](ACTIVITY_MOUNTS.md).
 
 For the first conversation you can omit `stack:` on the Agent and `tools:` on the Server. Add them when the application installs a package. [Integrate your own Elixir library](CUSTOM_STACK_TOOLS.md).
 

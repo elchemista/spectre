@@ -344,7 +344,7 @@ defmodule SpectreBranchMatrixTest do
           selected_tool: "Elixir.SpectreBranchMatrixTest.PlainActions.perform/1",
           hooks: [%{phase: :before}],
           owner: SpectreBranchMatrixTest.PlainActions,
-          scope: {:skill, :mounted}
+          scope: {:activity_mount, :mounted}
         })
 
       assert Effect.effect_key(selected) == :perform
@@ -356,7 +356,7 @@ defmodule SpectreBranchMatrixTest do
       assert Effect.selected_tool(selected) =~ "perform/1"
       assert Effect.source(selected) == :al
       assert Effect.owner(selected) == SpectreBranchMatrixTest.PlainActions
-      assert Effect.scope(selected) == {:skill, :mounted}
+      assert Effect.scope(selected) == {:activity_mount, :mounted}
 
       assert is_binary(Effect.idempotency_key(%{selected | idempotency_key: nil}))
       assert Effect.approve(selected) == selected

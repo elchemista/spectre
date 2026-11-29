@@ -1,21 +1,25 @@
-defmodule Spectre.Server.SkillsTest do
+defmodule Spectre.Server.ActivityMountsTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
 
-  defmodule SkillServer do
+  defmodule ActivityServer do
     use Spectre.Server
 
     def init(_, ctx) do
-      send(ctx.identity.observer, {:skill_started, ctx.skill.id, self()})
+      send(ctx.identity.observer, {:activity_mount_started, ctx.activity_mount.id, self()})
       {:ok, assign(ctx, :count, 0)}
     end
 
     def handle_flow({:work, :run}, input, ctx) do
-      send(ctx.identity.observer, {:skill_flow, ctx.skill.id, self(), ctx.routing.route.scope})
+      send(
+        ctx.identity.observer,
+        {:activity_mount_flow, ctx.activity_mount.id, self(), ctx.routing.route.scope}
+      )
+
       generate(assign(ctx, :count, ctx.assigns.count + 1), input.text, on_result: :done)
     end
 
-    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "skill unmatched")
+    def handle_flow(:unmatched, _, ctx), do: respond(ctx, "activity_mount unmatched")
     def handle_result(:done, {:generated, %{text: text}}, ctx), do: respond(ctx, text)
     def handle_result(tag, result, ctx), do: super(tag, result, ctx)
     def handle_call(:context, _, ctx), do: {:reply, ctx, ctx}
@@ -31,7 +35,7 @@ defmodule Spectre.Server.SkillsTest do
   end
 
   defmodule Work do
-    use Spectre.Skill, id: :work, server: SkillServer
+    use Spectre.Activity, id: :work, server: ActivityServer
 
     flow :work do
       on(:run, regex: ~r/^work/)
@@ -39,7 +43,7 @@ defmodule Spectre.Server.SkillsTest do
   end
 
   defmodule Other do
-    use Spectre.Skill, id: :other, server: SkillServer
+    use Spectre.Activity, id: :other, server: ActivityServer
 
     flow :work do
       on(:run, regex: ~r/^other/)
@@ -67,10 +71,12 @@ defmodule Spectre.Server.SkillsTest do
       {:noreply, ctx}
     end
 
-    def handle_skill(skill, event, ctx) do
-      send(ctx.identity.observer, {:skill_event, skill, event})
+    def handle_activity(%{key: activity_mount}, {:output, event}, ctx) do
+      send(ctx.identity.observer, {:activity_mount_event, activity_mount, event})
       no_response(ctx)
     end
+
+    def handle_activity(_, _, ctx), do: ctx
   end
 
   defmodule Root do
@@ -83,8 +89,59 @@ defmodule Spectre.Server.SkillsTest do
       on(:delegate, regex: ~r/^delegate$/)
     end
 
-    skill(Work, as: :work)
-    skill(Other, as: :other)
+    activity(Work, as: :work)
+    activity(Other, as: :other)
+  end
+
+  defmodule ManualServer do
+    use Spectre.Server
+
+    def handle_flow({:root, :retry}, input, ctx) do
+      ["retry", ref] = String.split(input.text, " ", parts: 2)
+      Spectre.Server.restart_activity(ctx, ref)
+    end
+  end
+
+  defmodule ManualWorker do
+    use Spectre.Server
+  end
+
+  defmodule ManualRoutes do
+    use Spectre.Activity, server: ManualWorker
+  end
+
+  defmodule ManualAgent do
+    use Spectre.Agent, server: ManualServer
+    router(strategies: [:regex])
+    activity(ManualRoutes, as: :work, restart: :temporary)
+
+    flow :root do
+      on(:retry, regex: ~r/^retry /)
+    end
+  end
+
+  test "a manually supervised mount reports a crash and can be restarted by its parent" do
+    root = start_supervised!({Spectre.Server, agent: ManualAgent, consumer: self()})
+
+    assert_receive {Spectre.Server, ^root, {:activity, %{ref: first, key: :work}, :started}},
+                   3_000
+
+    {:ok, pid} = Spectre.Server.activity_server(root, :work)
+    Process.exit(pid, :kill)
+
+    assert_receive {Spectre.Server, ^root,
+                    {:activity, %{ref: ^first, restartable: true}, {:failed, :killed}}},
+                   3_000
+
+    assert {:ok, _} = Spectre.Server.input(root, "retry #{first}")
+
+    assert_receive {Spectre.Server, ^root,
+                    {:activity, %{ref: second, retry_of: ^first, key: :work}, :started}},
+                   3_000
+
+    assert first != second
+    {:ok, fresh} = Spectre.Server.activity_server(root, :work)
+    assert fresh != pid
   end
 
   defmodule Transport do
@@ -112,7 +169,7 @@ defmodule Spectre.Server.SkillsTest do
       Spectre.Server.Stream.run(
         %{
           selection: %{level: :test, model: Transport},
-          descriptor: %{id: "skill-generation"},
+          descriptor: %{id: "activity_mount-generation"},
           provider_opts: []
         },
         %{planning: false, preview: :auto},
@@ -124,7 +181,7 @@ defmodule Spectre.Server.SkillsTest do
     def generate(request, context, _) do
       send(
         context.identity.observer,
-        {:generation, context.skill.id, self(), context.routing.scope}
+        {:generation, context.activity_mount.id, self(), context.routing.scope}
       )
 
       receive do
@@ -134,7 +191,7 @@ defmodule Spectre.Server.SkillsTest do
   end
 
   # Protocol fixture injects a fake model and process identities into the internal runtime.
-  # Public automatic startup is exercised by managed Skill integration tests.
+  # Public automatic startup is exercised by managed Activity integration tests.
   defp start do
     start_supervised!(
       {Spectre.Server.Runtime,
@@ -144,21 +201,30 @@ defmodule Spectre.Server.SkillsTest do
 
   test "mounted callbacks use independent runtimes, parallel workers and scoped events" do
     root = start()
-    assert_receive {:skill_started, :work, first}
-    assert_receive {:skill_started, :other, second}
+    assert_receive {:activity_mount_started, :work, first}
+    assert_receive {:activity_mount_started, :other, second}
     assert first != second and first != root
-    assert {:ok, ^first} = Server.skill_server(root, :work)
+    assert {:ok, ^first} = Server.activity_server(root, :work)
     assert {:ok, _} = Server.input(root, "work now")
-    assert_receive {:skill_flow, :work, ^first, {:skill, :work}}, 2000
-    assert_receive {:generation, :work, worker_a, {:skill, :work}}, 2000
+    assert_receive {:activity_mount_flow, :work, ^first, {:activity_mount, :work}}, 2000
+    assert_receive {:generation, :work, worker_a, {:activity_mount, :work}}, 2000
     assert {:ok, _} = Server.input(root, "other now")
-    assert_receive {:generation, :other, worker_b, {:skill, :other}}, 2000
+    assert_receive {:generation, :other, worker_b, {:activity_mount, :other}}, 2000
     assert {:ok, ping} = Server.input(root, "ping")
     assert_receive {Server, ^root, {:response, ^ping, "pong", []}}, 2000
     send(worker_b, :finish)
     send(worker_a, :finish)
-    assert_receive {Server, ^root, {:skill, :other, {:response, _, "other now", []}}}, 2000
-    assert_receive {Server, ^root, {:skill, :work, {:response, _, "work now", []}}}, 2000
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :other}, key: :other},
+                     {:output, {:response, _, "other now", []}}}},
+                   2000
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :work}, key: :work},
+                     {:output, {:response, _, "work now", []}}}},
+                   2000
+
     assert Server.status(first).assigns.count == 1
     assert Server.status(second).assigns.count == 1
     assert Server.status(root).assigns == %{}
@@ -166,76 +232,89 @@ defmodule Spectre.Server.SkillsTest do
 
   test "targeted routing cannot select root or sibling flows" do
     root = start()
-    assert {:ok, _} = Server.input(root, "ping", skill: :work)
-    assert_receive {Server, ^root, {:skill, :work, {:response, _, "skill unmatched", []}}}, 2000
-    assert {:ok, _} = Server.input(root, "other", skill: :work)
-    assert_receive {Server, ^root, {:skill, :work, {:response, _, "skill unmatched", []}}}, 2000
-    assert {:error, :unknown_skill} = Server.input(root, "x", skill: :missing)
+    assert {:ok, _} = Server.input(root, "ping", activity: :work)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :work}, key: :work},
+                     {:output, {:response, _, "activity_mount unmatched", []}}}},
+                   2000
+
+    assert {:ok, _} = Server.input(root, "other", activity: :work)
+
+    assert_receive {Server, ^root,
+                    {:activity, %{type: {:mount, :work}, key: :work},
+                     {:output, {:response, _, "activity_mount unmatched", []}}}},
+                   2000
+
+    assert {:error, :unknown_activity_mount} = Server.input(root, "x", activity: :missing)
   end
 
   test "helper delegates and returns acceptance; native OTP callbacks preserve mount context" do
     root = start()
-    {:ok, skill} = Server.skill_server(root, :work)
+    {:ok, activity_mount} = Server.activity_server(root, :work)
     assert {:ok, _} = Server.input(root, "delegate")
-    assert_receive {:delegation, {:delegated, %{skill: :work, interaction: _}}}, 2000
+    assert_receive {:delegation, {:delegated, %{activity_mount: :work, interaction: _}}}, 2000
     assert_receive {:generation, :work, worker, _}, 2000
     send(worker, :finish)
-    GenServer.cast(skill, :tick)
-    assert GenServer.call(skill, :context).assigns.ticks == 1
-    send(skill, :tick)
-    ctx = GenServer.call(skill, :context)
+    GenServer.cast(activity_mount, :tick)
+    assert GenServer.call(activity_mount, :context).assigns.ticks == 1
+    send(activity_mount, :tick)
+    ctx = GenServer.call(activity_mount, :context)
     assert ctx.assigns.ticks == 2
-    assert ctx.routing.scope == {:skill, :work}
+    assert ctx.routing.scope == {:activity_mount, :work}
     assert ctx.routing.route.owner == Work
   end
 
-  test "stopping the agent stops its Skill subtree" do
+  test "stopping the agent stops its Activity subtree" do
     root = start()
-    {:ok, skill} = Server.skill_server(root, :work)
-    monitor = Process.monitor(skill)
+    {:ok, activity_mount} = Server.activity_server(root, :work)
+    monitor = Process.monitor(activity_mount)
     GenServer.stop(root)
-    assert_receive {:DOWN, ^monitor, :process, ^skill, _}, 2000
+    assert_receive {:DOWN, ^monitor, :process, ^activity_mount, _}, 2000
   end
 
-  test "skill stream previews bypass callbacks and still close after owner death" do
+  test "activity_mount stream previews bypass callbacks and still close after owner death" do
     root = start()
-    {:ok, child} = Server.skill_server(root, :work)
-    assert_receive {:skill_started, :work, ^child}
-    {:ok, input} = Server.input(root, "work stream", skill: :work)
+    {:ok, child} = Server.activity_server(root, :work)
+    assert_receive {:activity_mount_started, :work, ^child}
+    {:ok, input} = Server.input(root, "work stream", activity: :work)
     assert_receive {:stream_opened, worker}, 2000
     monitor = Process.monitor(worker)
     send(worker, :stream_ready)
 
     assert_receive {Server, ^root,
-                    {:skill, :work, {:preview, ^input, "skill-generation", "preview"}}},
+                    {:activity, %{type: {:mount, :work}, key: :work},
+                     {:output, {:preview, ^input, "activity_mount-generation", "preview"}}}},
                    2000
 
-    refute_receive {:skill_event, :work, {:preview, _, _, _}}
+    refute_receive {:activity_mount_event, :work, {:preview, _, _, _}}
     assert Process.alive?(worker)
     Process.exit(child, :kill)
-    assert_receive {:skill_started, :work, new_child}, 2000
+    assert_receive {:activity_mount_started, :work, new_child}, 2000
     assert new_child != child
 
     assert_receive {Server, ^root,
-                    {:skill, :work,
-                     {:preview_end, ^input, "skill-generation", {:error, :stream_interrupted}}}},
+                    {:activity, %{type: {:mount, :work}, key: :work},
+                     {:output,
+                      {:preview_end, ^input, "activity_mount-generation",
+                       {:error, :stream_interrupted}}}}},
                    2000
 
     assert_receive {:DOWN, ^monitor, :process, ^worker, :killed}, 2000
     assert_receive :stream_cancelled, 2000
-    refute_receive {:skill_event, :work, {:preview_end, _, _, _}}
+    refute_receive {:activity_mount_event, :work, {:preview_end, _, _, _}}
   end
 
-  test "targeted input to a blocked skill does not block its root or sibling" do
+  test "targeted input to a blocked activity_mount does not block its root or sibling" do
     root = start()
-    {:ok, child} = Server.skill_server(root, :work)
+    {:ok, child} = Server.activity_server(root, :work)
     blocked = Task.async(fn -> GenServer.call(child, :block) end)
     assert_receive {:blocked, ^child}
-    input = Task.async(fn -> Server.input(root, "work", skill: :work) end)
+    input = Task.async(fn -> Server.input(root, "work", activity: :work) end)
     assert Server.status(root).busy == false
     {:ok, ping} = Server.input(root, "ping")
     assert_receive {Server, ^root, {:response, ^ping, "pong", []}}, 2000
-    {:ok, _} = Server.input(root, "other", skill: :other)
+    {:ok, _} = Server.input(root, "other", activity: :other)
     assert_receive {:generation, :other, other_worker, _}, 2000
     send(other_worker, :finish)
     send(child, :release)
@@ -267,10 +346,10 @@ defmodule Spectre.Server.SkillsTest do
              Server.start_link(agent: Root, gam: {Server.GAM, []})
   end
 
-  test "Skill pre-route does not execute Agent turn handlers" do
+  test "Activity pre-route does not execute Agent turn handlers" do
     assert :cont =
              Spectre.Server.PreRoute.handle(Root, Spectre.Input.new("ping"), %{
-               skill: %{id: :work}
+               activity_mount: %{id: :work}
              })
   end
 end

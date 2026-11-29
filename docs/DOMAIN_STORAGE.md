@@ -30,7 +30,7 @@ and diagnostics calls can materialize complete history temporarily. For archive
 pages, use `Projection.Store.page/5` from trusted application code, as shown in
 the Ledger guide and `DemoSpectre.History.records/3`.
 
-The Domain serializes admission and commits for the Root, Skills and
+The Domain serializes admission and commits for the Root, mounted Activities and
 Activities that share it. Governed work runs in workers. Indexed I/O uses the
 database pool and adapter timeouts, so a slow database can delay Domain commits
 and ordered checkpoint transitions. Each application process retains its
@@ -148,7 +148,7 @@ continuously from a surviving head; verify after database maintenance.
 
 The configured consumer can call `Spectre.Server.reset(server)` to clear the
 conversation and application runtime state while retaining the root PID, name,
-identity and configuration. Mounted Skill runtimes restart with fresh local
+identity and configuration. Mounted Activity runtimes restart with fresh local
 state and live Activities close with the old generation. The root calls
 `terminate(:reset, context)`, restores the original startup
 defaults, and runs `init/2` again. Application-owned timers, monitors and handles

@@ -35,12 +35,12 @@ freezes authenticated identity, purpose, arguments, scope and authority into the
 Candidate and owns ingress, presentation and execution. Business validation
 belongs in `handle_action/2`; it may restrict a proposal but cannot bypass GAM.
 
-The same proposal path applies inside a mounted Skill Server. The child has
+The same proposal path applies inside a mounted Activity Server. The child has
 independent state and pending intentions but automatically uses the root's
 existing GAM Domain and authority ledger. The effect must also be permitted by
-the mount's `governed:` references. Skill provenance is recorded, and consent is
-bound to that mount and exact presentation; another Skill's approval cannot
-authorize it. See [Skills](SKILLS.md) for concurrency and the shared/local table.
+the mount's `governed:` references. Activity provenance is recorded, and consent is
+bound to that mount and exact presentation; another Activity's approval cannot
+authorize it. See [mounted Activities](ACTIVITY_MOUNTS.md) for concurrency and the shared/local table.
 
 `protected: true` on an Agent route marks sensitive recognition/collection and
 requests the standard bridge's confirmation path. It is not a replacement for

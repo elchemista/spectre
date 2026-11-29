@@ -5,7 +5,7 @@ GAM governing declared effects. The current implementation includes:
 
 - Native OTP callbacks, worker commands, streaming and durable continuations.
 - Installed-tool helpers and registered effect adapters.
-- Parallel Skill servers sharing the root GAM Domain.
+- Parallel Activity servers sharing the root GAM Domain.
 - Local and transport-independent external human approval.
 - Ledger-backed canonical history, per-record Domain projections and explicit
   recovery policy, while retaining RAM-only operation.

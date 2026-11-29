@@ -46,7 +46,7 @@ callback module does not start another process.
 | Callbacks | Return and purpose |
 | --- | --- |
 | `init/2` | `{:ok, ctx}`, `{:ok, ctx, init_option}`, `:ignore` or `{:stop, reason}`; initialize application state. |
-| `handle_flow/3`, `handle_pending/3`, `handle_result/3`, `handle_skill/3` | An updated `Spectre.Server.Context`; select the next conversational step. |
+| `handle_flow/3`, `handle_pending/3`, `handle_result/3`, `handle_activity/3` | An updated `Spectre.Server.Context`; select the next conversational step. |
 | `handle_action/2` | `:default`, `:confirm`, `{:confirm, policy_context}` or `{:reject, reason}`; refine business policy before a governed proposal. |
 | `handle_call/3`, `handle_cast/2`, `handle_info/2`, `handle_continue/2` | Native OTP callback tuples with `Context` as state. |
 | `terminate/2`, `code_change/3`, `format_status/1` | Cleanup result, `{:ok, ctx} \| {:error, reason}`, and status map respectively. |
@@ -93,7 +93,7 @@ installed tools return commands in the Context. Worker results reach
 `ctx.private`; durable assigns and result tags must be portable data.
 
 See the [executable quickstart](https://github.com/elchemista/spectre/blob/109684e0b5fa87ca2e352b2f7e28d0702a0cbc1c/docs/examples/agent_server_quickstart.exs),
-[pending lifecycle](PENDING_LIFECYCLE.md), [Skills](SKILLS.md) and
+[pending lifecycle](PENDING_LIFECYCLE.md), [mounted Activities](ACTIVITY_MOUNTS.md) and
 [application contracts](SERVER_CONTRACTS.md). Governing an operation still
 requires a registered effect, enabled authority and admission; a callback name
 does not authorize direct external effects.
@@ -460,7 +460,7 @@ Set `mind: MyApp.QuietMind` when starting a standalone Domain whose remaining
 host configuration is supplied as shown in the [GAM module
 documentation](https://github.com/elchemista/ex_gam/blob/ffb026c8bc4ef0e91324e89c33b9f9a1274c75d1/lib/ex_gam.ex). `use` generates `ref/0`; proposals can be
 built with `ExGAM.Mind.candidate/2` from the sealed Turn. A Mind receives
-no grant, broker or ledger writer. For an application Agent/Skill, implement
+no grant, broker or ledger writer. For an application Agent/Activity, implement
 Server callbacks and let the managed integration own these ports.
 
 ## Verifying an implementation

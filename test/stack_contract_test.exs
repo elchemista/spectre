@@ -204,7 +204,7 @@ defmodule SpectreStackContractTest do
       SpectreStackContractTest.Dynamic.UndeclaredRuntimePackage
     ],
     "UndeclaredRuntimeStack" => [SpectreStackContractTest.Dynamic.UndeclaredRuntimeStack],
-    "StackSkill" => [SpectreStackContractTest.Dynamic.StackSkill],
+    "StackActivity" => [SpectreStackContractTest.Dynamic.StackActivity],
     "UnknownStackAgent" => [SpectreStackContractTest.Dynamic.UnknownStackAgent]
   }
 
@@ -769,13 +769,13 @@ defmodule SpectreStackContractTest do
              Runtime.child_specs(undeclared_stack)
   end
 
-  test "rejects Skill-owned Stack configuration without loading an Agent Stack" do
-    skill = unique_module("StackSkill")
+  test "rejects Activity-owned Stack configuration without loading an Agent Stack" do
+    activity_mount = unique_module("StackActivity")
 
     assert_raise ArgumentError, ~r/stack/, fn ->
       compile_module("""
-      defmodule #{inspect(skill)} do
-        use Spectre.Skill, stack: SpectreStackContractTest.Stack
+      defmodule #{inspect(activity_mount)} do
+        use Spectre.Activity, routes: true, stack: SpectreStackContractTest.Stack
       end
       """)
     end

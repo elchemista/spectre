@@ -101,11 +101,11 @@ defmodule SpectreSmallModuleBranchTest.ServerAgent do
   use Spectre.Agent, server: SpectreSmallModuleBranchTest.Server
 end
 
-defmodule SpectreSmallModuleBranchTest.MountSkill do
+defmodule SpectreSmallModuleBranchTest.MountActivity do
   @moduledoc false
 
   def definition do
-    %Spectre.Definition{kind: :skill, id: :mount_skill, owner: __MODULE__}
+    %Spectre.Definition{kind: :activity_mount, id: :mount_activity_mount, owner: __MODULE__}
   end
 end
 
@@ -285,7 +285,7 @@ defmodule SpectreSmallModuleBranchTest do
     assert nil ==
              Spectre.ActionProtection.protected_by(
                agent,
-               %Effect{name: :other, scope: {:skill, :missing}}
+               %Effect{name: :other, scope: {:activity_mount, :missing}}
              )
   end
 
