@@ -15,8 +15,9 @@ For the first conversation you can omit `stack:` on the Agent and `tools:` on th
 
 ## Dependencies
 
-Use this constraint for a packaged 0.5.0 dependency, or select the source branch
-below to run that revision. [Migration](MIGRATING_TO_0_4.md) covers existing applications.
+Use this constraint for the Hex package. To try the current checkout from
+Git, see [Install from Git](#install-from-git).
+[Migration](MIGRATING_TO_0_4.md) covers existing applications.
 
 ```elixir
 defp deps do
@@ -56,7 +57,8 @@ Use `Spectre.GAM.Projection.load_event/0` for projection-load telemetry.
 
 ## Install from Git
 
-To try the 0.5.0 branch, use `{:spectre, github: "elchemista/spectre", branch: "0.5.0"}`.
+To try the current development version, use
+`{:spectre, github: "elchemista/spectre", branch: "main"}`.
 For a reproducible source dependency, select a reviewed commit:
 
 ```elixir
