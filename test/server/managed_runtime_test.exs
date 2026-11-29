@@ -31,7 +31,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   end
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :managed_test, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :managed_test, version: "0.1.0", spectre: "~> 0.5.0"
     @impl true
     def tools(_) do
       %{
@@ -209,7 +209,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   end
 
   @doc false
-  @spec custom_interpret(Spectre.Input.t(), Spectre.GAM.Presentation.t()) ::
+  @spec custom_interpret(Spectre.Input.t(), ExGAM.Presentation.t()) ::
           :confirm | :reject | :unclear
   def custom_interpret(%Spectre.Input{text: "procedi pure"}, _presentation), do: :confirm
 
@@ -273,7 +273,9 @@ defmodule Spectre.Server.ManagedRuntimeTest do
                Server.start_link(agent: Agent, gam: replacement)
     end
 
-    assert {:error, :reserved_server_options} = Server.start_link(agent: Agent, skill: %{})
+    assert {:error, :reserved_server_options} =
+             Server.start_link(agent: Agent, activity_mount: %{})
+
     assert {:error, :invalid_server_identity} = Server.start_link(agent: Agent, identity: "user")
 
     assert {:error, :invalid_server_submitters} =
@@ -748,6 +750,13 @@ defmodule Spectre.Server.ManagedRuntimeTest do
              "org" => "agency"
            }
 
+    owner = :sys.get_state(server).managed_owner
+    assert {:ok, _, _} = Spectre.Server.GAM.Managed.execution(owner, act)
+    legacy = put_in(act.consequence["execution_context"]["skill"], %{"id" => "outreach"})
+
+    assert {:error, :incompatible_0_4_1_mount_execution} =
+             Spectre.Server.GAM.Managed.execution(owner, legacy)
+
     GenServer.stop(server)
   end
 
@@ -1008,7 +1017,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
       routing: %{},
       input: Spectre.Input.new("resume"),
       command_id: "manual-resume-policy",
-      skill: nil,
+      activity_mount: nil,
       interaction: nil
     }
 
@@ -1207,7 +1216,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     managed = :sys.get_state(server).managed_owner
     domain = :sys.get_state(managed).domain
     domain_ref = :sys.get_state(managed).refs.domain
-    registry = Spectre.GAM.Domain.Notifications
+    registry = ExGAM.Domain.Notifications
 
     assert :ok = Server.subscribe(server)
     assert :ok = Server.subscribe(server)
@@ -1305,8 +1314,8 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   test "a subscription accepted while notifications are unavailable retains checkpoint delivery",
        %{tmp_dir: path} do
     server = diagnostics_server(path)
-    notifier = Spectre.GAM.Domain.Notifications
-    supervisor = Spectre.GAM.ApplicationSupervisor
+    notifier = ExGAM.Domain.Notifications
+    supervisor = ExGAM.ApplicationSupervisor
     managed = :sys.get_state(server).managed_owner
     domain_ref = :sys.get_state(managed).refs.domain
     assert :ok = Supervisor.terminate_child(supervisor, notifier)
@@ -1355,5 +1364,25 @@ defmodule Spectre.Server.ManagedRuntimeTest do
          operations: %{deliver: [confirm: true]}
        ]}
     )
+  end
+
+  test "only the attached Root owns Activity coordination, audit subscription and reset activation" do
+    alias Spectre.Server.GAM.Managed
+    {root, _} = start()
+    owner = :sys.get_state(root).managed_owner
+    assert {:error, :untrusted_reattachment} = Managed.confirm_attachment(owner)
+    assert {:error, :untrusted_activity_transport} = Managed.mount_owner(owner, make_ref())
+    assert {:error, :untrusted_activity_transport} = Managed.activity_owner(owner, :existing)
+    assert {:error, :untrusted_reset_transport} = Managed.mark_reset_activating(owner, "unbound")
+    assert {:error, :untrusted_audit_transport} = Managed.subscribe(owner, self())
+    assert {:error, :not_current} = Server.cancel(root, "absent")
+    assert {:error, :invalid_submission_key} = Spectre.GAM.submit(root, :deliver, %{}, key: "")
+
+    assert {:error, :invalid_submission_options} = Spectre.GAM.submit(root, :deliver, %{}, false)
+
+    assert {:error, :invalid_command_arguments} =
+             Spectre.GAM.submit(root, :deliver, :invalid, [])
+
+    assert {:ok, _} = Server.gam_view(root)
   end
 end

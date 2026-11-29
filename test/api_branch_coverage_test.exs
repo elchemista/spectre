@@ -43,20 +43,20 @@ defmodule SpectreApiBranchCoverageTest.UnknownDefinition do
   @moduledoc false
 end
 
-defmodule SpectreApiBranchCoverageTest.SkillDefinition do
+defmodule SpectreApiBranchCoverageTest.ActivityDefinition do
   @moduledoc false
 
   def __spectre_definition__ do
     %Spectre.Definition{
-      kind: :skill,
-      id: :skill,
+      kind: :activity_mount,
+      id: :activity_mount,
       owner: __MODULE__,
-      prompt_root: "skill/prompts",
+      prompt_root: "activity_mount/prompts",
       requirements: [%{name: :logical_read, mode: :read}],
       rules: [
         %Spectre.Rule{
-          label: :SKILL,
-          flow: :skill,
+          label: :ACTIVITY_MOUNT,
+          flow: :activity_mount,
           handler:
             {:action, :logical_read,
              [policy: :safe, hooks: [%{action: :logical_read, run: :after_read}]]}
@@ -67,8 +67,8 @@ defmodule SpectreApiBranchCoverageTest.SkillDefinition do
       after_actions: [%{action: :logical_read, run: :after_read}],
       injections: [
         %Spectre.Prompt.Operation{
-          id: :skill_context,
-          source: {:prompt, :skill_context},
+          id: :activity_mount_context,
+          source: {:prompt, :activity_mount_context},
           target: :context
         }
       ]
@@ -82,13 +82,13 @@ defmodule SpectreApiBranchCoverageTest.ComposedDefinition do
   @moduledoc false
 
   def __spectre_definition__ do
-    skill = SpectreApiBranchCoverageTest.SkillDefinition.__spectre_definition__()
+    activity_mount = SpectreApiBranchCoverageTest.ActivityDefinition.__spectre_definition__()
 
-    mount = %Spectre.Skill.Mount{
+    mount = %Spectre.Activity.Mount{
       id: :mounted,
-      module: SpectreApiBranchCoverageTest.SkillDefinition,
-      definition_id: skill.id,
-      definition_version: skill.version,
+      module: SpectreApiBranchCoverageTest.ActivityDefinition,
+      definition_id: activity_mount.id,
+      definition_version: activity_mount.version,
       bindings: %{logical_read: :physical_read}
     }
 
@@ -113,7 +113,7 @@ defmodule SpectreApiBranchCoverageTest.ComposedDefinition do
           target: :context
         }
       ],
-      skills: [mount]
+      activity_mounts: [mount]
     }
   end
 
@@ -156,7 +156,7 @@ defmodule SpectreApiBranchCoverageTest do
       after_actions: [],
       injections: [],
       requirements: [],
-      skills: []
+      activity_mounts: []
     )
   end
 
@@ -237,15 +237,15 @@ defmodule SpectreApiBranchCoverageTest do
       %{base | injections: [replacement_a, replacement_b]},
       %{base | rules: [%{rule | handler: {:reply, "ok", [inject: :bad]}}]},
       %{base | rules: [%{rule | handler: {:ask, :prompt, [inject: 123]}}]},
-      %{base | skills: [%{id: :not_a_mount}]},
+      %{base | activity_mounts: [%{id: :not_a_mount}]},
       %{base | requirements: [%{name: :read, mode: :read}]},
       %{base | protections: :invalid},
       %{base | protections: [%{action: :read}]}
     ])
   end
 
-  test "skill validator covers version, infrastructure, requirements and protections" do
-    base = %{base_definition() | kind: :skill}
+  test "activity_mount validator covers version, infrastructure, requirements and protections" do
+    base = %{base_definition() | kind: :activity_mount}
     requirement = %{name: :read, mode: :read}
     action_rule = %{label: :READ, flow: nil, handler: {:action, :read, []}, injections: []}
 
@@ -253,7 +253,7 @@ defmodule SpectreApiBranchCoverageTest do
       %{base | version: 2},
       %{base | config: [actions: __MODULE__]},
       %{base | router: [via: [:regex]]},
-      %{base | skills: [%Spectre.Skill.Mount{id: :nested}]},
+      %{base | activity_mounts: [%Spectre.Activity.Mount{id: :nested}]},
       %{base | requirements: :invalid},
       %{base | requirements: [%{name: "read", mode: :read}]},
       %{base | requirements: [requirement, requirement]},
@@ -301,50 +301,66 @@ defmodule SpectreApiBranchCoverageTest do
     agent = SpectreApiBranchCoverageTest.ComposedDefinition
 
     assert {:ok, %Definition{kind: :agent}} = Definition.for_scope(agent, :agent)
-    assert {:ok, %Definition{kind: :skill}} = Definition.for_scope(agent, {:skill, :mounted})
 
-    assert {:error, {:unknown_skill_mount, _, :missing}} =
-             Definition.for_scope(agent, {:skill, :missing})
+    assert {:ok, %Definition{kind: :activity_mount}} =
+             Definition.for_scope(agent, {:activity_mount, :mounted})
 
-    assert_raise ArgumentError, fn -> Definition.for_scope!(agent, {:skill, :missing}) end
-    assert {:ok, "skill/prompts"} = Definition.prompt_root(agent, {:skill, :mounted})
+    assert {:error, {:unknown_activity_mount, _, :missing}} =
+             Definition.for_scope(agent, {:activity_mount, :missing})
+
+    assert_raise ArgumentError, fn ->
+      Definition.for_scope!(agent, {:activity_mount, :missing})
+    end
+
+    assert {:ok, "activity_mount/prompts"} =
+             Definition.prompt_root(agent, {:activity_mount, :mounted})
 
     [own, mounted] = Definition.rules(agent)
     assert own.scope == :agent
-    assert mounted.scope == {:skill, :mounted}
+    assert mounted.scope == {:activity_mount, :mounted}
     assert {:action, :physical_read, mounted_opts} = mounted.handler
     assert mounted_opts[:mode] == :read
-    assert mounted_opts[:policy] == {{:skill, :mounted}, :safe}
+    assert mounted_opts[:policy] == {{:activity_mount, :mounted}, :safe}
 
-    assert [_, _] = Definition.injections(agent, {:skill, :mounted})
-    assert [%{scope: :agent}, %{scope: {:skill, :mounted}}] = Definition.protections(agent)
+    assert [_, _] = Definition.injections(agent, {:activity_mount, :mounted})
+
+    assert [%{scope: :agent}, %{scope: {:activity_mount, :mounted}}] =
+             Definition.protections(agent)
 
     assert [
              %{run: {agent, :after_read}},
-             %{run: {SpectreApiBranchCoverageTest.SkillDefinition, :after_read}}
+             %{run: {SpectreApiBranchCoverageTest.ActivityDefinition, :after_read}}
            ] =
              Definition.after_actions(agent)
 
     assert {:ok, %{name: :safe}, :agent} = Definition.policy(agent, :safe)
 
-    assert {:ok, %{name: :safe}, {:skill, :mounted}} =
-             Definition.policy(agent, {{:skill, :mounted}, :safe})
+    assert {:ok, %{name: :safe}, {:activity_mount, :mounted}} =
+             Definition.policy(agent, {{:activity_mount, :mounted}, :safe})
 
     assert {:error, {:unknown_policy, :missing}} = Definition.policy(agent, :missing)
     assert {:error, {:invalid_policy_reference, "bad"}} = Definition.policy(agent, "bad")
     assert :safe == Definition.policy_ref(:agent, :safe)
-    assert {{:skill, :mounted}, :safe} == Definition.policy_ref({:skill, :mounted}, :safe)
-    assert :safe == Definition.policy_name({{:skill, :mounted}, :safe})
+
+    assert {{:activity_mount, :mounted}, :safe} ==
+             Definition.policy_ref({:activity_mount, :mounted}, :safe)
+
+    assert :safe == Definition.policy_name({{:activity_mount, :mounted}, :safe})
     assert nil == Definition.policy_name("bad")
-    assert {:skill, :mounted} == Definition.policy_scope({{:skill, :mounted}, :safe})
+
+    assert {:activity_mount, :mounted} ==
+             Definition.policy_scope({{:activity_mount, :mounted}, :safe})
+
     assert :agent == Definition.policy_scope(:safe)
     assert nil == Definition.mount(agent, :agent)
-    assert %Spectre.Skill.Mount{id: :mounted} = Definition.mount(agent, {:skill, :mounted})
+
+    assert %Spectre.Activity.Mount{id: :mounted} =
+             Definition.mount(agent, {:activity_mount, :mounted})
   end
 
   test "router support handles scoped ambiguity, checks, raw labels and fallbacks" do
     alpha = %Rule{label: :ALPHA, handler: {:reply, "a", []}, scope: :agent, via: []}
-    alpha_skill = %{alpha | scope: {:skill, :one}}
+    alpha_activity_mount = %{alpha | scope: {:activity_mount, :one}}
 
     checked = %Rule{
       label: :CHECKED,
@@ -362,9 +378,12 @@ defmodule SpectreApiBranchCoverageTest do
     assert [] = Support.rules_for([checked], :regex, nil)
     assert [] = Support.rules_for([classifier_only], :regex, input)
     assert [^classifier_only] = Support.rules_for([classifier_only], :classifier, input)
-    assert [:ALPHA] = Support.ambiguous_labels([alpha, alpha_skill], :classifier)
-    assert [] = Support.rules_for([alpha, alpha_skill], :classifier)
-    assert [^alpha, ^alpha_skill] = Support.rules_for([alpha, alpha_skill], :regex)
+    assert [:ALPHA] = Support.ambiguous_labels([alpha, alpha_activity_mount], :classifier)
+    assert [] = Support.rules_for([alpha, alpha_activity_mount], :classifier)
+
+    assert [^alpha, ^alpha_activity_mount] =
+             Support.rules_for([alpha, alpha_activity_mount], :regex)
+
     assert nil == Support.ambiguity_reason(:classifier, [])
 
     assert {:ambiguous_scoped_labels, :classifier, [:ALPHA]} =

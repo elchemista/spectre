@@ -2,7 +2,7 @@ defmodule Spectre.Prompt.AssetAudit do
   @moduledoc false
 
   alias Spectre.Definition
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
 
   @tainted_assign ~r/@(input|recent_chat|memory)(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*/
   @output_expression ~r/<%=\s*(.*?)\s*%>/s
@@ -27,15 +27,18 @@ defmodule Spectre.Prompt.AssetAudit do
   defp roots(definition) do
     agent = [%{scope: :agent, root: definition.prompt_root}]
 
-    skills =
-      Enum.flat_map(definition.skills, fn %Mount{} = mount ->
+    activity_mounts =
+      Enum.flat_map(definition.activity_mounts, fn %Mount{} = mount ->
         case Definition.fetch(mount.module) do
-          {:ok, skill} -> [%{scope: Mount.scope(mount), root: skill.prompt_root}]
-          {:error, _reason} -> []
+          {:ok, activity_mount} ->
+            [%{scope: Mount.scope(mount), root: activity_mount.prompt_root}]
+
+          {:error, _reason} ->
+            []
         end
       end)
 
-    Enum.uniq_by(agent ++ skills, &{&1.scope, Path.expand(&1.root)})
+    Enum.uniq_by(agent ++ activity_mounts, &{&1.scope, Path.expand(&1.root)})
   end
 
   defp audit_root(%{root: root} = entry) when is_binary(root) do

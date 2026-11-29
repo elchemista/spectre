@@ -51,7 +51,7 @@ defmodule Spectre.Effect do
         }
 
   @doc """
-  Builds a pending effect outside a routed Skill context.
+  Builds a pending effect outside a routed Activity context.
 
   Effects staged through this generic compatibility API default to Agent scope.
   Routed actions should use `stage_action/3` so ownership cannot be omitted.
@@ -122,12 +122,7 @@ defmodule Spectre.Effect do
   end
 
   @doc """
-  Associates an Effect with its owning Instance Run.
-
-  Extension-owned Effect builders should use
-  `Spectre.Context.lifecycle_run_id/1` and bind the returned value before
-  staging. Passing `nil` preserves the stateless and Session compatibility
-  lifecycle.
+  Sets the correlation ID on an effect value.
   """
   @spec bind_run(t(), String.t() | nil) :: t()
   def bind_run(%__MODULE__{} = effect, run_id)
@@ -357,7 +352,7 @@ defmodule Spectre.Effect do
   def owner(%__MODULE__{owner: owner}), do: owner
 
   @doc """
-  Returns the Agent or mounted-Skill scope that staged the effect.
+  Returns the Agent or mounted-Activity scope that staged the effect.
 
   Older persisted effects may not carry a scope and return `nil`.
   """

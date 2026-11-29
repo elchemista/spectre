@@ -17,7 +17,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     use Spectre.Stack.Installable,
       id: :decision_target_test,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     @impl true
     def effects(_) do
@@ -47,8 +47,9 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     def init(_, ctx) do
       table = :ets.whereis(Spectre.Server.ManagedDecisionTargetTest.SlowInit)
 
-      if ctx.skill && table != :undefined && :ets.lookup(table, ctx.skill.id) != [] do
-        send(Spectre.Server.ManagedDecisionTargetTest, {:slow_skill_init, self()})
+      if ctx.activity_mount && table != :undefined &&
+           :ets.lookup(table, ctx.activity_mount.id) != [] do
+        send(Spectre.Server.ManagedDecisionTargetTest, {:slow_activity_mount_init, self()})
         receive do: (:release_init -> :ok)
       end
 
@@ -61,13 +62,13 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     def handle_flow(_, _, ctx), do: no_response(ctx)
 
     def handle_result(:sent, result, ctx) do
-      send(Spectre.Server.ManagedDecisionTargetTest, {:completed, ctx.skill.id, result})
+      send(Spectre.Server.ManagedDecisionTargetTest, {:completed, ctx.activity_mount.id, result})
       no_response(ctx)
     end
   end
 
-  defmodule Skill do
-    use Spectre.Skill, id: :delivery, server: App
+  defmodule Activity do
+    use Spectre.Activity, id: :delivery, server: App
 
     flow :delivery do
       on(:send, regex: ~r/\Asend\z/, collect_intent: false)
@@ -76,8 +77,8 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
 
   defmodule Agent do
     use Spectre.Agent, stack: Stack, server: App
-    skill(Skill, as: :first, governed: [:deliver])
-    skill(Skill, as: :second, governed: [:deliver])
+    activity(Activity, as: :first, governed: [:deliver])
+    activity(Activity, as: :second, governed: [:deliver])
   end
 
   setup do
@@ -99,8 +100,8 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
   end
 
   for {label, wrong_target} <- [
-        {"another active Skill", :second},
-        {"an unknown Skill", :missing},
+        {"another active Activity", :second},
+        {"an unknown Activity", :missing},
         {"the root without a pending request", nil}
       ] do
     test "targeting #{label} does not consume the real presentation", %{server: server} do
@@ -132,39 +133,39 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     end
   end
 
-  test "a suspended Skill cannot keep an input caller waiting without a deadline", %{
+  test "a suspended Activity cannot keep an input caller waiting without a deadline", %{
     server: server
   } do
-    assert {:ok, child} = Server.skill_server(server, :first)
+    assert {:ok, child} = Server.activity_server(server, :first)
     :ok = :sys.suspend(child)
 
     try do
-      caller = Task.async(fn -> Server.input(server, "send", skill: :first) end)
+      caller = Task.async(fn -> Server.input(server, "send", activity: :first) end)
       await_status_query(child)
 
       assert %{pending: _} = Server.status(server)
-      assert {:ok, sibling} = Server.skill_server(server, :second)
+      assert {:ok, sibling} = Server.activity_server(server, :second)
       assert %{pending: _} = Server.status(sibling)
-      assert {:error, {:skill_unavailable, _}} = Task.await(caller, 5_000)
+      assert {:error, {:activity_mount_unavailable, _}} = Task.await(caller, 5_000)
       refute_receive {:effect, _}
     after
       :sys.resume(child)
     end
   end
 
-  test "a Skill killed during the input query replies with an error and leaves its sibling usable",
+  test "an Activity killed during the input query replies with an error and leaves its sibling usable",
        %{
          server: server
        } do
-    assert {:ok, child} = Server.skill_server(server, :first)
-    assert {:ok, sibling} = Server.skill_server(server, :second)
+    assert {:ok, child} = Server.activity_server(server, :first)
+    assert {:ok, sibling} = Server.activity_server(server, :second)
     :ok = :sys.suspend(child)
     monitor = Process.monitor(child)
-    caller = Task.async(fn -> Server.input(server, "send", skill: :first) end)
+    caller = Task.async(fn -> Server.input(server, "send", activity: :first) end)
     await_status_query(child)
     Process.exit(child, :kill)
     assert_receive {:DOWN, ^monitor, :process, ^child, :killed}, 5_000
-    assert {:error, {:skill_unavailable, _}} = Task.await(caller, 5_000)
+    assert {:error, {:activity_mount_unavailable, _}} = Task.await(caller, 5_000)
     assert %{pending: _} = Server.status(server)
     assert %{pending: _} = Server.status(sibling)
     assert {:ok, view} = Server.gam_view(server)
@@ -175,7 +176,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
   test "a forged relay token returns an explicit error without dispatching input or consent", %{
     server: server
   } do
-    assert {:ok, child} = Server.skill_server(server, :first)
+    assert {:ok, child} = Server.activity_server(server, :first)
     token = make_ref()
 
     for request <- [
@@ -193,7 +194,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
 
   @spec await_status_query(pid(), non_neg_integer()) :: :ok
   defp await_status_query(child, attempts \\ 100)
-  defp await_status_query(_child, 0), do: flunk("Skill did not receive its status query")
+  defp await_status_query(_child, 0), do: flunk("Activity did not receive its status query")
 
   defp await_status_query(child, attempts) do
     {:messages, messages} = Process.info(child, :messages)
@@ -211,15 +212,16 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     end
   end
 
-  test "a restarted Skill inherits diagnostic subscription and preserves the shared Domain", %{
+  test "a restarted Activity inherits diagnostic subscription and preserves the shared Domain", %{
     server: server
   } do
     assert :ok = Server.subscribe(server)
-    assert {:ok, child} = Server.skill_server(server, :first)
-    assert {:ok, sibling} = Server.skill_server(server, :second)
-    root_bridge = :sys.get_state(server).gam
-    assert :sys.get_state(child).gam == root_bridge
-    assert :sys.get_state(sibling).gam == root_bridge
+    assert {:ok, child} = Server.activity_server(server, :first)
+    assert {:ok, sibling} = Server.activity_server(server, :second)
+    {Spectre.Server.GAM.Managed, root_opts} = root_bridge = :sys.get_state(server).gam
+    {Spectre.Server.GAM.Managed, child_opts} = child_bridge = :sys.get_state(child).gam
+    assert child_opts[:server] == root_opts[:server]
+    assert :sys.get_state(sibling).gam == child_bridge
     assert {:error, :untrusted_audit_transport} = Server.inspect(child)
     assert {:error, :untrusted_audit_transport} = Server.subscribe(child)
     monitor = Process.monitor(child)
@@ -227,7 +229,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     assert_receive {:DOWN, ^monitor, :process, ^child, :killed}, 5_000
 
     replacement = subscribed_replacement(server, child)
-    assert :sys.get_state(replacement).gam == root_bridge
+    assert :sys.get_state(replacement).gam == child_bridge
     assert :sys.get_state(server).gam == root_bridge
     assert Process.alive?(sibling)
     pending = shown_pending(server, :first)
@@ -237,9 +239,9 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     assert_receive {:completed, :first, {:consent, :rejected}}, 5_000
   end
 
-  test "slow restarted Skill init does not block root subscription and cannot consume forged notifications",
+  test "slow restarted Activity init does not block root subscription and cannot consume forged notifications",
        %{server: server} do
-    assert {:ok, child} = Server.skill_server(server, :first)
+    assert {:ok, child} = Server.activity_server(server, :first)
     send(child, {Server.Runtime, :diagnostics_subscribe, server, make_ref()})
     assert %{pending: _} = Server.status(child)
     refute :sys.get_state(child).opts[:diagnostics_notifications]
@@ -247,7 +249,7 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     table = :ets.new(__MODULE__.SlowInit, [:named_table, :public])
     :ets.insert(table, {:first, true})
     Process.exit(child, :kill)
-    assert_receive {:slow_skill_init, replacement}, 5_000
+    assert_receive {:slow_activity_mount_init, replacement}, 5_000
 
     try do
       assert %{pending: _} = GenServer.call(server, {Server.Runtime, :status}, 250)
@@ -260,15 +262,20 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
     end
 
     assert ^replacement = subscribed_replacement(server, child)
-    assert_receive {Server, ^server, {:skill, :first, {:diagnostics_changed, _}}}, 5_000
+
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :first}, key: :first},
+                     {:output, {:diagnostics_changed, _}}}},
+                   5_000
+
     assert Process.alive?(server)
   end
 
   defp subscribed_replacement(server, old, attempts \\ 100)
-  defp subscribed_replacement(_, _, 0), do: flunk("Skill subscription was not restored")
+  defp subscribed_replacement(_, _, 0), do: flunk("Activity subscription was not restored")
 
   defp subscribed_replacement(server, old, attempts) do
-    case Server.skill_server(server, :first) do
+    case Server.activity_server(server, :first) do
       {:ok, child} when child != old ->
         if :sys.get_state(child).opts[:diagnostics_notifications] do
           child
@@ -284,13 +291,17 @@ defmodule Spectre.Server.ManagedDecisionTargetTest do
   end
 
   @spec shown_pending(GenServer.server(), atom()) :: map()
-  defp shown_pending(server, skill) do
-    assert {:ok, _} = Server.input(server, "send", skill: skill)
+  defp shown_pending(server, activity_mount) do
+    assert {:ok, _} = Server.input(server, "send", activity: activity_mount)
     assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5_000
     ref = material["presentation_ref"]
     assert :ok = Server.presented(server, ref)
-    assert_receive {Server, ^server, {:skill, ^skill, {:pending, _, pending_id}}}, 5_000
-    assert {:ok, child} = Server.skill_server(server, skill)
+
+    assert_receive {Server, ^server,
+                    {:activity, %{key: ^activity_mount}, {:output, {:pending, _, pending_id}}}},
+                   5_000
+
+    assert {:ok, child} = Server.activity_server(server, activity_mount)
     Enum.find(Server.status(child).pending, &(&1.id == pending_id))
   end
 end

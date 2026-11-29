@@ -15,6 +15,12 @@ owns the database, connections and migrations for any database-backed adapter.
 This is the projection-backed path. RAM-only operation retains the complete
 projection; canonical history remains authoritative in either mode.
 
+Spectre storage adapters implement `Spectre.Server.Store`. For administrative
+reads, `Spectre.GAM.History.verify/2` checks the canonical batches up to a
+captured head. `Spectre.GAM.Projection` supplies row operations and
+`Spectre.GAM.Value` supplies canonical encoding and digests. The same Spectre
+APIs are available to a companion package and an application-owned adapter.
+
 ## What stays in RAM
 
 With a projection store, the Domain keeps its Genesis authority roots and active
@@ -25,12 +31,12 @@ counterproofs and erasure relationships remain queryable; an unloaded record is
 not treated as proof of absence. Missing required rows return an error.
 
 There is no mandatory history quota. Active Duties, configured authority and a
-command's relevant proof/lineage closure can grow. Full `GAM.view`, projection
-and diagnostics calls can materialize complete history temporarily. For archive
-pages, use `Projection.Store.page/5` from trusted application code, as shown in
+command's relevant proof/lineage closure can grow. Full views such as `Spectre.Server.gam_view/1`, projection reads
+and diagnostic calls can materialize complete history temporarily. For archive
+pages, use `Spectre.GAM.Projection.page/5` from trusted application code, as shown in
 the Ledger guide and `DemoSpectre.History.records/3`.
 
-The Domain serializes admission and commits for the Root, Skills and
+The Domain serializes admission and commits for the Root, mounted Activities and
 Activities that share it. Governed work runs in workers. Indexed I/O uses the
 database pool and adapter timeouts, so a slow database can delay Domain commits
 and ordered checkpoint transitions. Each application process retains its
@@ -77,8 +83,8 @@ Row changes and their cursor advance atomically. Sharing a provider does not add
 a transaction spanning all three resources: checkpoint, history and projection
 retain their existing durability barriers.
 
-The existing `Spectre.GAM.Ledger.Store` and
-`Spectre.GAM.Domain.Projection.Store` contracts remain available to standalone
+The existing `ExGAM.Ledger.Store` and
+`ExGAM.Domain.Projection.Store` contracts remain available to standalone
 Domains and existing adapters. Managed first uses an explicit `gam_domain/1`,
 then the unified callback groups, then the older history-only `gam_ledger/1`
 fallback. Only an absent callback or `:not_configured` permits fallback; a
@@ -100,11 +106,11 @@ the demo includes that migration. Fresh installations use `migration_sql/1`.
 The default policy waits: failed verification cannot authorize execution.
 The Managed owner remains available after a Domain storage failure. The host
 can repair storage and retry, or explicitly choose a new RAM Domain. Optional
-`recover/2` on `Spectre.GAM.Domain.Recovery.Policy` selects the lifecycle action:
+`recover/2` on `ExGAM.Domain.Recovery.Policy` selects the lifecycle action:
 
 ```elixir
 defmodule MyApp.StorageRecovery do
-  @behaviour Spectre.GAM.Domain.Recovery.Policy
+  @behaviour ExGAM.Domain.Recovery.Policy
 
   def check(_verified_head, _options), do: :ok
 
@@ -148,7 +154,7 @@ continuously from a surviving head; verify after database maintenance.
 
 The configured consumer can call `Spectre.Server.reset(server)` to clear the
 conversation and application runtime state while retaining the root PID, name,
-identity and configuration. Mounted Skill runtimes restart with fresh local
+identity and configuration. Mounted Activity runtimes restart with fresh local
 state and live Activities close with the old generation. The root calls
 `terminate(:reset, context)`, restores the original startup
 defaults, and runs `init/2` again. Application-owned timers, monitors and handles

@@ -5,7 +5,7 @@ defmodule SpectreDefinitionManifestV2Test.Package do
     id: :manifest_runtime,
     version: "0.2.2",
     contract: 1,
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     operations: [:lookup],
     actions: [:notify],
     resources: [:knowledge_base]
@@ -249,6 +249,31 @@ defmodule SpectreDefinitionManifestV2Test do
              Enum.find(snapshot, &(&1.schema_ref == "spectre.future.authority/1"))
   end
 
+  test "a retired change surface cannot silently lose its constraints" do
+    schema = "spectre.definition.change-surface/1"
+    canonical = Definition.canonical!(Agent)
+
+    component =
+      Component.new!(
+        component_type: :change_surface,
+        schema_ref: schema,
+        criticality: :must_understand,
+        payload: %{}
+      )
+
+    assert {:error, {:unknown_must_understand_component, ^schema}} =
+             ContractRegistry.validate(ContractRegistry.default(), %{
+               canonical
+               | components: [component | canonical.components]
+             })
+
+    assert_raise ArgumentError, ~r/unsupported definition component/, fn ->
+      Definition.new(change_surface: %{})
+    end
+
+    assert Definition.new(change_surface: nil) == Definition.new([])
+  end
+
   test "trusted validators are registered out of band and failure-safe" do
     component =
       Component.new!(
@@ -446,5 +471,51 @@ defmodule SpectreDefinitionManifestV2Test do
       origin: :runtime,
       components: [component]
     })
+  end
+
+  test "a restored closure observes registered and loaded BEAM modules and reports missing builds" do
+    assert {:ok, fingerprint} = Closure.fingerprint_entry("beam:String", String, :report)
+
+    entries =
+      for ref <- ["beam:String", "custom", "beam:NoSuchObservedBuild042", "unregistered"],
+          do: %{fingerprint | ref: ref}
+
+    closure = Closure.new!(%{closure() | build_fingerprints: entries})
+    assert {:ok, ^closure} = Closure.from_data(Closure.to_data(closure))
+    assert {:ok, observed} = Closure.observe_builds(closure, build_modules: %{"custom" => String})
+    assert observed == %{"custom" => fingerprint.digest, "beam:String" => fingerprint.digest}
+    assert {:drift, missing} = Closure.compare_builds(closure, observed)
+
+    assert Enum.sort(Enum.map(missing, & &1.ref)) == [
+             "beam:NoSuchObservedBuild042",
+             "unregistered"
+           ]
+
+    assert Enum.all?(missing, &(&1.policy == :report and &1.reason == :missing))
+    assert {:ok, explicit} = Closure.observe_builds(closure, build_modules: %{"beam:String" => 0})
+    assert explicit == %{}
+
+    assert {:error, {:invalid_build_module_registry, _}} =
+             Closure.observe_builds(closure, build_modules: [])
+  end
+
+  test "published manifests preserve parent lineage across transport and reject missing or extra fields" do
+    canonical = Definition.canonical!(Agent)
+    authority = Envelope.new!(operations: [:lookup])
+    {:ok, parent} = Manifest.new(canonical, authority, closure())
+    child = Manifest.new!(canonical, authority, closure(), parent_refs: [parent.definition_ref])
+    data = Manifest.to_data(child)
+    assert {:ok, ^child} = Manifest.from_data(data)
+    assert {:error, _} = Manifest.from_data(Map.put(data, "parent_refs", ["corrupt"]))
+
+    assert {:error, {:invalid_definition_manifest_data_fields, ["parent_refs"]}} =
+             Manifest.from_data(Map.delete(data, "parent_refs"))
+
+    assert {:error, {:invalid_definition_manifest_data_fields, ["unexpected"]}} =
+             Manifest.from_data(Map.put(data, "unexpected", 1))
+
+    assert_raise ArgumentError, ~r/invalid Definition Manifest/, fn ->
+      Manifest.new!(canonical, authority, closure(), parent_refs: [:invalid])
+    end
   end
 end

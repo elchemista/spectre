@@ -1,4 +1,4 @@
-# Provider resilience in 0.4
+# Provider resilience
 
 Spectre isolates routing-critical and turn-owning external calls behind
 `Spectre.Provider.Call`. The boundary protects the caller from adapter crashes,
@@ -24,7 +24,7 @@ The shared provider boundary covers:
 - router embedding adapters;
 - native Router Adapters;
 - semantic-cache lookups;
-- legacy turn-handler callbacks (the retained Instance/Turn integration).
+- pre-route turn-handler callbacks.
 
 Provider-specific training and semantic-cache administration remain explicit
 host operations and are not silently given runtime retry policies.
@@ -168,8 +168,7 @@ continues to bound the complete routing pipeline; changing one does not change
 the other. Resolution order is `router_adapter_timeout`, then
 `provider_timeout`, then the 30-second default.
 
-Per-call options passed to `Spectre.ask/3`, `Spectre.turn/3`, or
-`Spectre.Router.evaluate/3` override agent and application defaults.
+Per-call options passed to `Spectre.Router.evaluate/3` override Agent and application defaults.
 
 ## Failure Contract
 
@@ -272,8 +271,7 @@ Streaming inference uses a different transport contract from synchronous
 `Spectre.LLM.complete/2`. A provider package implements
 `Spectre.Inference.StreamAdapter`. In the new Server path, a monitored worker
 and transport guard own provider transport while the Runtime owns conversation
-coordination and terminal continuations. The retained Instance path owns its
-separate Run/stream-handle protocol. See [Streaming inference](STREAMING_INFERENCE.md).
+coordination and terminal continuations. See [Streaming inference](STREAMING_INFERENCE.md).
 
 Prefer adapters with `:pull_transport`. Spectre issues one transport credit at
 a time and bounds every normalized batch. A push adapter is accepted only when
@@ -287,8 +285,7 @@ and must never expose credentials or raw provider errors in normalized events.
 Provider request ids and resume cursors are confidential recovery coordinates,
 not observer or receipt fields. The shared adapter contract can declare
 `:resume`, `:reconcile`, `:incremental_usage` and `:cost_usage`; their use depends
-on the owning runtime. Do not infer the retained Instance resume/steering
-semantics for Server generation from adapter capability flags alone.
+on the owning runtime. AgentServer determines how generation resumes after recovery.
 
 The core supplies `max_transport_chunk_bytes` and
 `max_parser_residual_bytes` to every streaming adapter under the

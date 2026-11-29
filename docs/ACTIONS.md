@@ -1,4 +1,4 @@
-# Proposals, consent and execution in 0.4
+# Proposals, consent and execution
 
 A Server proposes an operation; the host makes it concrete; GAM decides whether
 its declared consequence is admissible. An executor receives capability only
@@ -35,12 +35,12 @@ freezes authenticated identity, purpose, arguments, scope and authority into the
 Candidate and owns ingress, presentation and execution. Business validation
 belongs in `handle_action/2`; it may restrict a proposal but cannot bypass GAM.
 
-The same proposal path applies inside a mounted Skill Server. The child has
+The same proposal path applies inside a mounted Activity Server. The child has
 independent state and pending intentions but automatically uses the root's
 existing GAM Domain and authority ledger. The effect must also be permitted by
-the mount's `governed:` references. Skill provenance is recorded, and consent is
-bound to that mount and exact presentation; another Skill's approval cannot
-authorize it. See [Skills](SKILLS.md) for concurrency and the shared/local table.
+the mount's `governed:` references. Activity provenance is recorded, and consent is
+bound to that mount and exact presentation; another Activity's approval cannot
+authorize it. See [mounted Activities](ACTIVITY_MOUNTS.md) for concurrency and the shared/local table.
 
 `protected: true` on an Agent route marks sensitive recognition/collection and
 requests the standard bridge's confirmation path. It is not a replacement for
@@ -157,9 +157,4 @@ this protocol. Installing a package is not isolation against such code.
 
 ## Existing 0.3 action workflows
 
-`Spectre.Effect`, the `policy`/`protect` DSL, ActionDispatcher/ActionExecutor and
-Instance/Run policy continuations remain available. They have their own state
-and execution contracts; they are not automatically new GAM Acts.
-The [retained action reference](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/ACTIONS_0_3.md) explains those APIs.
-Inventory direct effects, providers and before/after hooks when following the
-[migration guide](MIGRATING_TO_0_4.md).
+Port each direct effect, provider and before/after hook to an explicit Server callback and register each governed operation with GAM. See the [migration guide](MIGRATING_TO_0_4.md).

@@ -1,17 +1,17 @@
 defmodule Spectre.Definition do
   @moduledoc """
-  Compiled behavioral description shared by Agents and Skills.
+  Compiled behavioral description shared by Agents and Activity mounts.
 
-  Agent and Skill DSL modules compile their declarations once and expose one
+  Agent and Activity DSL modules compile their declarations once and expose one
   immutable definition. Runtime code uses this module to resolve scoped rules,
-  policies, prompt roots, protections, hooks, and mounted Skill configuration
+  policies, prompt roots, protections, hooks, and mounted Activity configuration
   without flattening away ownership.
   """
 
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Manifest
   alias Spectre.Extension.Mount, as: ExtensionMount
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
   alias Spectre.Stack.Contract.V2
   alias Spectre.Stack.Ref
 
@@ -33,12 +33,11 @@ defmodule Spectre.Definition do
             before_actions: [],
             injections: [],
             requirements: [],
-            skills: [],
-            extensions: [],
-            change_surface: nil
+            activity_mounts: [],
+            extensions: []
 
-  @type kind :: :agent | :skill
-  @type scope :: :agent | {:skill, term()}
+  @type kind :: :agent | :activity_mount
+  @type scope :: :agent | {:activity_mount, term()}
 
   @type t :: %__MODULE__{
           kind: kind(),
@@ -57,9 +56,8 @@ defmodule Spectre.Definition do
           before_actions: [map()],
           injections: [term()],
           requirements: [map()],
-          skills: [Mount.t()],
-          extensions: [ExtensionMount.t()],
-          change_surface: Spectre.Morph.Surface.t() | nil
+          activity_mounts: [Mount.t()],
+          extensions: [ExtensionMount.t()]
         }
 
   @doc """
@@ -67,6 +65,10 @@ defmodule Spectre.Definition do
   """
   @spec new(map() | keyword()) :: t()
   def new(attrs) when is_list(attrs), do: attrs |> Map.new() |> new()
+
+  def new(%{change_surface: surface}) when not is_nil(surface) do
+    raise ArgumentError, "unsupported definition component: spectre.definition.change-surface/1"
+  end
 
   def new(attrs) when is_map(attrs) do
     attrs = Map.take(attrs, fields())
@@ -119,7 +121,7 @@ defmodule Spectre.Definition do
   end
 
   @doc """
-  Lowers a compiled Agent or Skill module into its portable canonical IR.
+  Lowers a compiled Agent or Activity module into its portable canonical IR.
 
   This snapshots governed prompt assets, replaces executable callbacks with
   compiled code references, and returns the content-addressable Definition
@@ -174,16 +176,16 @@ defmodule Spectre.Definition do
     own = materialize_rules(definition.rules, definition.owner, :agent, %{}, %{}, [])
 
     mounted =
-      Enum.flat_map(definition.skills, fn mount ->
-        skill = fetch!(mount.module)
+      Enum.flat_map(definition.activity_mounts, fn mount ->
+        activity_mount = fetch!(mount.module)
 
         materialize_rules(
-          skill.rules,
-          skill.owner,
+          activity_mount.rules,
+          activity_mount.owner,
           Mount.scope(mount),
           mount.bindings,
-          requirement_modes(skill.requirements),
-          skill.injections
+          requirement_modes(activity_mount.requirements),
+          activity_mount.injections
         )
       end)
 
@@ -196,13 +198,13 @@ defmodule Spectre.Definition do
   @spec for_scope(module(), scope()) :: {:ok, t()} | {:error, term()}
   def for_scope(agent, :agent), do: fetch(agent)
 
-  def for_scope(agent, {:skill, mount_id}) do
+  def for_scope(agent, {:activity_mount, mount_id}) do
     with {:ok, agent_definition} <- fetch(agent),
-         %Mount{} = mount <- Enum.find(agent_definition.skills, &(&1.id == mount_id)),
+         %Mount{} = mount <- Enum.find(agent_definition.activity_mounts, &(&1.id == mount_id)),
          {:ok, definition} <- fetch(mount.module) do
       {:ok, definition}
     else
-      nil -> {:error, {:unknown_skill_mount, agent, mount_id}}
+      nil -> {:error, {:unknown_activity_mount, agent, mount_id}}
       {:error, _reason} = error -> error
     end
   end
@@ -229,7 +231,7 @@ defmodule Spectre.Definition do
   end
 
   @doc """
-  Returns Agent injections followed by the active Skill injections.
+  Returns Agent injections followed by the active Activity injections.
 
   Scope-specific ordering is handled later by `Spectre.Prompt.Plan`; this
   function only selects definitions participating in the current route.
@@ -237,13 +239,13 @@ defmodule Spectre.Definition do
   @spec injections(module(), scope()) :: [term()]
   def injections(agent, :agent), do: materialize_injections(fetch!(agent).injections, :agent)
 
-  def injections(agent, {:skill, _mount_id} = scope) do
+  def injections(agent, {:activity_mount, _mount_id} = scope) do
     materialize_injections(fetch!(agent).injections, :agent) ++
       materialize_injections(for_scope!(agent, scope).injections, scope)
   end
 
   @doc """
-  Returns every protection visible to an Agent with Skill action bindings and
+  Returns every protection visible to an Agent with Activity action bindings and
   scoped policy references applied.
   """
   @spec protections(module()) :: [map()]
@@ -253,7 +255,7 @@ defmodule Spectre.Definition do
     own = Enum.map(definition.protections, &materialize_protection(&1, :agent, %{}))
 
     mounted =
-      Enum.flat_map(definition.skills, fn mount ->
+      Enum.flat_map(definition.activity_mounts, fn mount ->
         scope = Mount.scope(mount)
 
         mount.module
@@ -268,7 +270,7 @@ defmodule Spectre.Definition do
   @doc """
   Returns the Agent's pre-execution action guards after logical binding.
 
-  Guards are Agent-owned infrastructure: Skills cannot contribute them.
+  Guards are Agent-owned infrastructure: Activity mounts cannot contribute them.
   """
   @spec before_actions(module()) :: [map()]
   def before_actions(agent) do
@@ -281,7 +283,7 @@ defmodule Spectre.Definition do
   end
 
   @doc """
-  Returns every Agent and mounted-Skill action hook after logical binding.
+  Returns every Agent and mounted-Activity action hook after logical binding.
   """
   @spec after_actions(module()) :: [map()]
   def after_actions(agent) do
@@ -294,13 +296,13 @@ defmodule Spectre.Definition do
       )
 
     mounted =
-      Enum.flat_map(definition.skills, fn mount ->
-        skill = fetch!(mount.module)
+      Enum.flat_map(definition.activity_mounts, fn mount ->
+        activity_mount = fetch!(mount.module)
         scope = Mount.scope(mount)
 
         Enum.map(
-          skill.after_actions,
-          &materialize_action_hook(&1, skill.owner, scope, mount.bindings)
+          activity_mount.after_actions,
+          &materialize_action_hook(&1, activity_mount.owner, scope, mount.bindings)
         )
       end)
 
@@ -310,15 +312,15 @@ defmodule Spectre.Definition do
   @doc """
   Resolves a policy reference to its definition and owning scope.
 
-  Legacy atom references resolve in Agent scope. Skill policy references are
-  represented as `{{:skill, mount_id}, policy_name}`.
+  Legacy atom references resolve in Agent scope. Activity policy references are
+  represented as `{{:activity_mount, mount_id}, policy_name}`.
   """
   @spec policy(module(), term()) :: {:ok, map(), scope()} | {:error, term()}
   def policy(agent, name) when is_atom(name) do
     find_policy(agent, :agent, name)
   end
 
-  def policy(agent, {{:skill, _mount_id} = scope, name}) when is_atom(name) do
+  def policy(agent, {{:activity_mount, _mount_id} = scope, name}) when is_atom(name) do
     find_policy(agent, scope, name)
   end
 
@@ -329,21 +331,21 @@ defmodule Spectre.Definition do
   """
   @spec policy_ref(scope(), atom()) :: atom() | {scope(), atom()}
   def policy_ref(:agent, name) when is_atom(name), do: name
-  def policy_ref({:skill, _mount_id} = scope, name) when is_atom(name), do: {scope, name}
+  def policy_ref({:activity_mount, _mount_id} = scope, name) when is_atom(name), do: {scope, name}
 
   @doc """
   Returns the local policy name from a scoped reference.
   """
   @spec policy_name(term()) :: atom() | nil
   def policy_name(name) when is_atom(name), do: name
-  def policy_name({{:skill, _mount_id}, name}) when is_atom(name), do: name
+  def policy_name({{:activity_mount, _mount_id}, name}) when is_atom(name), do: name
   def policy_name(_reference), do: nil
 
   @doc """
   Returns the scope carried by a policy reference.
   """
   @spec policy_scope(term()) :: scope()
-  def policy_scope({{:skill, _mount_id} = scope, name}) when is_atom(name), do: scope
+  def policy_scope({{:activity_mount, _mount_id} = scope, name}) when is_atom(name), do: scope
   def policy_scope(_reference), do: :agent
 
   @doc """
@@ -352,10 +354,10 @@ defmodule Spectre.Definition do
   @spec mount(module(), scope()) :: Mount.t() | nil
   def mount(_agent, :agent), do: nil
 
-  def mount(agent, {:skill, mount_id}) do
+  def mount(agent, {:activity_mount, mount_id}) do
     agent
     |> fetch!()
-    |> Map.fetch!(:skills)
+    |> Map.fetch!(:activity_mounts)
     |> Enum.find(&(&1.id == mount_id))
   end
 

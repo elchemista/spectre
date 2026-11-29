@@ -17,7 +17,7 @@ A local registry is not a distributed placement or ownership protocol. The host
 must ensure exclusive ownership of each durable namespace and provide fencing
 appropriate to its database and deployment topology. Independent agents require
 distinct identities, Domains and checkpoint namespaces. A Root shares its
-GAM Domain with its mounted Skills and started Activities.
+GAM Domain with its mounted Activities and started Activities.
 
 A supervised replacement Root can reattach to the live Managed GAM owner on the
 same node. `gam: [shutdown_timeout: milliseconds]` bounds that owner's wait
@@ -53,9 +53,9 @@ existing namespace with changed identity or operation policy. Upgrading database
 projection schemas requires an application migration; selecting Ledger does not
 convert an old disk history.
 
-When upgrading a compiled 0.4.0 Server, rehearse the checkpoint migrator
-against a backup. Drain running effects and verify the expected old and new
-definition fingerprints. [Upgrade a durable AgentServer](INSTALLATION.md#upgrading-a-durable-agentserver).
+When upgrading to 0.5.0, drain running effects and rehearse recovery against a
+backup. Check the Root definition fingerprint and exercise each persisted
+mount. A legacy-only mount key produces an explicit incompatibility error. [Upgrade a durable AgentServer](INSTALLATION.md#upgrading-a-durable-agentserver).
 
 ## Handle database loss explicitly
 
@@ -139,6 +139,6 @@ pins, then rehearse backup/restore and ambiguous-effect reconciliation using the
 production adapters. [Testing](TESTING.md) and [Release checks](RELEASE_0_4.md)
 list the commands and handoff.
 
-Retained Instance/Run deployments have different checkpoint, receipt, ownership
+Older Instance/Run deployments have different checkpoint, receipt, ownership
 and erasure contracts. Use the [compatibility reference](COMPATIBILITY.md) for
 those runbooks rather than applying them to a Server checkpoint.

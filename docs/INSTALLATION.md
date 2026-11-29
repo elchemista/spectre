@@ -1,59 +1,71 @@
 # Installation
 
-Spectre requires Elixir `~> 1.19`. Vettore is a required dependency. JSON uses
+Spectre requires Elixir `~> 1.19` and installs Vettore and ExGAM automatically. JSON uses
 Elixir's standard `JSON` module; applications using Jason directly must declare
 Jason themselves.
 
-Mounting a process-based Skill reuses the root AgentServer's Stack resources and
+Mounting a process-based Activity reuses the root AgentServer's Stack resources and
 automatic GAM Domain. Install packages once in the selected Stack, select that
 Stack with `use Spectre.Server, tools: MyApp.AI` in each callback module, and
-declare the mount's permitted `governed:` operations. Each Skill has its own
+declare the mount's permitted `governed:` operations. Each Activity has its own
 runtime state and checkpoint; no second GAM installation, Domain or Host is
-required. See [Skills](SKILLS.md).
+required. See [mounted Activities](ACTIVITY_MOUNTS.md).
 
 For the first conversation you can omit `stack:` on the Agent and `tools:` on the Server. Add them when the application installs a package. [Integrate your own Elixir library](CUSTOM_STACK_TOOLS.md).
 
 ## Dependencies
 
-Add Spectre to your application's dependencies. If you are upgrading from 0.3,
-follow [Migration](MIGRATING_TO_0_4.md) for the changes to Agents, Servers and tools.
+Use this constraint for a packaged 0.5.0 dependency, or select the source branch
+below to run that revision. [Migration](MIGRATING_TO_0_4.md) covers existing applications.
 
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.4.1"}
+    {:spectre, "~> 0.5.0"}
   ]
 end
 ```
 
-Companion libraries are optional: add only the packages your Stack installs,
-using their Spectre 0.4-compatible versions. See [Stack tools](STACK_TOOLS.md)
-and the package's own installation guide. Commit `mix.lock` to keep dependency
-versions reproducible.
+Add the companion packages your Stack installs. Check that each package's
+declared Spectre constraint includes `0.5.0`. Commit `mix.lock` to keep
+dependency versions reproducible.
+[Stack tools](STACK_TOOLS.md) and each package's installation guide cover configuration.
 
 ## Upgrading a durable AgentServer
 
-Spectre 0.4.1 can read 0.4.0 checkpoints. Recompiling a Server with the 0.4.1
-macros changes its compiled definition fingerprint, so opening a checkpoint
-from the old definition requires the application's `checkpoint_migrator:`
-at startup. Drain in-flight effects, back up the stores and test recovery
-against a copy before switching production. The migrator verifies that the
-saved application state and continuations are compatible with the new code
-and returns the validated projection. Governed commands still follow their
-original GAM recovery rules.
-[Checkpoint migration](AGENT_SERVER.md#checkpoints-and-reconciliation).
+Rehearse the upgrade on a copy of the coordination and GAM stores. The Root
+checks its definition fingerprint. A compatible application-level change can
+use `checkpoint_migrator:`. A 0.4.1 mounted checkpoint stored only under its
+old key produces `:incompatible_0_4_1_mount_checkpoint` before a new mount
+checkpoint is written. For existing mounted work, resolve pending effects in
+the originating version before starting a fresh session. [Migration and recovery errors](MIGRATING_TO_0_4.md#opening-existing-data).
+
+## Upgrading GAM to ExGAM
+
+Spectre depends on `{:ex_gam, "~> 0.1.0"}` and manages the Domain for the
+AgentServer. Applications submit, revoke and resolve Duties through
+`Spectre.GAM`. A storage integration uses `Spectre.Server.Store` for the host
+contract, `Spectre.GAM.History` for canonical history, `Spectre.GAM.Projection`
+for stored rows and `Spectre.GAM.Value` for canonical encoding and digests.
+
+Stop the old Domain writer before reopening shared history. Keep the Domain
+reference, storage options and authority configuration. On cold startup the
+engine verifies the canonical ledger and rebuilds derived projection rows.
+Use `Spectre.GAM.Projection.load_event/0` for projection-load telemetry.
+[Storage contracts](DOMAIN_STORAGE.md) · [GAM in Spectre](GAM.md).
 
 ## Install from Git
 
-To depend on source instead, select an exact reviewed commit:
+To try the 0.5.0 branch, use `{:spectre, github: "elchemista/spectre", branch: "0.5.0"}`.
+For a reproducible source dependency, select a reviewed commit:
 
 ```elixir
 {:spectre, github: "elchemista/spectre", ref: "COMMIT_SHA"}
 ```
 
-Replace `COMMIT_SHA` with the commit you reviewed. The standalone
-[demo manifest](https://github.com/elchemista/demo_spectre/blob/main/spectre.lock.exs)
-pins a complete tested set of core and all nine companion packages.
+Replace `COMMIT_SHA` with the commit you reviewed. The standalone demo keeps
+its tested Core and companion revisions in its own
+[0.4.2 branch manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
 
 ```sh
 mix deps.get

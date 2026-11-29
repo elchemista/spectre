@@ -168,15 +168,11 @@ end
 defmodule SpectreInferenceStreamAdapterFailureContractTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Inference.BudgetSnapshot
   alias Spectre.Inference.Descriptor
   alias Spectre.Inference.ProviderEvent
   alias Spectre.Inference.ProviderProtocol
   alias Spectre.Inference.StreamAdapter
   alias Spectre.Inference.StreamAdapter.Conformance
-  alias Spectre.Inference.StreamCapacity
-  alias Spectre.Inference.StreamCheckpoint
-  alias Spectre.Inference.Usage
   alias Spectre.Prompt.Plan
 
   @adapter SpectreInferenceStreamAdapterFailureContractTest.FixtureAdapter
@@ -712,138 +708,6 @@ defmodule SpectreInferenceStreamAdapterFailureContractTest do
     end)
   end
 
-  test "stream checkpoints reject invalid bounds and corrupt restored usage" do
-    assert {:ok, empty} = StreamCheckpoint.new(nil, nil)
-    refute StreamCheckpoint.meaningful?(empty)
-
-    assert {:error, {:invalid_stream_checkpoint_max_bytes, 0}} =
-             StreamCheckpoint.new(nil, nil, max_bytes: 0)
-
-    corrupt = %{empty | usage: %URI{}}
-    assert {:error, :invalid_stream_checkpoint_usage} = StreamCheckpoint.validate(corrupt)
-  end
-
-  test "budget snapshots normalize portable limits and enforce immutable deadlines" do
-    snapshot =
-      BudgetSnapshot.new(
-        inference_id: "inference",
-        attempt_id: "attempt",
-        deadline_at: 20,
-        remaining: %{
-          "input_tokens" => 2,
-          "output_tokens" => 3,
-          "total_tokens" => 5,
-          "cost" => 1.5,
-          "duration_ms" => 10
-        },
-        reserved: %Usage{input_tokens: 1},
-        pricing_ref: "pricing:v1",
-        estimation_policy: :provider
-      )
-
-    assert :ok = BudgetSnapshot.exceeded(snapshot, input_tokens: 2, output_tokens: 3)
-    assert {:error, :input_tokens} = BudgetSnapshot.exceeded(snapshot, input_tokens: 3)
-    refute BudgetSnapshot.deadline_exceeded?(snapshot, 19)
-    assert BudgetSnapshot.deadline_exceeded?(snapshot, 20)
-
-    no_deadline = BudgetSnapshot.new(inference_id: "i", attempt_id: "a")
-    refute BudgetSnapshot.deadline_exceeded?(no_deadline, 1_000)
-
-    invalid = [
-      [inference_id: "", attempt_id: "a"],
-      [inference_id: "i", attempt_id: "", deadline_at: 1],
-      [inference_id: "i", attempt_id: "a", deadline_at: -1],
-      [inference_id: "i", attempt_id: "a", remaining: [bad: -1]],
-      [inference_id: "i", attempt_id: "a", remaining: [:not_keyword]],
-      [inference_id: "i", attempt_id: "a", remaining: %{"unknown" => 1}],
-      [inference_id: "i", attempt_id: "a", remaining: %{cost: 1}],
-      [inference_id: "i", attempt_id: "a", pricing_ref: ""],
-      [inference_id: "i", attempt_id: "a", estimation_policy: :guess]
-    ]
-
-    Enum.each(invalid, fn opts ->
-      assert_raise ArgumentError, ~r/invalid budget snapshot/, fn ->
-        BudgetSnapshot.new(opts)
-      end
-    end)
-  end
-
-  test "stream capacity reservations are bounded, transferable, replaceable, and owner-monitored" do
-    assert {:error, {:already_started, _pid}} = StreamCapacity.start_link()
-
-    default_id = {:default_capacity, System.unique_integer([:positive, :monotonic])}
-    successor_id = {:default_capacity_successor, elem(default_id, 1)}
-    assert :ok = StreamCapacity.reserve(default_id)
-    assert :ok = StreamCapacity.transfer(default_id, self())
-    assert :ok = StreamCapacity.replace(default_id, successor_id, self())
-    assert :ok = StreamCapacity.release(successor_id)
-
-    server = start_supervised!({StreamCapacity, name: nil, limit: 2})
-    owner_one = spawn(fn -> Process.sleep(:infinity) end)
-    owner_two = spawn(fn -> Process.sleep(:infinity) end)
-    owner_three = spawn(fn -> Process.sleep(:infinity) end)
-
-    on_exit(fn ->
-      Enum.each([owner_one, owner_two, owner_three], fn pid ->
-        if Process.alive?(pid), do: Process.exit(pid, :kill)
-      end)
-    end)
-
-    assert :ok = StreamCapacity.reserve(:one, owner_one, server)
-    assert :ok = StreamCapacity.reserve(:one, owner_one, server)
-
-    assert {:error, :stream_capacity_reservation_conflict} =
-             StreamCapacity.reserve(:one, owner_two, server)
-
-    assert :ok = StreamCapacity.reserve(:two, owner_two, server)
-
-    assert {:error, :stream_node_capacity_exhausted} =
-             StreamCapacity.reserve(:three, owner_three, server)
-
-    assert %{active: 2, limit: 2} = StreamCapacity.status(server)
-    assert :ok = StreamCapacity.transfer(:one, owner_three, server)
-
-    assert {:error, :unknown_stream_capacity_reservation} =
-             StreamCapacity.transfer(:unknown, owner_one, server)
-
-    assert :ok = StreamCapacity.replace(:one, :successor, owner_three, server)
-    assert :ok = StreamCapacity.replace(:successor, :successor, owner_three, server)
-
-    assert {:error, :stream_capacity_reservation_conflict} =
-             StreamCapacity.replace(:successor, :two, owner_three, server)
-
-    assert {:error, :unknown_stream_capacity_reservation} =
-             StreamCapacity.replace(:unknown, :unused, owner_three, server)
-
-    assert :ok = StreamCapacity.release(:successor, server)
-    assert :ok = StreamCapacity.release(:successor, server)
-    send(server, :unrelated)
-
-    Process.exit(owner_two, :kill)
-    assert_eventually(fn -> StreamCapacity.status(server).active == 0 end)
-
-    stale_owner = spawn(fn -> Process.sleep(:infinity) end)
-    assert :ok = StreamCapacity.reserve(:stale_owner, stale_owner, server)
-    stale_state = :sys.get_state(server)
-    Process.exit(stale_owner, :kill)
-    assert_eventually(fn -> not Process.alive?(stale_owner) end)
-
-    assert {:reply, :ok, reclaimed} =
-             StreamCapacity.handle_call(
-               {:reserve, :stale_owner, self()},
-               {self(), make_ref()},
-               stale_state
-             )
-
-    assert reclaimed.reservations[:stale_owner].owner == self()
-
-    assert {:noreply, ^reclaimed} =
-             StreamCapacity.handle_info(
-               {:DOWN, make_ref(), :process, self(), :unrelated},
-               reclaimed
-             )
-  end
-
   defp validate(opts), do: StreamAdapter.validate(@adapter, nil, opts)
 
   defp run_with(opts) do
@@ -876,17 +740,4 @@ defmodule SpectreInferenceStreamAdapterFailureContractTest do
       constraints: %Spectre.Inference.Constraints{}
     }
   end
-
-  defp assert_eventually(fun, attempts \\ 100)
-
-  defp assert_eventually(fun, attempts) when attempts > 0 do
-    if fun.() do
-      :ok
-    else
-      Process.sleep(10)
-      assert_eventually(fun, attempts - 1)
-    end
-  end
-
-  defp assert_eventually(_fun, 0), do: flunk("condition did not become true")
 end

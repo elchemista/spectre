@@ -3,22 +3,22 @@ defmodule Spectre.Server.GAM.Managed do
   Standard AgentServer integration with the existing GAM kernel.
 
   Its authenticated Scope stays private. The trusted application configuration
-  declares authority for its represented principal; Agent, Skill and external
+  declares authority for its represented principal; Agent, Activity and external
   actor provenance is recorded separately. The runtime owns the GAM protocol.
 
-  Mounted Skill runtimes reuse this root-owned integration and its one Domain;
+  Mounted Activity runtimes reuse this root-owned integration and its one Domain;
   they do not bootstrap another kernel or copy the authority ledger. Local
   checkpoints and pending intentions remain isolated, and mount restrictions
   cannot widen the root's configured operation authority.
   """
   use GenServer
-  alias Spectre.GAM
-  alias Spectre.GAM.Canonical.Value
+  alias ExGAM, as: GAM
+  alias ExGAM.Canonical.Value
   alias Spectre.Server.GAM, as: Bridge
   alias Spectre.Server.GAM.Invocation
   alias Spectre.Server.GAM.Managed.{Binding, Bootstrap, Gate, Reviewer}
   alias Spectre.Server.GAM.Managed.Identity, as: ManagedIdentity
-  alias Spectre.GAM.Domain.Recovery.Policy, as: RecoveryPolicy
+  alias ExGAM.Domain.Recovery.Policy, as: RecoveryPolicy
   alias Spectre.Server.{Activities, Session, TaskGuard}
 
   @typedoc false
@@ -92,6 +92,9 @@ defmodule Spectre.Server.GAM.Managed do
   @doc false
   @spec confirm_attachment(pid()) :: :ok | {:error, atom()}
   def confirm_attachment(server), do: GenServer.call(server, :confirm_attachment)
+
+  @doc false
+  def mount_owner(server, root_control), do: GenServer.call(server, {:mount_owner, root_control})
 
   @doc false
   @spec activity_owner(pid(), :existing | :start) ::
@@ -170,7 +173,23 @@ defmodule Spectre.Server.GAM.Managed do
 
   @doc false
   @spec diagnostics(pid(), keyword(), pid()) :: {:ok, map()} | {:error, term()}
-  def diagnostics(server, opts, caller), do: GenServer.call(server, {:diagnostics, opts, caller})
+  def diagnostics(server, opts, caller) do
+    case GenServer.call(server, {:diagnostics, opts, caller}) do
+      {:ok, %{records: records} = page} ->
+        {:ok, %{page | records: Enum.map(records, &activity_record/1)}}
+
+      result ->
+        result
+    end
+  end
+
+  defp activity_record(%{event: :spectre_skill_invocation} = record),
+    do:
+      record
+      |> Map.delete(:skill)
+      |> Map.merge(%{activity_mount: record[:skill], event: :spectre_activity_mount_invocation})
+
+  defp activity_record(record), do: Map.delete(record, :skill)
 
   @doc false
   @spec subscribe(pid(), pid()) :: :ok | {:error, atom()}
@@ -414,9 +433,27 @@ defmodule Spectre.Server.GAM.Managed do
       when request != :close and request != :info and request != :runtime_checkpoint,
       do: {:reply, {:error, {:gam_storage_unavailable, reason}}, state}
 
+  def handle_call({:mount_owner, control}, _, state) do
+    if is_reference(control) and control == state.options[:runtime_control] and not state.closing do
+      {result, state} = obtain_activity_owner(state, :start)
+      {:reply, result, state}
+    else
+      {:reply, {:error, :untrusted_activity_transport}, state}
+    end
+  end
+
   def handle_call({:activity_owner, mode}, {caller, _}, state) when mode in [:existing, :start] do
     if caller == state.options[:runtime] and not state.closing and is_nil(state.reset_token) do
       {result, state} = obtain_activity_owner(state, mode)
+      {:reply, result, state}
+    else
+      {:reply, {:error, :untrusted_activity_transport}, state}
+    end
+  end
+
+  def handle_call(:effect_observer, {worker, _}, state) do
+    if match?(%{origin: :activity}, state.workers[worker]) do
+      {result, state} = obtain_activity_owner(state, :existing)
       {:reply, result, state}
     else
       {:reply, {:error, :untrusted_activity_transport}, state}
@@ -527,9 +564,9 @@ defmodule Spectre.Server.GAM.Managed do
       with %{effect: effect} <- entry,
            true <- act.consequence["effect_contract_ref"] == effect.contract_ref,
            identity when is_map(identity) <- act.consequence["execution_identity"],
-           true <- identity == canonical_identity(state.options[:identity]) do
-        frozen = Map.get(act.consequence, "execution_context", %{})
-
+           true <- identity == canonical_identity(state.options[:identity]),
+           frozen = Map.get(act.consequence, "execution_context", %{}),
+           :ok <- validate_execution_context(frozen) do
         options =
           Keyword.merge(
             Keyword.take(Keyword.get(state.options, :options, []), [:namespace]),
@@ -548,7 +585,7 @@ defmodule Spectre.Server.GAM.Managed do
           options: options,
           current_flow: frozen["current_flow"],
           current_scope: frozen["current_scope"],
-          skill: frozen["skill"]
+          activity_mount: frozen["activity_mount"]
         }
 
         context =
@@ -562,11 +599,18 @@ defmodule Spectre.Server.GAM.Managed do
 
         {:ok, effect, context}
       else
+        {:error, _} = error -> error
         _ -> {:error, :managed_execution_binding_mismatch}
       end
 
     {:reply, reply, state}
   end
+
+  defp validate_execution_context(%{"skill" => mount}) when not is_nil(mount),
+    do: {:error, :incompatible_0_4_1_mount_execution}
+
+  defp validate_execution_context(context) when is_map(context), do: :ok
+  defp validate_execution_context(_), do: {:error, :managed_execution_binding_mismatch}
 
   defp checkout(state, worker, origin, command_id) do
     # Ordinary proposal workers receive only their own scope and bridge
@@ -724,16 +768,16 @@ defmodule Spectre.Server.GAM.Managed do
     end
   end
 
+  def handle_info(
+        {:"ETS-TRANSFER", table, _previous, :activities},
+        %{activity_table: table} = state
+      ),
+      do: {:noreply, state}
+
   def handle_info({:EXIT, pid, reason}, state) do
     cond do
       match?({^pid, _}, state[:activity_owner]) ->
-        send(
-          state.options[:runtime],
-          {Spectre.Server.Runtime, state.options[:runtime_control], :activity_coordinator_down,
-           pid}
-        )
-
-        {:noreply, Map.delete(state, :activity_owner)}
+        {:noreply, replace_lost_coordinator(state)}
 
       pid == state.options[:runtime] and state.host_monitor ->
         {:noreply, state}
@@ -964,22 +1008,56 @@ defmodule Spectre.Server.GAM.Managed do
 
       {{:ok, {pid, control}}, state}
     else
-      obtain_activity_owner(Map.delete(state, :activity_owner), mode)
+      obtain_activity_owner(replace_lost_coordinator(state), mode)
     end
   end
 
   defp obtain_activity_owner(state, :existing), do: {{:ok, nil}, state}
 
   defp obtain_activity_owner(state, :start) do
-    control = make_ref()
+    control = Map.get_lazy(state, :activity_control, &make_ref/0)
     limit = Keyword.get(state.options[:options] || [], :max_activities, :infinity)
 
-    case Activities.start_link(managed: self(), activity_control: control, max_activities: limit) do
+    table =
+      Map.get_lazy(state, :activity_table, fn ->
+        :ets.new(:activities, [:private, :ordered_set, {:heir, self(), :activities}])
+      end)
+
+    state = Map.merge(state, %{activity_table: table, activity_control: control})
+
+    case Activities.start_link(
+           managed: self(),
+           activity_control: control,
+           max_activities: limit,
+           recovery: table
+         ) do
       {:ok, pid} ->
-        obtain_activity_owner(Map.put(state, :activity_owner, {pid, control}), :existing)
+        :ets.give_away(table, pid, :activities)
+
+        state = Map.put(state, :activity_owner, {pid, control})
+        obtain_activity_owner(state, :existing)
 
       {:error, _} = error ->
         {error, state}
+    end
+  end
+
+  defp replace_lost_coordinator(state) do
+    {previous, _} = state.activity_owner
+
+    send(
+      state.options[:runtime],
+      {Spectre.Server.Runtime, state.options[:runtime_control], :activity_coordinator_down,
+       previous}
+    )
+
+    state = Map.delete(state, :activity_owner)
+
+    if state.closing do
+      state
+    else
+      {_result, state} = obtain_activity_owner(state, :start)
+      state
     end
   end
 
@@ -1111,6 +1189,8 @@ defmodule Spectre.Server.GAM.Managed do
               :pending_attachment,
               :bootstrap_monitor,
               :reset_token,
+              :activity_control,
+              :activity_table,
               :activity_owner
             ])
           )
@@ -1152,17 +1232,31 @@ defmodule Spectre.Server.GAM.Managed do
     end
   end
 
-  defp replace_activity_storage(%{activity_owner: {pid, _old_control}} = state) do
-    control = make_ref()
-    :ok = Activities.replace_storage(pid, control)
-    %{state | activity_owner: {pid, control}}
-  catch
-    :exit, _ ->
-      Process.exit(pid, :kill)
-      Map.delete(state, :activity_owner)
-  end
+  defp replace_activity_storage(%{activity_owner: {pid, _}} = state),
+    do: replace_activity_storage(state, pid, make_ref())
 
   defp replace_activity_storage(state), do: state
+
+  defp replace_activity_storage(state, pid, control) do
+    replace_coordinator_generation(state, pid, control)
+  catch
+    :exit, _ ->
+      monitor = Process.monitor(pid)
+      Process.exit(pid, :kill)
+
+      receive do
+        {:DOWN, ^monitor, :process, ^pid, _} -> :ok
+      end
+
+      state = replace_lost_coordinator(state)
+      {replacement, _} = state.activity_owner
+      replace_coordinator_generation(state, replacement, control)
+  end
+
+  defp replace_coordinator_generation(state, pid, control) do
+    :ok = Activities.replace_storage(pid, control)
+    %{state | activity_owner: {pid, control}, activity_control: control}
+  end
 
   defp recovery_resources(state, :memory) do
     terminate(:storage_recovery, state)
@@ -1172,7 +1266,7 @@ defmodule Spectre.Server.GAM.Managed do
 
   defp recovery_resources(state, :retry) do
     # A local coordination Store belongs to the running Server, including its
-    # Skill checkpoints. Keep that owner while replacing the Domain resources.
+    # Activity checkpoints. Keep that owner while replacing the Domain resources.
     journal = unwrap_journal(state.journal)
     {_, pid} = journal
     retained = Enum.filter(state.owned, &(&1 == pid))
@@ -1389,7 +1483,10 @@ defmodule Spectre.Server.GAM.Managed do
            ) do
       try do
         result = invoke_bridge(function, args, context, opts, operation, state)
-        if observer = state[:effect_observer], do: Activities.settle_effect(observer, result)
+
+        if observer = state[:effect_observer],
+          do: settle_observed_effect(server, observer, result)
+
         result
       after
         GenServer.cast(server, {:checkin, self()})
@@ -1397,6 +1494,17 @@ defmodule Spectre.Server.GAM.Managed do
     else
       _ -> {:error, :managed_gam_not_running}
     end
+  end
+
+  defp settle_observed_effect(server, {owner, control} = observer, result) do
+    if Process.alive?(owner) do
+      Activities.settle_effect(observer, result)
+    else
+      with {:ok, {replacement, _}} <- GenServer.call(server, :effect_observer),
+           do: Activities.settle_effect({replacement, control}, result)
+    end
+  catch
+    :exit, _ -> :ok
   end
 
   defp effect_command(function, context)

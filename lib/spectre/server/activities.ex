@@ -3,7 +3,15 @@ defmodule Spectre.Server.Activities do
 
   use GenServer
 
-  alias Spectre.Server.{Checkpoint, Delivery, GAM.Managed, InputWait, Skills, TaskSupervisor}
+  alias Spectre.Server.{
+    Checkpoint,
+    Delivery,
+    GAM.Managed,
+    InputWait,
+    ActivityMounts,
+    TaskSupervisor
+  }
+
   alias Spectre.Server.Registry, as: ServerRegistry
 
   @default_terminal_limit 256
@@ -29,7 +37,8 @@ defmodule Spectre.Server.Activities do
         :terminal_limit,
         :max_activities,
         :managed,
-        :activity_control
+        :activity_control,
+        :recovery
       ])
 
     GenServer.start_link(__MODULE__, settings, opts)
@@ -41,6 +50,21 @@ defmodule Spectre.Server.Activities do
   catch
     :exit, _ -> {:error, :activity_start_outcome_unknown}
   end
+
+  @doc false
+  def attach_mount(owner, token, key, activity, pid, registration),
+    do:
+      GenServer.call(
+        owner,
+        {:attach_mount, token, key, activity.ref, activity.output_token, pid, registration}
+      )
+
+  @doc false
+  def mount_held?(owner, key), do: GenServer.call(owner, {:mount_held?, key})
+
+  @doc false
+  def restart_spec(owner, token, ref, parent),
+    do: GenServer.call(owner, {:restart_spec, token, ref, parent})
 
   @spec reserve(pid(), term(), child(), keyword()) :: {:ok, ref()} | {:error, term()}
   def reserve(owner, command_id, child, opts \\ []),
@@ -226,11 +250,14 @@ defmodule Spectre.Server.Activities do
          control: make_ref(),
          commands: %{},
          entries: %{},
+         recovery: opts[:recovery],
+         held_mounts: %{},
          retryable: %{},
          launches: %{},
          children: %{},
          terminal: :queue.new(),
          terminal_count: 0,
+         archived_count: 0,
          terminal_limit: limit,
          max_activities: Keyword.get(opts, :max_activities, :infinity),
          managed: opts[:managed],
@@ -255,6 +282,49 @@ defmodule Spectre.Server.Activities do
   end
 
   @impl true
+  def handle_call(
+        {:attach_mount, token, key, ref, output, pid, registration},
+        _,
+        %{activity_control: token} = state
+      )
+      when is_reference(token) do
+    if name_busy?(state, key) or not retry_available?(state, registration[:retry_of]) do
+      {:reply, {:error, :already_running}, state}
+    else
+      opts = Keyword.merge(registration, as: key, type: {:mount, key})
+
+      {:reply, {:ok, ^ref}, state} =
+        reserve_available(state, registration[:command_id] || ref, nil, opts, ref)
+
+      state = if registration[:restart], do: hold_mount(state, key, ref), else: state
+      state = put_in(state.entries[ref].attempt, {output, nil, nil})
+      {:reply, :ok, adopt(state, ref, {:ok, pid})}
+    end
+  end
+
+  def handle_call({:attach_mount, _, _, _, _, _, _}, _, state),
+    do: {:reply, {:error, :untrusted_activity_transport}, state}
+
+  def handle_call({:mount_held?, key}, _, state),
+    do: {:reply, Map.has_key?(state.held_mounts, key), state}
+
+  def handle_call({:restart_spec, token, ref, parent}, _, %{activity_control: token} = state)
+      when is_reference(token) do
+    case state.entries[ref] do
+      %{parent: ^parent, status: :failed, restarted_as: nil, restart: {_, _, _} = spec} ->
+        {:reply, {:ok, spec}, state}
+
+      %{parent: ^parent} ->
+        {:reply, {:error, :activity_not_restartable}, state}
+
+      _ ->
+        {:reply, {:error, :unknown_activity}, state}
+    end
+  end
+
+  def handle_call({:restart_spec, _, _, _}, _, state),
+    do: {:reply, {:error, :unknown_activity}, state}
+
   def handle_call({:start, command_id, child, opts}, from, state) do
     case handle_call({:reserve, command_id, child, opts}, from, state) do
       {:reply, {:ok, ref}, state} -> handle_call({:resume, ref}, from, state)
@@ -312,7 +382,7 @@ defmodule Spectre.Server.Activities do
          {pid, activity_revision} <- input_recipient(state, ref, {id, revision}) do
       deliver_input(state, ref, pid, activity_revision, {id, revision}, input)
     else
-      _ -> {:reply, :unmatched, %{state | input_focus: nil}}
+      _ -> {:reply, :unmatched, set_input_focus(state, nil)}
     end
   end
 
@@ -432,7 +502,7 @@ defmodule Spectre.Server.Activities do
         {:ack, pid, control, id},
         %{root: pid, root_control: control, delivery: {id, _, _}} = state
       ),
-      do: {:noreply, deliver_next(%{state | delivery: nil})}
+      do: {:noreply, acknowledge_delivery(state, id)}
 
   def handle_cast({:ack, _, _, _}, state), do: {:noreply, state}
 
@@ -464,6 +534,14 @@ defmodule Spectre.Server.Activities do
 
   @impl true
   def handle_info(
+        {:"ETS-TRANSFER", table, managed, :activities},
+        %{recovery: table, managed: managed} = state
+      )
+      when is_reference(table) and is_pid(managed) do
+    {:noreply, restore_session(state)}
+  end
+
+  def handle_info(
         {__MODULE__, token, :bind_root, pid, control},
         %{activity_control: token} = state
       )
@@ -491,7 +569,7 @@ defmodule Spectre.Server.Activities do
 
   def handle_info({:retry_control, %{ref: ref, id: id} = request}, state) do
     case state.entries[ref] do
-      %{transition: ^id} = entry -> {:noreply, fence_async(state, entry, request)}
+      %{transition: ^id} -> {:noreply, fence_async(state, request)}
       _ -> {:noreply, state}
     end
   end
@@ -526,6 +604,7 @@ defmodule Spectre.Server.Activities do
       when is_map_key(state.children, monitor) do
     {{ref, checkpoint}, children} = Map.pop(state.children, monitor)
     state = %{state | children: children} |> finish_child(ref, reason)
+    if checkpoint, do: record(state, {{:checkpoint, ref}, checkpoint})
     state = put_in(state.retired_checkpoints[ref], checkpoint)
     {:noreply, retire_settled_checkpoint(state, ref)}
   end
@@ -575,6 +654,7 @@ defmodule Spectre.Server.Activities do
           monitor: Process.monitor(worker)
         }
 
+        record(state, {{:worker, worker}, work})
         put_in(state.effect_workers[worker], work)
     end
   end
@@ -582,7 +662,9 @@ defmodule Spectre.Server.Activities do
   defp settle_effect_worker(state, worker, work, result) do
     Process.demonitor(work.monitor, [:flush])
     state = %{state | effect_workers: Map.delete(state.effect_workers, worker)}
-    state |> record_effect(work, result) |> retire_settled_checkpoint(work.ref)
+    state = record_effect(state, work, result)
+    erase(state, {:worker, worker})
+    retire_settled_checkpoint(state, work.ref)
   end
 
   defp record_effect(state, work, {:governed, data} = result) do
@@ -614,24 +696,22 @@ defmodule Spectre.Server.Activities do
     enqueue_event(state, id, identity, {:effect, result})
   end
 
-  defp retain_effect(state, work),
-    do:
-      update_in(
-        state.unconfirmed_effects,
-        &Map.update(&1, work.ref, MapSet.new([work.id]), fn ids -> MapSet.put(ids, work.id) end)
-      )
+  defp retain_effect(state, work) do
+    ids = Map.get(state.unconfirmed_effects, work.ref, MapSet.new()) |> MapSet.put(work.id)
+    record(state, {{:unconfirmed, work.ref}, ids})
+    put_in(state.unconfirmed_effects[work.ref], ids)
+  end
 
   defp resolve_effect(state, work) do
-    case state.unconfirmed_effects[work.ref] do
-      nil ->
-        state
+    remaining =
+      Map.get(state.unconfirmed_effects, work.ref, MapSet.new()) |> MapSet.delete(work.id)
 
-      ids ->
-        remaining = MapSet.delete(ids, work.id)
-
-        if MapSet.size(remaining) == 0,
-          do: %{state | unconfirmed_effects: Map.delete(state.unconfirmed_effects, work.ref)},
-          else: put_in(state.unconfirmed_effects[work.ref], remaining)
+    if MapSet.size(remaining) == 0 do
+      erase(state, {:unconfirmed, work.ref})
+      %{state | unconfirmed_effects: Map.delete(state.unconfirmed_effects, work.ref)}
+    else
+      record(state, {{:unconfirmed, work.ref}, remaining})
+      put_in(state.unconfirmed_effects[work.ref], remaining)
     end
   end
 
@@ -642,6 +722,8 @@ defmodule Spectre.Server.Activities do
       {checkpoint, checkpoints} = Map.pop(state.retired_checkpoints, ref)
       {unconfirmed, remaining} = Map.pop(state.unconfirmed_effects, ref)
       retire_checkpoint(checkpoint, unconfirmed)
+      erase(state, {:checkpoint, ref})
+      erase(state, {:unconfirmed, ref})
 
       %{state | retired_checkpoints: checkpoints, unconfirmed_effects: remaining}
     else
@@ -673,6 +755,10 @@ defmodule Spectre.Server.Activities do
 
     state =
       Enum.reduce(state.entries, state, fn
+        {ref, %{type: {:mount, _}, status: :running, pid: pid}}, acc when is_pid(pid) ->
+          send(pid, {__MODULE__, state.activity_control, :storage_generation, ref, control})
+          acc
+
         {ref, %{status: status}}, acc when status in [:starting, :reserved, :running] ->
           fail(acc, ref, :gam_storage_recovered)
 
@@ -692,6 +778,17 @@ defmodule Spectre.Server.Activities do
   end
 
   defp reserve_new(state, command_id, child, opts) do
+    if retry_available?(state, opts[:retry_of]),
+      do: reserve_execution(state, command_id, child, opts),
+      else: {:reply, {:error, :activity_not_restartable}, state}
+  end
+
+  defp retry_available?(_state, nil), do: true
+
+  defp retry_available?(state, ref),
+    do: match?(%{status: :failed, restarted_as: nil, restart: {_, _, _}}, state.entries[ref])
+
+  defp reserve_execution(state, command_id, child, opts) do
     key = opts[:as]
 
     cond do
@@ -718,14 +815,17 @@ defmodule Spectre.Server.Activities do
   defp name_busy?(state, key),
     do: Enum.any?(state.entries, &live_key?(state, &1, key))
 
-  defp reserve_available(state, command_id, child, opts) do
-    ref = Spectre.Identity.uuid7()
-
+  defp reserve_available(state, command_id, child, opts, ref \\ Spectre.Identity.uuid7()) do
     entry = %{
       command_id: command_id,
       child: child,
       intent: intent(child, opts),
       key: opts[:as],
+      type: opts[:type],
+      label: opts[:label],
+      restart: opts[:restart],
+      restarted_as: nil,
+      retry_of: opts[:retry_of],
       parent: opts[:parent],
       status: :reserved,
       pid: nil,
@@ -738,6 +838,11 @@ defmodule Spectre.Server.Activities do
       transition: nil,
       last_control: nil
     }
+
+    state =
+      if previous = opts[:retry_of],
+        do: put_in(state.entries[previous].restarted_as, ref),
+        else: state
 
     state = put_in(state.commands[command_id], ref) |> update_live_children(entry.parent, 1)
     {:reply, {:ok, ref}, put_entry(state, ref, entry)}
@@ -760,6 +865,13 @@ defmodule Spectre.Server.Activities do
         :erlang.term_to_binary(Keyword.get(opts, :intent, child), [:deterministic])
       )
 
+  defp live_key?(
+         _state,
+         {_ref, %{key: key, type: {:mount, key}, status: :running, pid: pid}},
+         key
+       ),
+       do: is_pid(pid) and Process.alive?(pid)
+
   defp live_key?(state, {ref, entry}, key),
     do:
       entry.key == key and entry.status in [:reserved, :starting, :running] and
@@ -769,6 +881,10 @@ defmodule Spectre.Server.Activities do
     do: %{
       ref: ref,
       key: entry.key,
+      type: entry.type,
+      label: entry.label,
+      restartable: not is_nil(entry.restart) and is_nil(entry.restarted_as),
+      retry_of: entry.retry_of,
       parent: entry.parent,
       status: entry.status,
       revision: entry.revision
@@ -826,17 +942,26 @@ defmodule Spectre.Server.Activities do
   defp fenced?(command), do: command == :cancel or match?({:failed, _}, command)
 
   defp start_control(state, ref, entry, id, command, from) do
+    request = %{
+      ref: ref,
+      id: id,
+      revision: entry.revision,
+      command: command,
+      from: from,
+      retry_in: @initial_fence_retry
+    }
+
+    entry = Map.merge(entry, %{transition: id, control_request: %{request | from: []}})
+    state = put_entry(state, ref, entry)
+
     if is_pid(entry.pid),
       do: send(entry.pid, {__MODULE__, state.activity_control, :pause, entry.revision})
 
-    entry = %{entry | transition: id}
-    request = %{ref: ref, id: id, command: command, from: from, retry_in: @initial_fence_retry}
-    {:noreply, state |> put_entry(ref, entry) |> fence_async(entry, request)}
+    {:noreply, fence_async(state, request)}
   end
 
-  defp fence_async(state, entry, request) do
+  defp fence_async(state, request) do
     %{managed: managed, activity_control: control} = state
-    revision = entry.revision
 
     task =
       Task.Supervisor.async_nolink(TaskSupervisor, fn ->
@@ -844,7 +969,7 @@ defmodule Spectre.Server.Activities do
 
         Managed.fence_activity(managed, control, %{
           ref: request.ref,
-          revision: revision,
+          revision: request.revision,
           transition_id: request.id,
           kind: kind
         })
@@ -892,7 +1017,13 @@ defmodule Spectre.Server.Activities do
         state
 
       %{transition: ^id} = entry ->
-        put_entry(state, ref, %{entry | transition: nil, last_control: {id, reply}})
+        put_entry(
+          state,
+          ref,
+          entry
+          |> Map.delete(:control_request)
+          |> Map.merge(%{transition: nil, last_control: {id, reply}})
+        )
 
       _ ->
         state
@@ -933,6 +1064,12 @@ defmodule Spectre.Server.Activities do
     if is_pid(entry.pid),
       do: send(entry.pid, {__MODULE__, state.activity_control, :cancel, revision})
 
+    state =
+      case entry.type do
+        {:mount, key} -> hold_mount(state, key, ref)
+        _ -> state
+      end
+
     state = terminal(state, ref, entry, :cancelled, :cancelled)
     {{:ok, %{ref: ref, key: entry.key, status: :cancelled, revision: revision}}, state}
   end
@@ -952,22 +1089,32 @@ defmodule Spectre.Server.Activities do
     {error, terminal(state, ref, entry, :failed, {:failed, error})}
   end
 
+  defp report_entry(
+         state,
+         ref,
+         %{revision: rev, transition: nil} = entry,
+         {:message, rev, id, payload}
+       ) do
+    event = {:message, payload}
+
+    case entry.parent do
+      nil -> enqueue_event(state, id, public(ref, entry), event)
+      _parent -> emit_to_parent(state, ref, entry, event)
+    end
+  end
+
   defp report_entry(state, ref, entry, {:pending, presentation, show_ref}) do
     state = emit(state, ref, entry, {:pending, presentation})
 
-    %{
-      state
-      | presentations:
-          Map.put(state.presentations, presentation, %{
-            ref: ref,
-            revision: entry.revision,
-            show_ref: show_ref
-          })
-    }
+    binding = %{ref: ref, revision: entry.revision, show_ref: show_ref}
+    record(state, {{:presentation, presentation}, binding})
+    put_in(state.presentations[presentation], binding)
   end
 
-  defp report_entry(state, _ref, _entry, {:closed, presentation}),
-    do: %{state | presentations: Map.delete(state.presentations, presentation)}
+  defp report_entry(state, _ref, _entry, {:closed, presentation}) do
+    erase(state, {:presentation, presentation})
+    %{state | presentations: Map.delete(state.presentations, presentation)}
+  end
 
   defp report_entry(state, _ref, _entry, {:close_stale, show_ref}) do
     close_show(state, show_ref)
@@ -975,11 +1122,16 @@ defmodule Spectre.Server.Activities do
   end
 
   defp report_entry(state, ref, %{revision: revision} = entry, {:waiting_input, revision, wait}) do
-    focus = if wait.accept, do: {ref, wait.id}, else: state.input_focus
-    waits = Map.update(state.input_waits, ref, %{wait.id => wait}, &Map.put(&1, wait.id, wait))
+    if get_in(state.input_waits, [ref, wait.id]) == wait do
+      state
+    else
+      waits = Map.put(Map.get(state.input_waits, ref, %{}), wait.id, wait)
+      focus = if wait.accept, do: {ref, wait.id}, else: state.input_focus
 
-    %{state | input_waits: waits, input_focus: focus}
-    |> emit(ref, entry, {:waiting_input, InputWait.public(wait)})
+      state
+      |> set_input_waits(ref, waits, focus)
+      |> emit(ref, entry, {:waiting_input, InputWait.public(wait)})
+    end
   end
 
   defp report_entry(state, ref, _entry, {:closed_input, id}), do: clear_input(state, ref, id)
@@ -1023,12 +1175,39 @@ defmodule Spectre.Server.Activities do
     enqueue_event(state, Spectre.Identity.uuid7(), public(ref, entry), event)
   end
 
-  defp enqueue_event(state, id, identity, event) do
+  defp enqueue_event(state, id, identity, event, records \\ []) do
     message = {id, Map.put(identity, :event_id, id), event}
-    events = :queue.in(message, state.events)
-    events = if :queue.len(events) > @event_limit, do: :queue.drop(events), else: events
+
+    if reliable?(event) do
+      order = System.unique_integer([:monotonic])
+      record(state, [{{:event, id}, {order, message}} | records])
+    end
+
+    events = queue_event(state.events, message)
     deliver_next(%{state | events: events})
   end
+
+  defp acknowledge_delivery(state, id) do
+    {^id, _, event} = state.delivery
+    if reliable?(event), do: erase(state, {:event, id})
+    deliver_next(%{state | delivery: nil})
+  end
+
+  # Ordinary output may be dropped under load. A terminal result or governed
+  # outcome stays queued until its recipient acknowledges the delivery.
+  defp queue_event(queue, message) do
+    queue = :queue.in(message, queue)
+
+    if :queue.len(queue) > @event_limit do
+      :queue.delete_with(fn {_, _, event} -> not reliable?(event) end, queue)
+    else
+      queue
+    end
+  end
+
+  defp reliable?({status, _}) when status in [:failed, :completed, :effect], do: true
+  defp reliable?(:cancelled), do: true
+  defp reliable?(_), do: false
 
   defp resume_events(state) do
     deliver_next(%{state | delivery_paused: false})
@@ -1056,8 +1235,15 @@ defmodule Spectre.Server.Activities do
     if closed == [] do
       state
     else
-      Enum.each(closed, fn {_, data} -> close_show(state, data.show_ref) end)
-      retired = Map.put(state.retired_presentations, ref, Enum.map(closed, &elem(&1, 0)))
+      refs = Enum.map(closed, &elem(&1, 0))
+      record(state, {{:retired_presentations, ref}, refs})
+
+      Enum.each(closed, fn {presentation, data} ->
+        erase(state, {:presentation, presentation})
+        close_show(state, data.show_ref)
+      end)
+
+      retired = Map.put(state.retired_presentations, ref, refs)
       %{state | presentations: Map.new(open), retired_presentations: retired}
     end
   end
@@ -1070,7 +1256,7 @@ defmodule Spectre.Server.Activities do
   defp input_recipient(state, ref, {id, revision}) do
     with %{status: :running, transition: nil, pid: pid, revision: current} <- state.entries[ref],
          %{revision: ^revision} = wait <- get_in(state.input_waits, [ref, id]),
-         true <- is_pid(pid) and InputWait.live?(wait) do
+         true <- is_pid(pid) and Process.alive?(pid) and InputWait.live?(wait) do
       {pid, current}
     else
       _ -> nil
@@ -1084,18 +1270,32 @@ defmodule Spectre.Server.Activities do
 
   defp clear_input(state, ref) do
     focus = if match?({^ref, _}, state.input_focus), do: nil, else: state.input_focus
-    %{state | input_waits: Map.delete(state.input_waits, ref), input_focus: focus}
+    set_input_waits(state, ref, %{}, focus)
   end
 
   defp clear_input(state, ref, id) do
     waits = Map.delete(Map.get(state.input_waits, ref, %{}), id)
+    focus = if state.input_focus == {ref, id}, do: nil, else: state.input_focus
+    set_input_waits(state, ref, waits, focus)
+  end
+
+  defp set_input_waits(state, ref, waits, focus) do
+    state = set_input_focus(state, focus)
 
     if map_size(waits) == 0 do
-      clear_input(state, ref)
+      erase(state, {:waits, ref})
+      %{state | input_waits: Map.delete(state.input_waits, ref)}
     else
-      focus = if state.input_focus == {ref, id}, do: nil, else: state.input_focus
-      %{state | input_waits: Map.put(state.input_waits, ref, waits), input_focus: focus}
+      record(state, {{:waits, ref}, waits})
+      put_in(state.input_waits[ref], waits)
     end
+  end
+
+  defp set_input_focus(%{input_focus: focus} = state, focus), do: state
+
+  defp set_input_focus(state, focus) do
+    record(state, {:input_focus, focus})
+    %{state | input_focus: focus}
   end
 
   defp close_show(%{managed: managed, activity_control: control}, show) when is_binary(show),
@@ -1108,12 +1308,38 @@ defmodule Spectre.Server.Activities do
 
   defp terminal(state, ref, entry, status, event) do
     entry =
-      %{entry | status: status, pid: nil, attempt: nil, child: nil}
-      |> Map.drop([:child_delivery, :child_events, :live_children])
+      %{entry | status: status, pid: nil, restart: if(status == :failed, do: entry.restart)}
+      |> Map.drop([
+        :child_delivery,
+        :child_events,
+        :live_children,
+        :control_request,
+        :child,
+        :attempt,
+        :waiting,
+        :waiters,
+        :terminal_report,
+        :exit_reason,
+        :checkpoint
+      ])
+      |> Map.put(:terminated_at, System.unique_integer([:monotonic]))
+
+    state = release_child_capacity(state, ref, entry)
+    # Write the final state and its notice together before sending anything to the Root.
+    state =
+      if state.root || state.managed do
+        enqueue_event(
+          state,
+          Spectre.Identity.uuid7(),
+          public(ref, entry),
+          event,
+          execution_rows(state, ref, entry)
+        )
+      else
+        state
+      end
 
     state
-    |> release_child_capacity(ref, entry)
-    |> emit(ref, entry, event)
     |> emit_to_parent(ref, entry, event)
     |> clear_presentations(ref)
     |> clear_input(ref)
@@ -1133,11 +1359,10 @@ defmodule Spectre.Server.Activities do
     end
   end
 
-  # Allow one unacknowledged terminal event per parent runtime. The coordinator
-  # keeps the bounded backlog and discards it when the parent itself stops.
+  # Allow one unacknowledged event per parent. Queued child events belong to
+  # that parent execution and can be released when it stops.
   defp queue_child_event(%{child_delivery: _} = entry, _state, message) do
-    events = :queue.in(message, Map.get(entry, :child_events, :queue.new()))
-    events = if :queue.len(events) > @event_limit, do: :queue.drop(events), else: events
+    events = queue_event(Map.get(entry, :child_events, :queue.new()), message)
     Map.put(entry, :child_events, events)
   end
 
@@ -1242,9 +1467,8 @@ defmodule Spectre.Server.Activities do
             output_token: output_token
           })
 
-        opts
-        |> Keyword.put(:activity, binding)
-        |> Keyword.update(:checkpoint, nil, &Skills.checkpoint(&1, {:activity, ref}))
+        opts = Keyword.put(opts, :activity, binding)
+        Keyword.update(opts, :checkpoint, nil, &ActivityMounts.checkpoint(&1, {:activity, ref}))
     end
   end
 
@@ -1319,6 +1543,7 @@ defmodule Spectre.Server.Activities do
     monitor = Process.monitor(pid)
     entry = state.entries[ref]
     checkpoint = child_checkpoint(entry.child, ref)
+    entry = Map.put(entry, :checkpoint, checkpoint)
     result = {:ok, ref}
 
     state =
@@ -1347,7 +1572,7 @@ defmodule Spectre.Server.Activities do
   defp adopt(state, ref, :ignore), do: fail(state, ref, :activity_start_ignored)
 
   defp child_checkpoint({Spectre.Server.Runtime, opts}, ref),
-    do: Skills.checkpoint(opts[:checkpoint], {:activity, ref})
+    do: ActivityMounts.checkpoint(opts[:checkpoint], {:activity, ref})
 
   defp child_checkpoint(_child, _ref), do: nil
 
@@ -1416,25 +1641,47 @@ defmodule Spectre.Server.Activities do
   defp stop_waiting(nil), do: :ok
   defp stop_waiting(pid), do: Process.exit(pid, :kill)
 
-  defp remember_terminal(%{terminal_limit: :infinity} = state, ref, entry),
-    do: put_entry(%{state | terminal_count: state.terminal_count + 1}, ref, entry)
+  defp hold_mount(state, key, ref) do
+    previous = state.held_mounts[key]
+    state = %{state | held_mounts: Map.put(state.held_mounts, key, ref)}
 
-  # In-memory replay is available while the terminal record is retained.
-  # Keep the command index and its record in the same eviction step.
+    if previous && previous != ref && state.entries[previous],
+      do: archive_terminal(state, previous),
+      else: state
+  end
+
   defp remember_terminal(state, ref, entry) do
-    state = put_entry(state, ref, entry)
+    # The reliable terminal notice already persisted this entry in the same ETS write.
+    state = %{
+      state
+      | terminal_count: state.terminal_count + 1,
+        entries: Map.put(state.entries, ref, entry)
+    }
+
+    if state.held_mounts[entry.key] == ref, do: state, else: archive_terminal(state, ref)
+  end
+
+  defp archive_terminal(%{terminal_limit: :infinity} = state, _ref), do: state
+
+  defp archive_terminal(state, ref) do
     terminal = :queue.in(ref, state.terminal)
 
-    if state.terminal_count < state.terminal_limit do
-      %{state | terminal: terminal, terminal_count: state.terminal_count + 1}
-    else
+    if state.archived_count == state.terminal_limit do
       {{:value, oldest}, terminal} = :queue.out(terminal)
-      forget_entry(%{state | terminal: terminal}, oldest)
+
+      forget_entry(
+        %{state | terminal: terminal, terminal_count: state.terminal_count - 1},
+        oldest
+      )
+    else
+      %{state | terminal: terminal, archived_count: state.archived_count + 1}
     end
   end
 
   defp forget_entry(state, ref) do
     {entry, entries} = Map.pop(state.entries, ref)
+    erase(state, {:entry, ref})
+    erase(state, {:retired_presentations, ref})
     retire_fence(state, ref)
 
     %{
@@ -1454,5 +1701,103 @@ defmodule Spectre.Server.Activities do
         Managed.retire_activity(managed, control, ref)
       end)
 
-  defp put_entry(state, ref, entry), do: %{state | entries: Map.put(state.entries, ref, entry)}
+  defp put_entry(state, ref, entry) do
+    if entry.status in [:running, :cancelled, :failed, :completed] do
+      rows = execution_rows(state, ref, entry)
+      record(state, rows)
+    end
+
+    %{state | entries: Map.put(state.entries, ref, entry)}
+  end
+
+  defp execution_rows(state, ref, entry) do
+    rows = [{{:entry, ref}, entry}]
+
+    rows =
+      if state.held_mounts[entry.key] == ref, do: [{{:held, entry.key}, ref} | rows], else: rows
+
+    case entry.retry_of && state.entries[entry.retry_of] do
+      %{restarted_as: ^ref} = previous -> [{{:entry, entry.retry_of}, previous} | rows]
+      _ -> rows
+    end
+  end
+
+  defp record(%{recovery: nil}, _row), do: :ok
+  defp record(state, row), do: :ets.insert(state.recovery, row)
+  defp erase(%{recovery: nil}, _key), do: :ok
+  defp erase(state, key), do: :ets.delete(state.recovery, key)
+
+  # The managed session inherits the private table if this process dies. Only
+  # adopted executions and unacknowledged outcomes can be replayed safely.
+  defp restore_session(state) do
+    events = saved(state, :event) |> Map.values() |> Enum.sort() |> Enum.map(&elem(&1, 1))
+
+    workers =
+      Map.new(saved(state, :worker), fn {pid, work} ->
+        {pid, %{work | monitor: Process.monitor(pid)}}
+      end)
+
+    checkpoints = saved(state, :checkpoint)
+    entries = saved(state, :entry)
+
+    state = %{
+      state
+      | held_mounts: saved(state, :held),
+        input_waits: saved(state, :waits),
+        input_focus: :ets.lookup_element(state.recovery, :input_focus, 2, nil),
+        events: :queue.from_list(events),
+        effect_workers: workers,
+        retired_checkpoints: checkpoints,
+        presentations: saved(state, :presentation),
+        retired_presentations: saved(state, :retired_presentations),
+        unconfirmed_effects: saved(state, :unconfirmed)
+    }
+
+    state =
+      entries
+      |> Enum.sort_by(fn {_, entry} -> entry[:terminated_at] end)
+      |> Enum.reduce(state, fn {ref, entry}, acc ->
+        acc = put_in(acc.commands[entry.command_id], ref)
+        restore_execution(acc, ref, entry)
+      end)
+
+    Enum.reduce(Map.keys(checkpoints), state, &retire_settled_checkpoint(&2, &1))
+  end
+
+  defp saved(state, kind) do
+    state.recovery
+    |> :ets.match({{kind, :"$1"}, :"$2"})
+    |> Map.new(fn [key, value] -> {key, value} end)
+  end
+
+  defp restore_execution(state, ref, %{status: :running} = entry) do
+    state = put_entry(state, ref, entry)
+
+    state =
+      if is_pid(entry.pid) do
+        monitor = Process.monitor(entry.pid)
+
+        if match?({:mount, _}, entry.type) do
+          send(entry.pid, {__MODULE__, state.activity_control, :rebind, ref, self()})
+          send(entry.pid, {__MODULE__, state.activity_control, :activate, ref})
+        end
+
+        %{state | children: Map.put(state.children, monitor, {ref, entry[:checkpoint]})}
+      else
+        state
+      end
+
+    cond do
+      request = entry[:control_request] ->
+        fence_async(state, request)
+
+      is_nil(entry.pid) ->
+        finish_child(state, ref, Map.get(entry, :exit_reason, :activity_crashed))
+
+      true ->
+        state
+    end
+  end
+
+  defp restore_execution(state, ref, entry), do: remember_terminal(state, ref, entry)
 end

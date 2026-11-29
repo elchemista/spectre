@@ -256,7 +256,8 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
     Process.exit(activity_coordinator(root), :kill)
 
     assert_receive {Server, ^root, {:activities_unavailable, :coordinator_stopped}}, @timeout
-    assert {:error, :unknown_activity} = Server.activity(root, ref)
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:failed, _reason}}}, @timeout
+    assert {:ok, %{status: :failed}} = Server.activity(root, ref)
     refute start_activity(root, :waiting, as: :report) == ref
   end
 
@@ -337,7 +338,7 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
 
   defp assert_recovered_start(root, true) do
     assert_receive {:start_result, {:error, :activity_start_outcome_unknown}}, @timeout
-    assert {:ok, []} = Server.activities(root)
+    assert eventually(fn -> match?({:ok, [%{status: :failed}]}, Server.activities(root)) end)
   end
 
   defp assert_recovered_start(root, false) do
@@ -842,7 +843,7 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
     assert eventually(fn -> Store.fetch(journal, key) == :not_found end)
   end
 
-  for termination <- [:cancel, :crash, :unaccepted_result] do
+  for termination <- [:cancel, :crash, :unaccepted_result, :coordinator_crash] do
     @termination termination
     test "the Root receives an admitted outcome after Activity #{@termination}" do
       Process.register(self(), __MODULE__)
@@ -857,7 +858,8 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
       child = activity_pid(root, ref)
       child_monitor = Process.monitor(child)
       terminal = terminate_activity(@termination, root, ref, child, executor)
-      assert_receive {Server, ^root, {:activity, %{ref: ^ref}, ^terminal}}, @timeout
+
+      assert_terminal(root, ref, terminal)
 
       send(executor, :release_publication)
 
@@ -1100,6 +1102,14 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
 
   defp crash_root(_root, _timing, _phase), do: :ok
 
+  defp assert_terminal(root, ref, :coordinator_crash) do
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, {:failed, _}}}, @timeout
+  end
+
+  defp assert_terminal(root, ref, event) do
+    assert_receive {Server, ^root, {:activity, %{ref: ^ref}, ^event}}, @timeout
+  end
+
   defp terminate_activity(:cancel, root, ref, _child, _executor) do
     assert {:ok, _} = Server.cancel_activity(root, ref)
     :cancelled
@@ -1108,6 +1118,12 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
   defp terminate_activity(:crash, _root, _ref, child, _executor) do
     Process.exit(child, :kill)
     {:failed, :killed}
+  end
+
+  defp terminate_activity(:coordinator_crash, root, _ref, _child, _executor) do
+    Process.exit(activity_coordinator(root), :kill)
+    assert_receive {Server, ^root, {:activities_unavailable, :coordinator_stopped}}, @timeout
+    :coordinator_crash
   end
 
   defp terminate_activity(:unaccepted_result, _root, _ref, child, executor) do

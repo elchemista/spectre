@@ -1,4 +1,4 @@
-# Streaming generation in AgentServer 0.4
+# Streaming generation in AgentServer
 
 A Server can show supported public previews while a model is generating, then
 handle one consolidated result. The Runtime owns worker lifecycle and the
@@ -104,19 +104,4 @@ worker death. Remote cancellation remains a request to the provider, not proof
 that remote work or an already committed effect was cancelled.
 
 The Server checkpoints coordination, not live transport handles. Unfinished
-safe cognitive work may start again after restart; do not assume the legacy
-Instance stream-resume protocol is implemented by the new Server path. Governed
-effects reconcile through GAM independently of generation transport state.
-
-## Shared provider contract and retained Instance streaming
-
-`Spectre.Inference.StreamAdapter`, normalized provider events, sanitizer and
-provider-conformance contracts remain useful across runtimes. Server ownership
-and consumer envelopes differ from the retained `Spectre.stream(instance, ...)`
-Enumerable/Run protocol. Native Instance steering, stream handles, observer
-receipts and resume guarantees must be evaluated in that older API's context.
-
-The complete [0.3 streaming reference](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/STREAMING_INFERENCE_0_3.md) preserves
-adapter details and those Instance-specific guarantees. Use [Providers](PROVIDERS.md)
-for shared resilience boundaries, [AgentServer](AGENT_SERVER.md) for current
-ownership and [migration](MIGRATING_TO_0_4.md) when replacing an Instance.
+safe cognitive work may start again after restart. Governed effects reconcile through GAM independently of generation transport state. See [Providers](PROVIDERS.md) for the stream adapter contract and [AgentServer](AGENT_SERVER.md) for recovery.

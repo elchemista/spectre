@@ -20,7 +20,8 @@ defmodule Spectre.Server.PreRoute do
     end
   end
 
-  def handle(_agent, _input, %{skill: skill}) when is_map(skill), do: :cont
+  def handle(_agent, _input, %{activity_mount: activity_mount}) when is_map(activity_mount),
+    do: :cont
 
   def handle(agent, input, context) do
     opts = options(agent, context)
@@ -57,6 +58,5 @@ defmodule Spectre.Server.PreRoute do
     |> Keyword.put(:current_flow, context.current_flow)
     |> Keyword.put(:current_scope, context.current_scope)
     |> Keyword.put(:history, context.history)
-    |> Keyword.put(:instance_run_lifecycle?, false)
   end
 end

@@ -13,7 +13,7 @@ defmodule Spectre.Server.EffectBoundaryTest do
   end
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :effect_boundary, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :effect_boundary, version: "0.1.0", spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{
@@ -49,7 +49,9 @@ defmodule Spectre.Server.EffectBoundaryTest do
 
   test "resolution fences schema metadata and execution rechecks the frozen contract" do
     assert {:ok, effect} =
-             Effect.resolve(Agent, {{:skill, :mail}, :mail, :send}, %{schema_hash: "schema:v1"})
+             Effect.resolve(Agent, {{:activity_mount, :mail}, :mail, :send}, %{
+               schema_hash: "schema:v1"
+             })
 
     assert effect.schema_hash == "schema:v1"
 

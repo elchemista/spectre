@@ -1,6 +1,6 @@
 # Application contracts and permission diagnostics
 
-Spectre 0.4 keeps application callbacks as ordinary Elixir functions. Two optional
+Spectre keeps application callbacks as ordinary Elixir functions. Two optional
 callbacks help detect mistakes in growing workflows. Existing Servers need no
 changes: both callbacks default to `nil` (checks disabled).
 
@@ -68,11 +68,11 @@ field path and available interaction/command IDs, never rejected values. Existin
 callback error handling and bounded dead letters remain the recovery interface.
 A validation failure does not undo an effect already recorded by GAM.
 
-## Root and Skill permissions
+## Root and Activity permissions
 
-Root operation configuration and Skill mount restrictions form an intersection.
+Root operation configuration and Activity mount restrictions form an intersection.
 Installing a package grants no authority. A root can intentionally enable fewer
-operations than a reusable Skill declares.
+operations than a reusable Activity declares.
 
 ```elixir
 Spectre.Server.PermissionDiagnostics.report(MyApp.Agent, root_operations)

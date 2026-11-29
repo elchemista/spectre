@@ -1,6 +1,6 @@
 # Pending intentions, timers and GAM observations
 
-This guide describes the implemented 0.4 pending lifecycle API. It complements
+This guide describes the pending lifecycle API. It complements
 [AgentServer](AGENT_SERVER.md), [GAM](GAM.md) and the
 [migration guide](MIGRATING_TO_0_4.md). Application callbacks implement policy;
 Runtime coordinates durable transitions; GAM records the authenticated lifecycle
@@ -19,7 +19,7 @@ the Act and any Duty keep their own lifetimes.
 | --- | --- | --- |
 | A background result from application code | `await_reply(ctx, id, on_result: tag)` | `resolve_await(ctx, id, result)` in a callback, often `handle_info/2`. Ordinary user input continues. |
 | An ordinary user answer in a Flow or Activity | `await_input(ctx, id, prompt: question, on_result: tag)` | `Server.input(root, text, pending: {wait.id, wait.revision})`. Add `activity: execution_ref` when the question belongs to an Activity. |
-| Human approval for a governed operation | `propose(ctx, operation, args, on_result: tag)` or a governed tool | Render the GAM presentation, call `Server.presented(root, presentation_ref)`, then `Server.decide(root, mount, presentation_ref, decision)` when the wait is ready. Use `nil` for the Root or one of its Activities, or the mount name for a Skill. `decision` is `:confirm` or `:reject`. |
+| Human approval for a governed operation | `propose(ctx, operation, args, on_result: tag)` or a governed tool | Render the GAM presentation, call `Server.presented(root, presentation_ref)`, then `Server.decide(root, mount, presentation_ref, decision)` when the wait is ready. Use `nil` for the Root or one of its Activities, or the mount name for an Activity. `decision` is `:confirm` or `:reject`. |
 
 `id` is the application-local identifier supplied when creating a wait.
 `wait.id` and `wait.revision` come from the `:waiting_input` event. Save those
@@ -30,18 +30,18 @@ chat. An expired or revised wait can return `{:error, :stale_pending}` to the ho
 For consent the UI keeps the separate presentation reference from the
 Managed GAM event. [Wait correlation](AGENT_SERVER.md#reusable-flows-and-targeted-answers).
 
-## Pending intentions inside Skills
+## Pending intentions inside mounted Activities
 
-Each mounted Skill Server owns its pending intentions and timers. It shares the
+Each mounted Activity Server owns its pending intentions and timers. It shares the
 root AgentServer's automatically configured GAM Domain, ledger and lifecycle
-ingress. No Skill-specific Host or Domain is needed. Closure and expiry are
-therefore visible beside the Agent's other facts, with Skill provenance, while
-the Skill's own checkpoint retains its local continuation.
+ingress. No Activity-specific Host or Domain is needed. Closure and expiry are
+therefore visible beside the Agent's other facts, with Activity provenance, while
+the Activity's own checkpoint retains its local continuation.
 
-If two Skills are waiting at once, a decision addresses the originating mount
-and exact presentation; it cannot approve a different Skill's request. Expiring
-or stopping a Skill does not erase Acts, ambiguous Outcomes or Duties in the
-shared Domain. See [Skills](SKILLS.md) for the confirmation and lifetime contract.
+If two mounted Activities are waiting at once, a decision addresses the originating mount
+and exact presentation; it cannot approve a different Activity's request. Expiring
+or stopping an Activity does not erase Acts, ambiguous Outcomes or Duties in the
+shared Domain. See [mounted Activities](ACTIVITY_MOUNTS.md) for the confirmation and lifetime contract.
 
 ## Connect the durable lifecycle
 
@@ -347,7 +347,7 @@ The runtime uses distinct immutable event ids for three phases:
 The event carries the pending id and revision, command id, reason, optional
 policy/deadline, original interaction references and available Candidate/show
 references. A timer includes the schedule identity that caused it. Evidence
-binds the exact event id and `Spectre.GAM.Canonical.Value.digest!(event)` to the
+binds the exact event id and `Spectre.GAM.Value.digest!(event)` to the
 authenticated Scope/principal. The bridge's receipt identifies the event digest
 and the real `evidence_refs`; an ordinary user Evidence or an unverified map is
 insufficient.

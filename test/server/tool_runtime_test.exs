@@ -52,7 +52,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
     use Spectre.Stack.Installable,
       id: :runtime_probe,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     @impl true
     def tools(_config) do
@@ -373,21 +373,24 @@ defmodule Spectre.Server.ToolRuntimeTest do
     assert_receive {:completed, :wait, {:ok, [:resource]}}, 2000
   end
 
-  test "a 0.4.0 checkpoint replays its acquired generated helper after explicit migration", c do
+  test "a 0.4.0 checkpoint reports a changed tool binding after explicit migration", c do
     bytes =
       __DIR__
       |> Path.join("../fixtures/compatibility/0.4.0/server-v1.checkpoint.base64")
       |> File.read!()
       |> Base.decode64!(ignore: :whitespace)
 
+    id = "01a2036b-ea94-7024-8a65-97ed94509c42"
+    assert {:ok, snapshot} = Checkpoint.decode_snapshot(bytes)
+
+    assert %{command: %Command{kind: :tool_call, args: [%{operation: :safe_wait}, _]}} =
+             snapshot.outbox[id]
+
     assert {:ok, _} = Disk.put_new(c.store, c.key, bytes)
 
     restored = start_server(c, checkpoint_migrator: {__MODULE__, :migrate})
-    id = "01a2036b-ea94-7024-8a65-97ed94509c42"
-    assert_receive {:invoked, :safe_wait, [:resource], ^id, worker}, 2000
-    send(worker, :release)
-
-    assert_receive {:completed, :wait, {:ok, [:resource]}}, 2000
+    assert_receive {:completed, :wait, {:error, :tool_contract_changed}}, 2000
+    refute_receive {:invoked, :safe_wait, _, ^id, _}
     assert Server.status(restored).outbox_size == 0
   end
 

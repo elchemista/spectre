@@ -8,9 +8,8 @@ Context, starts workers when needed and dispatches their results. Start with the
 
 ## Where to write the code
 
-Run `mix spectre.gen.agent MyApp.SupportAgent --server` in your project.
-`MyApp.SupportAgent` names the generated Agent and `--server` selects the
-AgentServer template. Put `flow` and `on` in the Agent module. Its
+Run `mix spectre.gen.agent MyApp.SupportAgent` in your project.
+The generator writes an Agent, its Server and a test. Put `flow` and `on` in the Agent module. Its
 `server: MyApp.SupportServer` option names the callback module. Put
 `handle_flow/3`, `handle_result/3` and other Server callbacks in that module
 under `use Spectre.Server`. The generated test sends input to the Server and
@@ -42,10 +41,15 @@ returned Context → acquire commands in order
 A matching interrupt can take priority over an ordinary reply. An explicit GAM
 decision uses its presentation reference through `Server.decide/4`, enters the
 correct pending revision and reaches that owner's consent handling. It skips
-ordinary route selection. A Skill called with an already selected route uses
+ordinary route selection. An Activity called with an already selected route uses
 that route immediately. Input preparation can fail before recognition and call
 `handle_result(:input, {:error, reason}, ctx)`. Native OTP messages can arrive
 between these steps.
+
+For an ordinary Root turn, an installed `Spectre.Activity.Chat` provider runs in
+the pre-route worker. Returning `:cont` resumes the normal pre-route handlers
+and routing. A start, signal, cancel or restart decision goes through the
+Root's command path. [Chat example](../README.md#open-chat-with-directive-missions).
 
 A route key such as `{:mail, :send}` is a pair of **flow and intent**. Inside
 that flow, `propose(ctx, :send_email, args, on_result: :sent)` uses
@@ -73,7 +77,7 @@ A targeted wait's answer clears `raw` before delivering the result.
 | --- | --- |
 | `agent`, `identity`, `session` | Read the Agent module, authenticated host identity and current session. Use the session to correlate durable external callbacks across resets. |
 | `interaction`, `input`, `routing`, `memory` | Read correlation, current input, recognition details and supplied memory. Lifecycle events or OTP callbacks can run without an input. |
-| `skill`, `activity` | Check the owning Skill mount or the Activity's ref, optional key and revision. Each is present in its runtime. |
+| `activity_mount`, `activity` | Check the owning Activity mount or the Activity's ref, optional key and revision. Each is present in its runtime. |
 | `pending`, `pending_by_id` | Read the foreground wait or inspect other waits with `get_pending(ctx, id)`. |
 | `assigns` | Store application data using `assign(ctx, key, value)` or `assign(ctx, map)`. Durable assigns must be portable. |
 | `private` | Store live references with `put_private(ctx, key, value)`. Read with `get_private(ctx, key, default)` and remove a key with `delete_private(ctx, key)`. This data stays in the owner process. |
@@ -90,10 +94,10 @@ Identity, input, route and pending views reflect runtime state.
 | --- | --- |
 | `init(arg, ctx)` | Server startup or reset. The application sets `init_arg:`. Return `{:ok, ctx}` (default), `{:ok, ctx, action}`, `:ignore` or `{:stop, reason}`. Recovered assigns are already in the Context. |
 | `handle_flow(key, input, ctx)` | A selected Agent route or `:unmatched`. A reusable Flow gets its local label as the key. Return a Context. The default Server fallback answers with a generic message. Declare a clause for each recognized route you own. |
-| `handle_pending(pending, input, ctx)` | New input for a foreground Root or Skill wait or its consent. Return a Context. The default resolves an ordinary `:reply` with `{:ok, input}`. For `:consent`, recognized yes/no words confirm or reject and other text redisplays the presentation. Addressed Flow and Activity reply waits use their result handler. |
+| `handle_pending(pending, input, ctx)` | New input for a foreground Root or Activity wait or its consent. Return a Context. The default resolves an ordinary `:reply` with `{:ok, input}`. For `:consent`, recognized yes/no words confirm or reject and other text redisplays the presentation. Addressed Flow and Activity reply waits use their result handler. |
 | `handle_action(action, ctx)` | Business-policy review before GAM admission. Read the operation, arguments and metadata. Return `:default`, `:confirm`, `{:confirm, policy_map}` or `{:reject, reason}`. The default leaves the host operation policy in force. |
 | `handle_result(tag, result, ctx)` | A worker or durable delivery completes. Return a Context. The tag selects a continuation and the second argument is its outcome. See [command results](#from-a-command-to-the-second-argument-of-handle_result). |
-| `handle_skill(mount, event, ctx)` | Root receives an application event from a mounted Skill, for example `{:response, id, text, metadata}`. Return a Context. The default is silent. Preview and diagnostics messages follow their own consumer paths. |
+| `handle_activity(identity, {:output, event}, ctx)` | Root receives an application event from a mounted Activity, for example `{:response, id, text, metadata}`. Return a Context. The default is silent. Preview and diagnostics messages follow their own consumer paths. |
 | `handle_activity(identity, event, ctx)` | Root receives an Activity lifecycle event. Return a Context. The default leaves the Root state alone. The consumer already receives the event, and the hook can run without a current input. |
 | `handle_approval_inbox(event, ctx)` | Root observes external-approval inbox events, including receipt, duplicates, decisions, store errors and a configured tick. Return `:default` or a Context. Human decisions enter via the approval API. [External approvals](EXTERNAL_APPROVALS.md). |
 
@@ -117,7 +121,7 @@ callbacks. Each callback runs in its own Activity's runtime.
 | --- | --- |
 | `handle_start(args, ctx)` | The portable value in `start_activity(ctx, type, args, opts)` is passed as `args`. Implement this callback and return a Context with the first commands. |
 | `handle_signal(signal, ctx)` | Receives an application signal or `{:revise, value}` after revision. An admitted effect can later be observed as a runtime `{:effect, result}` signal. The optional default returns the Context. |
-| `handle_activity(child_identity, event, ctx)` | Receives terminal events from this Activity's direct children while it is running. The optional default returns the Context. The Root still receives its own lifecycle event. |
+| `handle_activity(child_identity, event, ctx)` | Receives messages and terminal events from this Activity's direct children while it is running. The optional default returns the Context. The Root still receives its own lifecycle event. |
 | `handle_result(tag, result, ctx)` | Receives this execution's result. An unmatched `{:error, reason}` ends the Activity with that reason. Other unmatched results use the standard Server handler. |
 | `complete(ctx, value)` and `fail(ctx, reason)` | Helpers that return a Context with a terminal command. The portable value or reason appears in the resulting lifecycle event. |
 
@@ -134,6 +138,7 @@ deduplication. Read the latest state with `Server.activity(root, ref)`.
 | `{:waiting_input, %{id: id, revision: revision, prompt: prompt, deadline: deadline}}` | A question awaits its exact answer. The deadline is absolute UTC milliseconds or `nil`. |
 | `{:pending, presentation_ref}` | A GAM consent is ready for a human decision. Acknowledge the presentation after rendering it and wait for this event before deciding. |
 | `{:signalled, request_id, result}` | A signal or cancel result. For host calls, correlate it with the returned request ID. A successful control is separate from any resulting mission outcome. |
+| `{:message, payload}` | A direct child called `message_parent(ctx, payload)`. The receiving parent can respond or send a signal to that execution. |
 | `{:completed, value}`, `{:failed, reason}`, `:cancelled` | Terminal Activity statuses. |
 | `{:effect, result}` | The Root can observe a governed result after the Activity revised or ended. |
 | `{:superseded, revision, terminal_event}` | A completion or failure report from an older revision. The current revision may still run. |
@@ -168,7 +173,7 @@ nonnegative timeout in milliseconds.
 OTP message callbacks can also return `{:stop, reason, ctx}`. A synchronous
 call can return `{:stop, reason, reply, ctx}`.
 
-## Flow, route and Skill options
+## Flow, route and Activity options
 
 | Declaration | Effect and reason to use it |
 | --- | --- |
@@ -179,15 +184,15 @@ call can return `{:stop, reason, reply, ctx}`.
 | `collect_intent:`, `dataset_lookup:` | The first enables collection of eligible examples. The second can exclude a route from dataset recognition. Training runs separately. |
 | `protected: true` | The selected route marks its governed proposals as requiring confirmation in Managed GAM. Literal replies and cognitive results continue through their normal paths. The operation's own policy still applies when the route omits this option. |
 | `expose :documents` | Makes the single flow of that Stack installation eligible for selection. Use `expose flows: [{:documents, :lookup}]` to select a named scope. The Flow owns its continuations. [Reusable flows](AGENT_SERVER.md#reusable-flows-and-targeted-answers). |
-| `use Spectre.Skill, id: ..., server: ...` | Names a reusable Skill. A supplied `server:` gives that mount its own runtime and callbacks. Omitting it leaves route dispatch in the Root. |
-| `skill Module, as: ..., bind: ..., governed: [...]` | `as:` chooses a local name (default Skill ID). `bind:` maps logical references. `governed:` restricts the concrete operations available within the Root's grants. |
+| `use Spectre.Activity, id: ..., server: ...` | Names a reusable Activity. A supplied `server:` gives that mount its own runtime and callbacks. Omitting it leaves route dispatch in the Root. |
+| `activity Module, as: ..., bind: ..., governed: [...]` | `as:` chooses a local name (default Activity ID). `bind:` maps logical references. `governed:` restricts the concrete operations available within the Root's grants. |
 
-Mount `BillingSkill` as `:invoices` and declare `flow :billing` with
+Mount `BillingActivity` as `:invoices` and declare `flow :billing` with
 `on :refund`. A mounted Server receives `{:billing, :refund}` with
-`ctx.skill.id == :invoices`. A declarative mount dispatches to the Root as
-`{{{:skill, :invoices}, :billing}, :refund}`. Set
+`ctx.activity_mount.id == :invoices`. A declarative mount dispatches to the Root as
+`{{{:activity_mount, :invoices}, :billing}, :refund}`. Set
 `gam: [operations: %{refund: [confirm: true]}]` to require consent for
-`:refund` on all routes where that operation is allowed. [Skills](SKILLS.md).
+`:refund` on all routes where that operation is allowed. [mounted Activities](ACTIVITY_MOUNTS.md).
 
 ## From a command to the second argument of handle_result
 
@@ -201,9 +206,10 @@ Mount `BillingSkill` as `:invoices` and declare `flow :billing` with
 | `call_tool(ctx, {installation, operation}, args, opts)` | The pair selects the installed binding and `args` goes to its adapter. Cognitive operations accept `timeout:` and return the projected adapter value. Governed operations accept `confirmation:` and return a GAM result. `on_result:` chooses the tag for either. |
 | Generated tool helper | The `tools:` Stack passed to `use Spectre.Server` imports private helpers from the package declarations. A helper's name is the default tag. Its input and result depend on that package. [Installed tools and options](STACK_TOOLS.md). |
 | `call_actor(ctx, actor, request, opts)` | Calls an OTP server in a worker. `actor` is the GenServer reference and `request` is forwarded as-is. `timeout:` bounds the call. Result is the actor reply or an error such as `{:error, :timeout}`. |
-| `delegate(ctx, mount, input, opts)` | Sends `input` to the named Skill mount with a bounded worker wait. Acceptance returns `{:delegated, %{skill: mount, interaction: id}}`. The Skill's eventual reply arrives separately as a Skill event. |
+| `delegate(ctx, mount, input, opts)` | Sends `input` to the named Activity mount with a bounded worker wait. Acceptance returns `{:delegated, %{activity_mount: mount, interaction: id}}`. The Activity's eventual reply arrives separately as an Activity event. |
 | `await_input(ctx, id, opts)` | `id` is an application-local pending ID. Use `prompt:` for displayed question text, `accept:` for an anchored regex matching ordinary input, and `timeout:` for the deadline. A targeted answer yields `{:ok, %Spectre.Input{}}` and expiry yields `{:error, :expired}`. [Waits and their refs](AGENT_SERVER.md#reusable-flows-and-targeted-answers). |
 | `await_reply(ctx, id, opts)` and `resolve_await(ctx, id, value)` | A background wait and its resolver, for example a worker reply received in `handle_info/2`. `timeout:` defaults to 30 seconds for either kind of wait and accepts `:infinity`. The resolver forwards `value` as the result. |
+| `restart_activity(ctx, ref, opts)` | Requests a new execution for a failed, restartable Activity. The new identity contains `retry_of`. |
 | `start_activity(ctx, type, args, opts)`, `signal_activity(ctx, target, signal, opts)`, `cancel_activity(ctx, target, opts)` | Activity work and control. An explicit `on_result:` delivers the result to this callback owner. See [Activity scope and results](AGENT_SERVER.md#start-options-and-tool-scope). |
 
 If `on_result:` is omitted, generation, classification, proposals, actor calls

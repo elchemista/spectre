@@ -413,16 +413,11 @@ defmodule SpectreActionBoundaryContractTest do
   alias Spectre.Action.Provider
   alias Spectre.Action.Provider.Mount
   alias Spectre.Action.Spec
-  alias Spectre.ActionDispatcher
-  alias Spectre.ActionHooks
   alias Spectre.ActionPlanner
   alias Spectre.ActionProtection
   alias Spectre.Context
   alias Spectre.Effect
   alias Spectre.Input
-  alias Spectre.Result
-
-  @actions SpectreActionBoundaryContractTest.Actions
   @agent SpectreActionBoundaryContractTest.ActionAgent
   @planner SpectreActionBoundaryContractTest.Planner
 
@@ -488,40 +483,6 @@ defmodule SpectreActionBoundaryContractTest do
     assert second.owner == @agent
     assert first.payload.al == "EXACT ONE"
     assert second.payload.al == "EXACT TWO"
-  end
-
-  test "dispatcher resolves registered providers and preserves idempotency" do
-    one = effect(:one, %{value: 1})
-    assert {:ok, {:one, %{value: 1}}} = ActionDispatcher.dispatch(one, %{agent: @agent})
-
-    two = effect(:two, %{value: 2})
-
-    assert {:ok, {:two, %{value: 2}}} =
-             ActionDispatcher.dispatch(two, %Context{agent: @agent, input: Input.new("")},
-               test_pid: self()
-             )
-
-    assert_receive {:two, %{value: 2}, opts}
-    assert opts[:effect_id] == two.id
-    assert opts[:idempotency_key] == Effect.idempotency_key(two)
-
-    three_spec = Spec.new(%{name: :three, via: :local, schema: %{arity: 3}})
-
-    three = effect(:three, %{}, schema_hash: three_spec.schema_hash)
-
-    assert {:error, {:unsupported_action_arity, @actions, :three, 3}} =
-             ActionDispatcher.dispatch(three, %{agent: @agent})
-
-    assert {:error, {:unknown_action_provider, :missing}} =
-             ActionDispatcher.dispatch(effect(:one, %{}, via: :missing), %{agent: @agent})
-
-    assert {:error, {:unknown_action_provider, :local}} =
-             ActionDispatcher.dispatch(effect(:one, %{}), %{
-               agent: SpectreActionBoundaryContractTest.NoActionsAgent
-             })
-
-    assert {:error, {:action_argument_schema_unavailable, :local, :missing}} =
-             ActionDispatcher.dispatch(effect(:missing, %{}), %{agent: @agent})
   end
 
   test "provider discovery and execution fail closed across callback shapes" do
@@ -678,39 +639,6 @@ defmodule SpectreActionBoundaryContractTest do
                Mount.new(:discovery, discovery, catalog: :error),
                Action.new(:target, via: :discovery, schema_hash: schema),
                context
-             )
-  end
-
-  test "hooks match atom, unknown string, and non-atom action identities and report missing callbacks" do
-    completed =
-      completed_effect(:one, [
-        %{
-          action: :one,
-          on: :delivered,
-          run: {SpectreActionBoundaryContractTest.Hooks, :missing}
-        }
-      ])
-
-    assert {:error,
-            [
-              {:undefined_after_action_hook, SpectreActionBoundaryContractTest.Hooks, :missing}
-            ]} =
-             ActionHooks.run(
-               SpectreActionBoundaryContractTest.HookAgent,
-               :delivered,
-               %Result{effects: [completed], input: Input.new("one")},
-               %{}
-             )
-
-    unknown = completed_effect("coverage-action-that-is-not-an-atom", [])
-    numeric = %{completed_effect(:one, []) | name: 404}
-
-    assert :ok =
-             ActionHooks.run(
-               SpectreActionBoundaryContractTest.HookAgent,
-               :delivered,
-               %Result{effects: [unknown, numeric], input: Input.new("other")},
-               %{}
              )
   end
 
@@ -972,25 +900,5 @@ defmodule SpectreActionBoundaryContractTest do
     assert opts[:runtime]
     assert opts[:action_planner] == SpectreActionBoundaryContractTest.CoveragePlanner
     assert length(opts[:action_providers]) == 3
-  end
-
-  defp effect(name, args, opts \\ []) do
-    name
-    |> Spectre.Action.new(
-      via: Keyword.get(opts, :via, :local),
-      args: args,
-      schema_hash: Keyword.get(opts, :schema_hash)
-    )
-    |> Spectre.Action.to_effect_attrs()
-    |> Effect.stage_action(@agent, :agent)
-  end
-
-  defp completed_effect(name, hooks) do
-    Effect.stage_action(
-      %{name: name, hooks: hooks},
-      SpectreActionBoundaryContractTest.Hooks,
-      :agent
-    )
-    |> Effect.complete(:done)
   end
 end

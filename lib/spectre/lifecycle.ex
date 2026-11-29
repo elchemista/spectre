@@ -81,20 +81,6 @@ defmodule Spectre.Lifecycle do
   def apply(%State{}, command), do: {:error, {:unknown_lifecycle_command, command}}
 
   @doc """
-  Projects a result to the single next host decision.
-  """
-  @spec next(Result.t()) :: Spectre.Turn.decision()
-  def next(%Result{} = result) do
-    cond do
-      awaitable = Result.boundary_awaitable(result) -> {:awaiting, awaitable, result}
-      effect = Result.executable_effect(result) -> {:needs, effect, result}
-      completion = Result.latest_completion(result) -> {:completed, completion, result}
-      Result.visible_reply?(result) -> {:reply, result}
-      true -> {:no_response, result}
-    end
-  end
-
-  @doc """
   Returns the canonical lifecycle projection used by results and turns.
   """
   @spec projection(Result.t()) :: map()

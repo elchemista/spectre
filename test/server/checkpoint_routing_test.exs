@@ -2,12 +2,12 @@ defmodule Spectre.Server.CheckpointRoutingTest do
   use ExUnit.Case, async: true
   alias Spectre.Server.{Checkpoint, Command, Router}
 
-  # Public data-driven Skill definitions use the same mount/materialization
+  # Public data-driven Activity definitions use the same mount/materialization
   # contract as the DSL and can carry inference constraints from an adapter.
-  defmodule BillingSkill do
+  defmodule BillingActivity do
     def __spectre_definition__ do
       Spectre.Definition.new(
-        kind: :skill,
+        kind: :activity_mount,
         id: __MODULE__,
         owner: __MODULE__,
         rules: [
@@ -16,7 +16,7 @@ defmodule Spectre.Server.CheckpointRoutingTest do
             flow: :billing,
             flow_path: [:support, :billing],
             handler: {:reason, :pricing, []},
-            regex: [~r/^skill price$/],
+            regex: [~r/^activity_mount price$/],
             constraints: [
               %Spectre.Flow.Constraint{
                 namespace: :model,
@@ -38,7 +38,7 @@ defmodule Spectre.Server.CheckpointRoutingTest do
   defmodule Agent do
     use Spectre.Agent, server: App
     router(strategies: [:regex])
-    skill(BillingSkill, as: :accounts)
+    activity(BillingActivity, as: :accounts)
 
     flow :support do
       on(:pricing, regex: ~r/^own price$/)
@@ -78,14 +78,35 @@ defmodule Spectre.Server.CheckpointRoutingTest do
     start_supervised!({Spectre.Server.Store.Disk, path: path})
   end
 
-  test "exact nested Skill ownership and inference constraints survive every durable routing location" do
+  test "a 0.4.1 mount checkpoint fails explicitly without modifying either key" do
     store = store()
-    assert {:ok, key, routing} = Router.route(Agent, "skill price")
-    assert key == {{{:skill, :accounts}, [:support, :billing]}, :pricing}
+    old_key = {:spectre_skill, "routing", :accounts}
+    new_key = {:spectre_activity_mount, "routing", :accounts}
+    original = state(store)
+    with_key = fn key -> put_in(original.opts[:checkpoint], {store, key}) end
+    Checkpoint.save(with_key.(old_key))
+    assert {:ok, saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
+
+    assert_raise ArgumentError, ~r/incompatible_0_4_1_mount_checkpoint/, fn ->
+      Checkpoint.load(with_key.(new_key))
+    end
+
+    assert {:ok, ^saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
+    assert :not_found = Spectre.Server.Store.Disk.fetch(store, new_key)
+
+    Checkpoint.save(with_key.(new_key))
+    assert %{checkpoint_revision: revision} = Checkpoint.load(with_key.(new_key))
+    assert is_integer(revision)
+  end
+
+  test "exact nested Activity ownership and inference constraints survive every durable routing location" do
+    store = store()
+    assert {:ok, key, routing} = Router.route(Agent, "activity_mount price")
+    assert key == {{{:activity_mount, :accounts}, [:support, :billing]}, :pricing}
 
     event = %{
       id: "event",
-      input: Spectre.Input.new("skill price"),
+      input: Spectre.Input.new("activity_mount price"),
       routing: Map.put(routing, :route_key, key),
       steps: 1,
       phase: :commands
@@ -124,8 +145,8 @@ defmodule Spectre.Server.CheckpointRoutingTest do
     ]
 
     Enum.each(locations, fn routing ->
-      assert routing.route.owner == BillingSkill
-      assert routing.route.scope == {:skill, :accounts}
+      assert routing.route.owner == BillingActivity
+      assert routing.route.scope == {:activity_mount, :accounts}
       assert routing.route.rule.flow_path == [:support, :billing]
 
       assert [%{namespace: :model, kind: :inference, values: [:balanced]}] =

@@ -91,7 +91,6 @@ defmodule SpectreProductionReadinessTest do
 
   alias Spectre.Effect
   alias Spectre.Lifecycle
-  alias Spectre.Provider.Failure
   alias Spectre.State
   alias Spectre.State.Codec
 
@@ -110,7 +109,7 @@ defmodule SpectreProductionReadinessTest do
       Effect.stage_action(
         %{name: :perform, args: %{count: 2}},
         SpectreProductionReadinessTest.Actions,
-        {:skill, :support}
+        {:activity_mount, :support}
       )
 
     state =
@@ -118,10 +117,10 @@ defmodule SpectreProductionReadinessTest do
         revision: 7,
         conversation_id: "codec",
         current_flow: :operations,
-        current_scope: {:skill, :support},
+        current_scope: {:activity_mount, :support},
         data: %{nested: {:ok, DateTime.utc_now(:second)}}
       }
-      |> State.put_pending_effect(effect, {{:skill, :support}, :confirm})
+      |> State.put_pending_effect(effect, {{:activity_mount, :support}, :confirm})
       |> State.trace(%{type: :codec_test, at: DateTime.utc_now(:second)})
 
     assert {:ok, json} = Codec.encode_json(state)
@@ -129,7 +128,7 @@ defmodule SpectreProductionReadinessTest do
 
     assert %Effect{
              owner: SpectreProductionReadinessTest.Actions,
-             scope: {:skill, :support}
+             scope: {:activity_mount, :support}
            } = State.pending_effect(state)
 
     refute Map.has_key?(effect.payload, :owner)
@@ -159,7 +158,7 @@ defmodule SpectreProductionReadinessTest do
       Effect.stage_action(
         %{name: :perform},
         SpectreProductionReadinessTest.Actions,
-        {:skill, :support}
+        {:activity_mount, :support}
       )
 
     state = State.put_pending_effect(%State{}, effect, nil)
@@ -167,36 +166,12 @@ defmodule SpectreProductionReadinessTest do
     assert {:ok, encoded} = Codec.encode(state)
     assert {:ok, restored} = encoded |> legacy_v3_state(true) |> Codec.decode()
 
-    assert %Effect{owner: nil, scope: {:skill, :support}} =
+    assert %Effect{owner: nil, scope: {:activity_mount, :support}} =
              restored_effect =
              State.pending_effect(restored)
 
     refute Map.has_key?(restored_effect.payload, :owner)
     refute Map.has_key?(restored_effect.payload, :scope)
-  end
-
-  test "a legacy effect without scope decodes but fails before action execution" do
-    effect =
-      Effect.stage_action(
-        %{name: :perform},
-        SpectreProductionReadinessTest.Agent,
-        :agent
-      )
-
-    state = State.put_pending_effect(%State{}, effect, nil)
-
-    assert {:ok, encoded} = Codec.encode(state)
-    assert {:ok, legacy_state} = encoded |> legacy_v3_state(false) |> Codec.decode()
-
-    assert %Effect{id: effect_id, owner: nil, scope: nil} = State.pending_effect(legacy_state)
-
-    assert {:error, {:effect_scope_missing, ^effect_id}} =
-             Spectre.execute(legacy_state, %{
-               agent: SpectreProductionReadinessTest.Agent,
-               opts: [test_pid: self()]
-             })
-
-    refute_receive {:performed, _, _}
   end
 
   test "state codec enforces outer payload and bounded collection limits" do
@@ -225,82 +200,6 @@ defmodule SpectreProductionReadinessTest do
     assert replayed.to == completed.to
   end
 
-  test "CAS persistence rejects a stale turn", %{conversation_id: conversation_id} do
-    assert {:ok, first} =
-             Spectre.ask(SpectreProductionReadinessTest.Agent, "perform",
-               conversation_id: conversation_id,
-               test_pid: self()
-             )
-
-    assert first.state.revision == 1
-
-    stale = %State{conversation_id: conversation_id, revision: 0}
-
-    assert {:error, {:stale_state, 0, 1}} =
-             Spectre.ask(SpectreProductionReadinessTest.Agent, "perform",
-               conversation_id: conversation_id,
-               state: stale,
-               test_pid: self()
-             )
-  end
-
-  test "Session execution persists terminal state and repeats without another side effect", %{
-    conversation_id: conversation_id
-  } do
-    session =
-      start_supervised!(
-        {Spectre.Session,
-         agent: SpectreProductionReadinessTest.Agent,
-         conversation_id: conversation_id,
-         idle: false,
-         opts: [test_pid: self()]}
-      )
-
-    assert {:ok, staged} = Spectre.ask(session, "perform")
-    assert staged.state.revision == 1
-
-    assert {:ok, completed} = Spectre.execute(session, staged, test_pid: self())
-    assert completed.state.revision == 2
-    assert Spectre.Result.action_outcome(completed) == {:ok, %{source: :session}}
-    assert_receive {:performed, %{source: :session}, idempotency_key}
-    assert is_binary(idempotency_key)
-
-    assert {:ok, replayed} = Spectre.execute(session, staged, test_pid: self())
-    assert [%Effect{status: :completed, result: %{source: :session}}] = replayed.effects
-    refute_receive {:performed, _, _}
-  end
-
-  test "state adapters are deadline isolated" do
-    assert {:error, %Failure{provider: :state, kind: :timeout, timeout: 10}} =
-             Spectre.Runtime.restore_state(SpectreProductionReadinessTest.HangingAgent,
-               state_timeout: 10
-             )
-  end
-
-  test "action adapters are deadline isolated and timeout outcomes are not retried" do
-    assert {:ok, staged} =
-             Spectre.ask(SpectreProductionReadinessTest.HangingActionAgent, "perform")
-
-    assert {:ok, failed} =
-             Spectre.execute(SpectreProductionReadinessTest.HangingActionAgent, staged,
-               action_timeout: 10
-             )
-
-    assert [%Effect{status: :failed, error: {:action_outcome_ambiguous, %Failure{} = failure}}] =
-             failed.effects
-
-    assert failure.provider == :action
-    assert failure.kind == :timeout
-    assert failed.state.pending_effects == []
-
-    assert {:ok, replayed} =
-             Spectre.execute(SpectreProductionReadinessTest.HangingActionAgent, failed,
-               action_timeout: 10
-             )
-
-    assert replayed.state == failed.state
-  end
-
   test "corrupt and oversized classifier artifacts fail safely" do
     artifact_dir =
       Path.join(
@@ -326,25 +225,6 @@ defmodule SpectreProductionReadinessTest do
              )
 
     assert size > 1
-  end
-
-  test "Session child specs are transient and stale idle generations are ignored" do
-    assert %{restart: :transient} =
-             Spectre.Session.child_spec(agent: SpectreProductionReadinessTest.Agent)
-
-    pid =
-      start_supervised!(
-        {Spectre.Session,
-         agent: SpectreProductionReadinessTest.Agent,
-         id: :idle_generation_session,
-         idle: 5_000,
-         state: %State{}}
-      )
-
-    generation = :sys.get_state(pid).idle_generation
-    send(pid, {:idle_shutdown, generation - 1})
-    Process.sleep(5)
-    assert Process.alive?(pid)
   end
 
   @spec legacy_v3_state(map(), boolean()) :: map()

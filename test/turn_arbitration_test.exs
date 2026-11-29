@@ -1,7 +1,6 @@
 defmodule SpectreTurnArbitrationTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Awaitable
   alias Spectre.Effect
   alias Spectre.Input
   alias Spectre.Result
@@ -10,9 +9,6 @@ defmodule SpectreTurnArbitrationTest do
   alias Spectre.Router.Candidate
   alias Spectre.Router.Context
   alias Spectre.State
-  alias Spectre.Turn
-  alias Spectre.Turn.Decision
-
   @handler {:reply, :ok, []}
 
   describe "default arbitration" do
@@ -101,29 +97,29 @@ defmodule SpectreTurnArbitrationTest do
       assert route.label == :AGREED
     end
 
-    test "same local label in different Skill scopes is not false agreement" do
-      first = candidate(:SEARCH, :bag, score: 0.80, scope: {:skill, :first})
-      second = candidate(:SEARCH, :semantic_cache, score: 0.85, scope: {:skill, :second})
+    test "same local label in different Activity scopes is not false agreement" do
+      first = candidate(:SEARCH, :bag, score: 0.80, scope: {:activity_mount, :first})
+      second = candidate(:SEARCH, :semantic_cache, score: 0.85, scope: {:activity_mount, :second})
 
       local =
         candidate(:OTHER, :local_classifier,
           score: 0.99,
           margin: 0.5,
-          scope: {:skill, :third}
+          scope: {:activity_mount, :third}
         )
 
       assert {:ok, route} =
                Default.decide(arbitration([first, second, local]), conflict: :best)
 
       assert route.label == :OTHER
-      assert route.scope == {:skill, :third}
+      assert route.scope == {:activity_mount, :third}
     end
 
     test "winner is invariant under candidate permutations and score ties" do
       candidates = [
-        candidate(:SECOND, :custom, score: 0.81, scope: {:skill, :zeta}),
-        candidate(:FIRST, :custom, score: 0.81, scope: {:skill, :alpha}),
-        candidate(:THIRD, :custom, score: 0.81, scope: {:skill, :omega})
+        candidate(:SECOND, :custom, score: 0.81, scope: {:activity_mount, :zeta}),
+        candidate(:FIRST, :custom, score: 0.81, scope: {:activity_mount, :alpha}),
+        candidate(:THIRD, :custom, score: 0.81, scope: {:activity_mount, :omega})
       ]
 
       winners =
@@ -134,7 +130,7 @@ defmodule SpectreTurnArbitrationTest do
           {route.scope, route.label, route.strategy}
         end)
 
-      assert Enum.uniq(winners) == [{{:skill, :alpha}, :FIRST, :custom}]
+      assert Enum.uniq(winners) == [{{:activity_mount, :alpha}, :FIRST, :custom}]
     end
 
     test "classifier acceptance threshold is configurable" do
@@ -360,151 +356,6 @@ defmodule SpectreTurnArbitrationTest do
   end
 
   describe "turn decision precedence" do
-    test "open awaitable wins over pending effect, completion and reply" do
-      state =
-        %State{}
-        |> State.put_pending_effect(
-          Effect.stage(%{name: :protected_action}),
-          :terms
-        )
-
-      completed =
-        %{name: :old_action}
-        |> Effect.stage()
-        |> Effect.complete(:done)
-
-      result = %Result{
-        state: state,
-        effects: [completed],
-        reply_text: "visible"
-      }
-
-      awaitable = State.open_policy_awaitable(state)
-      assert {:awaiting, ^awaitable, ^result} = Decision.decide(result)
-    end
-
-    test "authoritative pending state wins over local completions and reply" do
-      state =
-        State.put_pending_effect(
-          %State{},
-          Effect.stage(%{name: :current_action}),
-          nil
-        )
-
-      completed =
-        %{name: :old_action}
-        |> Effect.stage()
-        |> Effect.complete(:done)
-
-      accepted =
-        :terms
-        |> Awaitable.open_policy(completed)
-        |> Awaitable.accept(:accepted)
-
-      result = %Result{
-        state: state,
-        effects: [completed],
-        awaitables: [accepted],
-        reply_text: "visible"
-      }
-
-      pending = State.pending_effect(state)
-      assert {:needs, ^pending, ^result} = Decision.decide(result)
-    end
-
-    test "authoritative empty state suppresses stale open and pending transitions" do
-      waiting =
-        %{name: :stale_action}
-        |> Effect.stage()
-        |> Effect.waiting_policy(:terms)
-
-      open = Awaitable.open_policy(:terms, waiting)
-
-      result = %Result{
-        state: %State{},
-        effects: [waiting],
-        awaitables: [open]
-      }
-
-      assert Result.open_awaitable(result) == nil
-      assert Result.pending_effect(result) == nil
-      assert {:no_response, ^result} = Decision.decide(result)
-    end
-
-    test "state-less results fall back to transition-local awaitables" do
-      waiting =
-        %{name: :action}
-        |> Effect.stage()
-        |> Effect.waiting_policy(:terms)
-
-      open = Awaitable.open_policy(:terms, waiting)
-      result = %Result{effects: [waiting], awaitables: [open]}
-
-      assert Result.open_awaitable(result) == open
-      assert {:awaiting, ^open, ^result} = Decision.decide(result)
-    end
-
-    test "terminal effect wins over terminal awaitable and reply" do
-      completed =
-        %{name: :action}
-        |> Effect.stage()
-        |> Effect.complete(%{id: 1})
-
-      rejected =
-        :terms
-        |> Awaitable.open_policy(completed)
-        |> Awaitable.reject(:no)
-
-      result = %Result{
-        effects: [completed],
-        awaitables: [rejected],
-        reply_text: "also visible"
-      }
-
-      assert {:completed, ^completed, ^result} = Decision.decide(result)
-      assert Result.latest_completion(result) == completed
-    end
-
-    test "terminal awaitable is surfaced when no effect completed" do
-      effect = Effect.stage(%{name: :action})
-
-      rejected =
-        :terms
-        |> Awaitable.open_policy(effect)
-        |> Awaitable.reject(:no)
-
-      result = %Result{awaitables: [rejected]}
-
-      assert {:completed, ^rejected, ^result} = Decision.decide(result)
-    end
-
-    test "latest terminal effect determines completion and action outcome" do
-      completed =
-        %{name: :first}
-        |> Effect.stage()
-        |> Effect.complete(:done)
-
-      failed =
-        %{name: :second}
-        |> Effect.stage()
-        |> Effect.fail(:denied)
-
-      result = %Result{effects: [completed, failed]}
-
-      assert Result.completions(result) == [completed, failed]
-      assert Result.latest_completion(result) == failed
-      assert Result.action_outcome(result) == {:error, :denied}
-      assert {:completed, ^failed, ^result} = Decision.decide(result)
-    end
-
-    test "blank replies become no_response while non-blank replies become reply" do
-      blank = %Result{reply_text: " \n\t "}
-      visible = %Result{reply_text: "done"}
-
-      assert {:no_response, ^blank} = Decision.decide(blank)
-      assert {:reply, ^visible} = Decision.decide(visible)
-    end
-
     test "lifecycle snapshot normalizes cancellation and visibility" do
       cancelled =
         %{name: :action}
@@ -520,24 +371,6 @@ defmodule SpectreTurnArbitrationTest do
       assert lifecycle.latest_completion == cancelled
       assert lifecycle.action_outcome == {:cancelled, :host_cancelled}
       assert lifecycle.visible_reply?
-    end
-
-    test "Turn.from_result stores the same lifecycle used for its decision" do
-      result = %Result{reply_text: "hello"}
-
-      turn =
-        Turn.from_result(
-          SpectreTurnArbitrationTest,
-          Input.new("hello"),
-          [source: :test],
-          result
-        )
-
-      assert {:reply, ^result} = turn.decision
-      assert turn.metadata.lifecycle == Result.lifecycle(result)
-      assert turn.opts == []
-      assert turn.input.raw == nil
-      assert turn.agent == SpectreTurnArbitrationTest
     end
   end
 

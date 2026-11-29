@@ -73,6 +73,20 @@ defmodule Spectre.ServerRegistryTest do
              )
 
     assert length(Enum.uniq([first, second, other])) == 3
+    ref = Spectre.Server.Ref.new(@agent, "first")
+    assert %{agent: @agent, ref: ^ref} = Spectre.Server.identity(first)
+    assert {:ok, [{^first, ^ref}]} = ServerRegistry.owners(@agent, @registry, 1)
+    assert {:ok, [{^first, ^ref}, {^second, _}]} = ServerRegistry.owners(@agent, @registry, 5)
+    logical_agent = Spectre.AgentRef.new(@agent, id: "separate-owner")
+
+    assert {:ok, separate} =
+             ServerRegistry.ensure_started(supervisor, logical_agent, "first", opts)
+
+    refute separate == first
+
+    assert {:ok, [{^separate, %{agent_ref: ^logical_agent}}]} =
+             ServerRegistry.owners(logical_agent, @registry, 3)
+
     assert :ok = DynamicSupervisor.terminate_child(supervisor, first)
     assert {:error, :server_not_found} = ServerRegistry.lookup(@agent, "first", @registry)
     assert {:ok, restarted} = ServerRegistry.ensure_started(supervisor, @agent, "first", opts)

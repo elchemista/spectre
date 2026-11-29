@@ -1,6 +1,6 @@
 defmodule Spectre.Server.Services do
   @moduledoc """
-  Compatibility services for the 0.3 Stack, used in Server workers.
+  Stack-backed inference, classification and rendering for Server workers.
 
   Generations prepare provider-neutral plans and never execute their actions.
   The Server submits consolidated proposals to its configured GAM bridge.
@@ -10,7 +10,7 @@ defmodule Spectre.Server.Services do
   alias Spectre.Inference.Request
 
   def generate(request, context, opts) do
-    ctx = Spectre.Server.ServiceContext.legacy(context, request.input, opts, request.assigns)
+    ctx = Spectre.Server.ServiceContext.build(context, request.input, opts, request.assigns)
 
     with {:ok, plan} <- Spectre.Prompt.build(ctx.agent, request.prompt, ctx, ctx.opts),
          inference <- Request.for_response(plan, ctx, ctx.opts),
@@ -21,7 +21,7 @@ defmodule Spectre.Server.Services do
   end
 
   def classify(request, context, opts) do
-    ctx = Spectre.Server.ServiceContext.legacy(context, request.input, opts, %{})
+    ctx = Spectre.Server.ServiceContext.build(context, request.input, opts, %{})
     choices = request.choices || []
     pending_context = classification_context(request.context)
     assigns = Keyword.get(ctx.opts, :classifier_assigns, %{}) |> Map.new()
@@ -32,18 +32,16 @@ defmodule Spectre.Server.Services do
       |> Keyword.put(:pending_context, pending_context)
       |> Keyword.put(:classifier_assigns, Map.put(assigns, :pending_context, pending_context))
 
-    case Spectre.Router.LLMClassifier.classify(ctx.input.text, choices, opts) do
-      {:ok, route} -> {:classified, route.label}
-      {:error, _} = error -> error
-      other -> {:error, {:invalid_classifier_result, other}}
+    with {:ok, route} <- Spectre.Router.LLMClassifier.classify(ctx.input.text, choices, opts) do
+      {:classified, route.label}
     end
   end
 
-  defp classification_context(%{presentation: %Spectre.GAM.Presentation{} = presentation}) do
+  defp classification_context(%{presentation: %ExGAM.Presentation{} = presentation}) do
     # Public material only. Candidate, authority handles, input envelopes and
     # executor data must not leak into a classifier prompt through `inspect`.
     Spectre.JSON.encode!(%{
-      material: Spectre.GAM.Presentation.material(presentation),
+      material: ExGAM.Presentation.material(presentation),
       rendered_payload: presentation.rendered_payload
     })
   end
@@ -52,10 +50,10 @@ defmodule Spectre.Server.Services do
   defp classification_context(_), do: nil
 
   def respond(content, context, opts) when is_atom(content) do
-    ctx = Spectre.Server.ServiceContext.legacy(context, context.input, opts, %{})
+    ctx = Spectre.Server.ServiceContext.build(context, context.input, opts, %{})
 
-    case Spectre.Runner.reply(content, ctx.input, ctx, ctx.opts) do
-      {:ok, result} -> {:rendered, result.reply_text}
+    case Spectre.Server.ReplyRenderer.render(content, ctx, ctx.opts) do
+      {:ok, text} -> {:rendered, text}
       {:error, _} = error -> error
     end
   end
@@ -64,8 +62,6 @@ defmodule Spectre.Server.Services do
     do: Inference.complete(ctx.agent, request, ctx)
 
   defp complete(request, inference, ctx, context) do
-    # Selection and immutable descriptor reuse the existing cognitive boundary;
-    # the new stream worker owns transport rather than creating an Instance.
     with {:ok, prepared} <- Inference.prepare(ctx.agent, inference, ctx) do
       Spectre.Server.Stream.run(prepared, request, context, ctx.opts)
     end

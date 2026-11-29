@@ -1,7 +1,7 @@
 defmodule Spectre.Server.GAM.Managed.Binding do
   @moduledoc false
-  alias Spectre.GAM
-  alias Spectre.GAM.Mind.Turn
+  alias ExGAM, as: GAM
+  alias ExGAM.Mind.Turn
   alias Spectre.Server.GAM.Effect
   alias Spectre.Server.GAM.Managed.{Approval, Content, Executor, Gate, Ingress, Material}
 
@@ -320,7 +320,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
             approver,
             context.consent_expires_at,
             Map.get(context, :managed_revision, 1),
-            Map.get(context, :skill)
+            Map.get(context, :activity_mount)
           )
         end
     end
@@ -416,9 +416,11 @@ defmodule Spectre.Server.GAM.Managed.Binding do
 
   defp validate_callback!(_, _), do: invalid!("binding callback must be an explicit MFA pair")
 
-  @spec frozen_skill(map() | nil) :: map() | nil
-  defp frozen_skill(skill) when is_map(skill), do: Map.take(skill, [:id, :module])
-  defp frozen_skill(_), do: nil
+  @spec frozen_activity_mount(map() | nil) :: map() | nil
+  defp frozen_activity_mount(activity_mount) when is_map(activity_mount),
+    do: Map.take(activity_mount, [:id, :module])
+
+  defp frozen_activity_mount(_), do: nil
 
   @spec frozen_policy(map(), map()) :: map()
   defp frozen_policy(entry, context) do
@@ -438,7 +440,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
     |> Map.take([
       :agent,
       :server,
-      :skill,
+      :activity_mount,
       :activity,
       :assigns,
       :input,
@@ -464,7 +466,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
     frozen = %{
       "current_flow" => Map.get(context, :current_flow),
       "current_scope" => Map.get(context, :current_scope),
-      "skill" => frozen_skill(Map.get(context, :skill)),
+      "activity_mount" => frozen_activity_mount(Map.get(context, :activity_mount)),
       "namespace" => Keyword.get(context.options, :namespace)
     }
 

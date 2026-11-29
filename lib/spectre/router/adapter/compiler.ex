@@ -119,7 +119,9 @@ defmodule Spectre.Router.Adapter.Compiler do
   def validate_definition(%Definition{} = definition) do
     adapters = compiled_adapters(definition.router)
     adapter_ids = Map.keys(adapters)
-    scope = if definition.kind == :skill, do: {:skill, definition.id}, else: :agent
+
+    scope =
+      if definition.kind == :activity_mount, do: {:activity_mount, definition.id}, else: :agent
 
     with :ok <- validate_rule_set(definition.rules, definition.kind, scope, adapter_ids) do
       validate_mounted_rule_sets(definition, adapter_ids)
@@ -424,13 +426,18 @@ defmodule Spectre.Router.Adapter.Compiler do
   end
 
   @spec validate_mounted_rule_sets(Definition.t(), [atom()]) :: :ok | {:error, term()}
-  defp validate_mounted_rule_sets(%Definition{kind: :skill}, _adapter_ids), do: :ok
+  defp validate_mounted_rule_sets(%Definition{kind: :activity_mount}, _adapter_ids), do: :ok
 
-  defp validate_mounted_rule_sets(%Definition{skills: mounts}, adapter_ids) do
+  defp validate_mounted_rule_sets(%Definition{activity_mounts: mounts}, adapter_ids) do
     Enum.reduce_while(mounts, :ok, fn mount, :ok ->
-      skill = Definition.fetch!(mount.module)
+      activity_mount = Definition.fetch!(mount.module)
 
-      case validate_rule_set(skill.rules, :agent, {:skill, mount.id}, adapter_ids) do
+      case validate_rule_set(
+             activity_mount.rules,
+             :agent,
+             {:activity_mount, mount.id},
+             adapter_ids
+           ) do
         :ok -> {:cont, :ok}
         {:error, _reason} = error -> {:halt, error}
       end
@@ -461,7 +468,7 @@ defmodule Spectre.Router.Adapter.Compiler do
       control = Enum.find(via, &(&1 in @control_steps)) ->
         {:error, {:router_control_step_in_rule_via, scope, label, control}}
 
-      kind == :skill ->
+      kind == :activity_mount ->
         :ok
 
       true ->
@@ -492,17 +499,17 @@ defmodule Spectre.Router.Adapter.Compiler do
   end
 
   @spec scoped_rule_sets(Definition.t()) :: [{Definition.scope(), [map()]}]
-  defp scoped_rule_sets(%Definition{kind: :skill} = definition) do
-    [{{:skill, definition.id}, definition.rules}]
+  defp scoped_rule_sets(%Definition{kind: :activity_mount} = definition) do
+    [{{:activity_mount, definition.id}, definition.rules}]
   end
 
   defp scoped_rule_sets(%Definition{} = definition) do
     own = [{:agent, definition.rules}]
 
     mounted =
-      Enum.map(definition.skills, fn mount ->
-        skill = Definition.fetch!(mount.module)
-        {{:skill, mount.id}, skill.rules}
+      Enum.map(definition.activity_mounts, fn mount ->
+        activity_mount = Definition.fetch!(mount.module)
+        {{:activity_mount, mount.id}, activity_mount.rules}
       end)
 
     own ++ mounted

@@ -40,14 +40,11 @@ end
 defmodule SpectreHardeningCompletionTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Awaitable
   alias Spectre.Effect
   alias Spectre.Input
   alias Spectre.Journal.Record
   alias Spectre.Journal.Recorder
   alias Spectre.Lifecycle
-  alias Spectre.Policy
-  alias Spectre.Policy.Matcher
   alias Spectre.Policy.Resolution
   alias Spectre.Result
   alias Spectre.Router.Arbitration
@@ -77,88 +74,19 @@ defmodule SpectreHardeningCompletionTest do
       assert replayed.effect.result == :done
     end
 
-    test "policy accept and reject are atomic transitions" do
-      for {kind, label, expected_status, pending_count} <- [
-            {:accept, :yes, :approved, 1},
-            {:reject, :no, :cancelled, 0}
-          ] do
-        {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-        assert {:ok, resolved} = Lifecycle.apply(opened.to, {:resolve_policy, kind, label})
-        assert resolved.effect.status == expected_status
-        assert length(resolved.to.pending_effects) == pending_count
-        assert resolved.awaitable.status == if(kind == :accept, do: :accepted, else: :rejected)
-      end
-    end
-
-    test "every executable command rejects a waiting-policy effect" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-      id = opened.effect.id
-
-      for command <- [{:complete_effect, id, :done}, {:fail_effect, id, :failed}] do
-        assert {:error, {:invalid_effect_transition, ^id, :waiting_policy, _target}} =
-                 Lifecycle.apply(opened.to, command)
-      end
-    end
-
-    test "policy attempts are explicit and terminal attempts cannot be incremented" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-      awaitable = opened.awaitable
-
-      assert {:ok, attempted} = Lifecycle.apply(opened.to, {:policy_attempt, awaitable.id})
-      assert attempted.awaitable.attempts == 1
-
-      assert {:ok, resolved} = Lifecycle.apply(attempted.to, {:resolve_policy, :reject, :no})
-
-      assert {:error, {:invalid_awaitable_transition, _, :rejected, :attempted}} =
-               Lifecycle.apply(resolved.to, {:policy_attempt, awaitable.id})
-    end
-
-    test "policy expiration cancels only its gated effect" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-      assert {:ok, expired} = Lifecycle.apply(opened.to, {:expire_policy, opened.awaitable.id})
-      assert expired.event == :policy_expired
-      assert expired.awaitable.status == :expired
-      assert Effect.outcome(expired.effect) == {:cancelled, :policy_expired}
-      assert expired.to.pending_effects == []
-    end
-
     test "unknown commands cannot mutate state" do
       state = %State{revision: 4}
       assert {:error, {:unknown_lifecycle_command, :invented}} = Lifecycle.apply(state, :invented)
       assert state == %State{revision: 4}
     end
 
-    test "next decision and result projection use the same lifecycle kernel" do
+    test "result projection uses the lifecycle kernel" do
       result = %Result{reply_text: "ready"}
-      assert {:reply, ^result} = Lifecycle.next(result)
       assert Result.lifecycle(result) == Lifecycle.projection(result)
     end
   end
 
   describe "pure policy matcher" do
-    test "accept, reject, and no-match produce canonical results without state" do
-      policy = policy()
-
-      assert {:ok, %Resolution{kind: :accept, label: :yes, source: :user}} =
-               Matcher.match(policy, "yes")
-
-      assert {:ok, %Resolution{kind: :reject, label: :no, source: :user}} =
-               Matcher.match(policy, "no")
-
-      assert :no_match = Matcher.match(policy, "maybe")
-      assert Policy.decide(policy, "yes") == {:accept, :yes}
-    end
-
-    test "accept evidence has stable precedence when patterns overlap" do
-      policy = %Policy{
-        accepts: [%{label: :accept_first, regex: [~r/^same$/]}],
-        rejects: [%{label: :reject_second, regex: [~r/^same$/]}]
-      }
-
-      assert {:ok, %Resolution{kind: :accept, label: :accept_first}} =
-               Matcher.match(policy, "same")
-    end
-
     test "trusted and user resolutions share one validated value type" do
       assert {:ok, user} = Resolution.new(:accept, :yes, :user)
       assert {:ok, host} = Resolution.new(:accept, :yes, :host, %{proof: :durable})
@@ -167,83 +95,9 @@ defmodule SpectreHardeningCompletionTest do
       assert {:error, {:invalid_policy_resolution, :maybe, _, _, _}} =
                Resolution.new(:maybe, :yes, :host)
     end
-
-    test "global interrupts are opt-in while a policy is open" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-
-      assert {:ok, result} =
-               Spectre.ask(@agent, "help",
-                 state: opened.to,
-                 policy_global_interrupts?: true,
-                 policy_interrupt_via: [:regex]
-               )
-
-      assert result.reply_text == "interrupt help"
-      assert result.route.label == :HELP
-      assert %Awaitable{status: :open} = Result.open_awaitable(result)
-    end
-
-    test "strict journal configuration errors are not swallowed by policy interrupt probing" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-
-      assert {:error, {:invalid_journal_configuration, :async_journal_cannot_fail_turn}} =
-               Spectre.ask(@agent, "help",
-                 state: opened.to,
-                 policy_global_interrupts?: true,
-                 journal:
-                   {SpectreHardeningCompletionTest.Store,
-                    [mode: :async, on_error: :error, store_opts: [pid: self()]]}
-               )
-    end
   end
 
   describe "dispatch and execution separation" do
-    test "dispatcher returns capability outcome and never receives lifecycle state" do
-      effect = action_effect(%{value: 7})
-      ctx = %{agent: @agent, input: Input.new(""), opts: [test_pid: self()]}
-
-      assert {:ok, {:performed, %{value: 7}}} =
-               Spectre.ActionDispatcher.dispatch(effect, ctx)
-
-      assert_receive {:hardening_action, %{value: 7}}
-    end
-
-    test "execution applies the dispatcher outcome through lifecycle" do
-      effect = action_effect(%{value: 8})
-      {:ok, staged} = Lifecycle.apply(%State{}, {:stage_effect, effect, nil})
-      ctx = %{agent: @agent, input: Input.new(""), opts: [test_pid: self()]}
-
-      assert {:ok, result} = Spectre.Execution.execute_pending(staged.to, ctx)
-      assert [%Effect{status: :completed}] = result.effects
-      assert result.state.pending_effects == []
-
-      assert match?(
-               %Spectre.Transition{event: :effect_completed},
-               result.metadata.execution_transition
-             )
-    end
-
-    test "waiting effects are rejected before the dispatcher is invoked" do
-      {:ok, opened} = Lifecycle.apply(%State{}, {:stage_effect, action_effect(), :confirm})
-      ctx = %{agent: @agent, input: Input.new(""), opts: [test_pid: self()]}
-
-      assert {:error, {:effect_not_approved, _id}} =
-               Spectre.Execution.execute_pending(opened.to, ctx)
-
-      refute_received {:hardening_action, _args}
-    end
-
-    test "durable continuation commands retain trace identity without reusing turn identity" do
-      assert {:ok, turn} = Spectre.turn(@agent, "perform")
-      assert {:needs, _effect, staged} = turn.decision
-
-      assert {:ok, completed} = Spectre.execute(@agent, staged)
-
-      first = staged.metadata.runtime_identity
-      second = completed.metadata.runtime_identity
-      assert first.trace_id == second.trace_id
-      assert first.turn_id != second.turn_id
-    end
   end
 
   describe "journal, explanations, and telemetry" do
@@ -345,13 +199,6 @@ defmodule SpectreHardeningCompletionTest do
       @agent,
       :agent
     )
-  end
-
-  defp policy do
-    %Policy{
-      accepts: [%{label: :yes, regex: [~r/^yes$/]}],
-      rejects: [%{label: :no, regex: [~r/^no$/]}]
-    }
   end
 
   defp candidate(label, provider, score, margin) do

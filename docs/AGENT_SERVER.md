@@ -1,10 +1,10 @@
-# Agent, Server and Activities in 0.4.1
+# Agent, Server and Activities in 0.5.0
 
 AgentServer manages GAM automatically. For startup, application callbacks and
 the boundary between application policy and kernel invariants, see
 [Automatic GAM](MANAGED_GAM.md).
 
-Spectre 0.4 separates declarations from application behavior:
+Spectre separates declarations from application behavior through
 **Stack → Agent → Server**, with the Runtime owning the GenServer and GAM owning
 admission of the host's declared governed consequences. The existing router,
 classifiers, labeled examples, semantic lookup and training remain available.
@@ -17,19 +17,19 @@ satellite adapters. Existing application effects still require an explicit audit
 
 For your first Server, [run the mail walkthrough](HANDLER_WALKTHROUGH.md). For an existing Server, [look up the event that calls your handler](SERVER_CALLBACKS.md). A direct reply reaches the consumer. An asynchronous command can resume in `handle_result/3`. A foreground wait declared by the Server can take the next input in `handle_pending/3`.
 
-## Skill Servers share the root's automatic GAM
+## Activity Servers share the root's automatic GAM
 
-`Spectre.Skill, server: MyApp.SkillServer` gives a mount its own GenServer and
+`Spectre.Activity, server: MyApp.ActivityServer` gives a mount its own GenServer and
 ordinary Server callbacks. It keeps local state, workers, streams, pending
 intentions and a separate checkpoint key. The root automatically supplies its
-existing GAM connection, identity and shared authority ledger; the Skill does
+existing GAM connection, identity and shared authority ledger; the Activity does
 not start another Domain or implement a Host.
 
-Skills can run concurrently while the shared kernel orders admission. Effects
+Mounted Activities can run concurrently while the shared kernel orders admission. Effects
 must satisfy both the root's configured operations and the mount's `governed:`
-allowlist. Proposal provenance identifies the Skill. Consent targets that mount
+allowlist. Proposal provenance identifies the Activity. Consent targets that mount
 and its exact presentation; expiry records lifecycle facts without erasing a
-Duty. See [Skills](SKILLS.md) for the complete shared/local ownership table and
+Duty. See [mounted Activities](ACTIVITY_MOUNTS.md) for the complete shared/local ownership table and
 confirmation example.
 
 ## Root Server example
@@ -285,6 +285,7 @@ The question itself has the default 30-second timeout. [Callback arguments and d
 
 | Setting | Where it goes | Effect |
 | --- | --- | --- |
+| `restartable: true` | Start options | Lets the parent retry a failed execution with the original arguments and tool scope. The retry has a new ref and records `retry_of`. |
 | `as: :quarterly` | `start_activity(ctx, type, args, opts)` | Assigns a unique live name within the Root. Each unnamed start receives its own execution reference. A name becomes reusable after an execution ends. |
 | `scope: [{:documents, :read}]` | Start options | Narrows tool access for this execution. `:all` (the default) adds no further restriction. An empty list permits no tools. |
 | `on_result: :report_started` | Start options | Calls `handle_result(:report_started, {:ok, %{ref: ref, key: key}}, ctx)` when the execution is ready. A denied or failed start delivers `{:error, reason}`. Without a tag, the consumer still receives lifecycle events and a rejected command is reported as `{:activity_command_failed, interaction, :start_activity, error}`. |
@@ -302,8 +303,8 @@ explicit `await_input` or `await_reply` keeps it active while awaiting a respons
 An Activity waiting for an application message through `handle_info/2` can use
 `:keep` or the default notification policy. A parent can handle each direct
 child's `{:completed, value}`, `{:failed, reason}` or `:cancelled` in its
-own `handle_activity/3` while it is running. Child events in that callback use a
-bounded, best-effort queue.
+own `handle_activity/3` while it is running. The live delivery queue
+preserves terminal results under notification pressure.
 
 A launch that loses its local supervisor or registry before adoption releases
 its slot and name. A bounded number of these unadopted references can still
@@ -413,31 +414,50 @@ Domain's reconciliation path.
 
 ### Failure, restart and storage recovery
 
-A failed Activity ends that execution while the Root and sibling Activities
-continue. The Root can receive an admitted effect's outcome even after its
-Activity ends. Checkpoints remain available while a governed command is
-unconfirmed. Cancellation closes waits and pending presentations. Admitted
-effects still go through reconciliation.
+The coordinator monitors each running Activity. On `{:failed, reason}` the Root
+can report the error or apply application recovery policy. A supervised child
+exiting and an Activity calling `fail/2` both have a visible failure path.
+Pass `restartable: true` when starting on-demand work to allow an explicit retry.
+For example, a callback can record the failed ref and ask what to do:
 
-On one BEAM node, a supervised Root restart can reattach to the existing
-Domain and Activities. If a Root dies while its supervisor stays live, Managed
-GAM waits up to `gam: [shutdown_timeout: ...]` for reattachment (30 seconds by
-default). The live coordinator queues up to 256 events plus one awaiting a
-Root acknowledgement. It delivers retained events to the replacement Root.
-Use `event_id` when displaying activity history. After storage recovery, the Root
-sees affected Activities end with `{:failed, :gam_storage_recovered}` and can
-start fresh work.
-[Checkpoints and reconciliation](#checkpoints-and-reconciliation).
+```elixir
+def handle_activity(%{ref: ref}, {:failed, _reason}, ctx) do
+  ctx |> assign(:failed_report, ref) |> respond("Report failed. Retry it?")
+end
 
-If the coordinator stops while the Root is alive, the consumer receives
-`{:activities_unavailable, :coordinator_stopped}` from the Root. A new start can
-open a new coordinator. A Managed GAM or VM loss also ends the live Activity
-processes. Activity checkpoints preserve recovery evidence and can remain on
-disk for an uncertain governed effect. Restarting the application restores the
-Root and Domain; consult GAM for already-admitted effects and start new work
-explicitly. If the receipt for an earlier start was lost, recovery resumes its
-original command only when the coordinator still knows that command ID.
-Otherwise the continuation receives `{:error, :activity_start_outcome_unknown}`.
+def handle_activity(identity, event, ctx), do: super(identity, event, ctx)
+
+def handle_flow({:reports, :retry}, _input, %{assigns: %{failed_report: ref}} = ctx),
+  do: restart_activity(ctx, ref)
+```
+
+This fragment assumes the Agent declares a `:retry` route and tracks one failed
+report. For several failures, let the user choose a specific ref. A retry gets
+a new ref and uses the original arguments and scope. Repeating the request
+for the same failure resolves to the same retry. Cancellation closes the
+execution's waits. Effects already admitted retain their original GAM identity.
+
+On a supervised Root restart, the live Managed GAM owner on the same node
+waits for reattachment for `gam: [shutdown_timeout: ...]` (default 30 seconds).
+Terminal events and governed outcomes remain queued until the Root acknowledges
+them. Ordinary output may be dropped under load. Deduplicate UI events with
+`event_id`. An application's external consumer needs its own delivery contract
+for durable notifications.
+
+If the coordinator stops, the Root reports
+`{:activities_unavailable, :coordinator_stopped}`. Its replacement uses the
+live managed session's record of executions. A surviving mounted Server
+reattaches with the same PID and ref, including correlations for pending replies.
+An on-demand worker lost with its supervisor is reported to the parent. If
+recovery lacks evidence of a previous start, it reports
+`{:error, :activity_start_outcome_unknown}`. Check its recorded identity before
+starting new work. After GAM storage recovery, affected Activities can end with
+`{:failed, :gam_storage_recovered}`.
+
+VM loss ends the live processes. Checkpoints preserve recovery evidence for
+the Root and uncertain governed work. Reconcile an admitted effect before
+deciding whether any new work is needed. [Checkpoints and reconciliation](#checkpoints-and-reconciliation).
+
 Transient fence failures retry with exponential backoff up to 30 seconds.
 
 ## Reusable flows and targeted answers
@@ -644,6 +664,9 @@ already committed effect.
 
 ## Checkpoints and reconciliation
 
+For a 0.4.1 deployment, check for retired mounted checkpoint keys and frozen
+execution records before opening a production store with 0.5.0. [Upgrade errors](MIGRATING_TO_0_4.md#opening-existing-data).
+
 The default runs entirely in RAM without a database or satellite package.
 For durable custom storage, one module can implement `Spectre.Server.Store`
 for coordination and its `ledger_*` callbacks for canonical GAM history.
@@ -763,7 +786,7 @@ The configured consumer resets the root through `Spectre.Server.reset/2`:
 
 The root PID, registered name, identity and configuration remain stable. Reset
 clears conversation history, assigns, private state, queued input, pending waits
-and old continuations; mounted Skill processes restart, so their PIDs change.
+and old continuations; mounted Activity processes restart, so their PIDs change.
 The root runs `terminate(:reset, context)` and initializes again from the original
 startup defaults through `init/2`. Release application-owned timers, monitors,
 workers and other resources in the termination callback; dropping a private
@@ -780,7 +803,7 @@ session. Reset does not merge those histories or erase external effects.
 
 The call returns after activation and initialization. `timeout:` bounds reset
 work and defaults to 30,000 milliseconds. Unresolved governed work returns
-`{:error, :reset_busy}`; reconcile it before resetting. Reset a Skill through its
+`{:error, :reset_busy}`; reconcile it before resetting. Reset an Activity through its
 root. Successful reset emits
 `{Spectre.Server, server, {:reset, %{session: token, previous_domain: old, domain: new}}}`.
 
@@ -798,12 +821,7 @@ instead; those preserve the running application's session state. See
 
 ## Migration boundaries
 
-Existing Instance/Run, Session, Work/Vigil and reflection APIs remain supported.
-They have different checkpoint and execution contracts. Inventory an application's
-effects, hooks and stored continuations before changing its owner; installing
-0.4 does not automatically put old direct effects behind GAM.
+Applications built on Instance or Run must port their callbacks and migrate persisted data before switching to AgentServer. See [Migration](MIGRATING_TO_0_4.md) and [Compatibility](COMPATIBILITY.md).
 
-Use [Migration](MIGRATING_TO_0_4.md) for the Server conversion and
-[Compatibility](COMPATIBILITY.md) for the retained runtime's guide archive.
 The [Stack integration](https://github.com/elchemista/spectre_ecosystem/tree/main/integration/stack_tools)
 exercises the current Server/tool/GAM contracts with deterministic providers.

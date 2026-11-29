@@ -21,10 +21,10 @@ defmodule Spectre.Definition.ContractRegistry do
                        {:policies, "spectre.definition.policies/1", :must_understand},
                        {:prompt_fragments, "spectre.prompt.fragments/1", :must_understand},
                        {:requirements, "spectre.definition.requirements/1", :must_understand},
-                       {:skills, "spectre.definition.skills/1", :must_understand},
+                       {:activity_mounts, "spectre.definition.activity_mounts/1",
+                        :must_understand},
                        {:compiled_runtime, "spectre.definition.compiled-runtime/1",
                         :must_understand},
-                       {:change_surface, "spectre.definition.change-surface/1", :must_understand},
                        {:execution, "spectre.definition.execution/1", :must_understand},
                        {:projection, "spectre.definition.projection/1", :advisory}
                      ],
@@ -33,11 +33,7 @@ defmodule Spectre.Definition.ContractRegistry do
                          component_type: type,
                          schema_ref: schema,
                          criticalities: [criticality],
-                         version: 1,
-                         validator:
-                           if(type == :change_surface,
-                             do: {Spectre.Morph.Surface, :validate_component}
-                           )
+                         version: 1
                        }
                      end
                    )

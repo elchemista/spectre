@@ -23,8 +23,8 @@ defmodule Spectre.ActionProtection do
   @doc """
   Returns the matching policy in the active route scope.
 
-  Agent protections are global. Skill protections apply only to effects staged
-  by that mounted Skill, preventing two Skills bound to the same concrete
+  Agent protections are global. Activity protections apply only to effects staged
+  by that mounted Activity, preventing two Activity mounts bound to the same concrete
   action from stealing each other's policy.
   """
   @spec protected_by(module(), Effect.t(), Spectre.Definition.scope() | nil) :: term()

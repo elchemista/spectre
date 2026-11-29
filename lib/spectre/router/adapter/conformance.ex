@@ -209,7 +209,7 @@ defmodule Spectre.Router.Adapter.Conformance do
 
   @spec valid_scope?(term()) :: boolean()
   defp valid_scope?(:agent), do: true
-  defp valid_scope?({:skill, id}), do: not is_nil(id)
+  defp valid_scope?({:activity_mount, id}), do: not is_nil(id)
   defp valid_scope?(_scope), do: false
 
   @spec failure(phase(), term()) :: {:error, failure()}

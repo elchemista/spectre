@@ -93,40 +93,31 @@ defmodule SpectreSmallModuleBranchTest.PromptProviders do
   def invalid(_ctx), do: [:invalid]
 end
 
-defmodule SpectreSmallModuleBranchTest.SessionAgent do
-  @moduledoc false
-  use Spectre.Agent
-
-  flow :session do
-    on :HELLO, regex: ~r/^hello$/ do
-      run(:respond)
-    end
-  end
-
-  def respond(_input, _ctx), do: {:ok, "hello"}
+defmodule SpectreSmallModuleBranchTest.Server do
+  use Spectre.Server
 end
 
-defmodule SpectreSmallModuleBranchTest.MountSkill do
+defmodule SpectreSmallModuleBranchTest.ServerAgent do
+  use Spectre.Agent, server: SpectreSmallModuleBranchTest.Server
+end
+
+defmodule SpectreSmallModuleBranchTest.MountActivity do
   @moduledoc false
 
   def definition do
-    %Spectre.Definition{kind: :skill, id: :mount_skill, owner: __MODULE__}
+    %Spectre.Definition{kind: :activity_mount, id: :mount_activity_mount, owner: __MODULE__}
   end
 end
 
 defmodule SpectreSmallModuleBranchTest do
   use ExUnit.Case, async: false
 
-  alias Spectre.Classifier.Math
   alias Spectre.Context
   alias Spectre.Effect
   alias Spectre.Eval.Case, as: EvalCase
   alias Spectre.Provider.Failure
   alias Spectre.Provider.Reply
   alias Spectre.Router.Candidate
-  alias Spectre.Router.Plugs.Terminalize
-  alias Spectre.Skill.Mount
-  alias SpectreSmallModuleBranchTest.MountSkill
 
   test "context helpers are immutable and prepend diagnostics" do
     original = %Context{}
@@ -138,15 +129,6 @@ defmodule SpectreSmallModuleBranchTest do
     assert changed.halted?
     assert changed.traces == [:routed]
     assert changed.errors == [:failed]
-
-    assert Context.lifecycle_run_id(original) == nil
-
-    assert Context.lifecycle_run_id(%{
-             opts: [instance_run_lifecycle?: true, run_id: "run-owned"]
-           }) == "run-owned"
-
-    assert Context.lifecycle_run_id(%{opts: [run_id: "ordinary-runtime"]}) == nil
-    assert Context.lifecycle_run_id(%{opts: [instance_run_lifecycle?: true, run_id: ""]}) == nil
   end
 
   test "identity returns UUIDv7 and stable keys for binary and arbitrary terms" do
@@ -303,7 +285,7 @@ defmodule SpectreSmallModuleBranchTest do
     assert nil ==
              Spectre.ActionProtection.protected_by(
                agent,
-               %Effect{name: :other, scope: {:skill, :missing}}
+               %Effect{name: :other, scope: {:activity_mount, :missing}}
              )
   end
 
@@ -423,68 +405,6 @@ defmodule SpectreSmallModuleBranchTest do
 
     assert {:error, %Failure{kind: :invalid_reply}} =
              LLM.complete("invalid", model: {SpectreSmallModuleBranchTest.LegacyLLM, :invalid})
-  end
-
-  test "execution rejects invalid durable origins and replays terminal effects" do
-    agent = SpectreSmallModuleBranchTest.ProtectionAgent
-    context = %{agent: agent, input: Spectre.Input.new(""), opts: []}
-    base = Effect.stage_action(%{id: "effect", name: :perform}, agent, :agent)
-
-    assert {:ok, %{events: [%{type: :effect_missing}]}} =
-             Spectre.Execution.execute_pending(%Spectre.State{}, context)
-
-    cases = [
-      {%{base | status: :completed}, {:effect_not_executable, "effect", :completed}, context},
-      {%{base | kind: :retrieval}, {:unsupported_effect_kind, :retrieval}, context},
-      {%{base | scope: nil}, {:effect_scope_missing, "effect"}, context},
-      {base, {:effect_agent_missing, "effect"}, %{}},
-      {%{base | scope: {:skill, :missing}}, :effect_scope_unresolvable, context},
-      {%{base | owner: String}, {:effect_owner_mismatch, "effect", String, agent}, context}
-    ]
-
-    Enum.each(cases, fn {effect, expected, ctx} ->
-      state = %Spectre.State{pending_effects: [effect], planned_effects: [effect]}
-      assert {:error, reason} = Spectre.Execution.execute_pending(state, ctx)
-
-      if expected == :effect_scope_unresolvable,
-        do: assert(match?({:effect_scope_unresolvable, "effect", {:skill, :missing}, _}, reason)),
-        else: assert(reason == expected)
-    end)
-
-    terminal = Effect.complete(base, {:ok, "already done"})
-    replay_state = %Spectre.State{pending_effects: [base], planned_effects: [terminal]}
-
-    assert {:ok, %{reply_text: "already done", events: [%{type: :effect_already_resolved}]}} =
-             Spectre.Execution.execute_pending(replay_state, context)
-  end
-
-  test "action hooks execute module and function arities and aggregate invalid replies" do
-    agent = SpectreSmallModuleBranchTest.HookAgent
-
-    function_hooks = [
-      %{action: :perform, on: :delivered, run: fn -> :ok end},
-      %{action: :perform, on: :delivered, run: fn _result -> {:ok, :done} end},
-      %{action: :perform, on: :delivered, run: fn _result, _ctx -> :ok end},
-      %{action: :perform, on: :delivered, run: fn _result, _ctx, _hook -> :ok end}
-    ]
-
-    completed =
-      Effect.stage_action(
-        %{name: :perform, payload: %{hooks: function_hooks}},
-        agent,
-        :agent
-      )
-      |> Effect.complete({:ok, :value})
-
-    ignored = %Effect{kind: :retrieval, status: :completed}
-    result = %Spectre.Result{effects: [completed, ignored], input: Spectre.Input.new("input")}
-
-    assert :ok = Spectre.ActionHooks.run(agent, :delivered, result, %{}, hook_timeout: 100)
-
-    bad = %{completed | payload: %{hooks: [%{action: :perform, on: :delivered, run: :invalid}]}}
-
-    assert {:error, [{:invalid_after_action_hook, :invalid}]} =
-             Spectre.ActionHooks.run(agent, :delivered, %{result | effects: [bad]}, %Context{})
   end
 
   test "prompt boundary resolves assets and provider arities while containing malformed operations" do
@@ -622,99 +542,15 @@ defmodule SpectreSmallModuleBranchTest do
              Prompt.build(agent, :base, ctx, runtime_inject: operation)
   end
 
-  test "small compatibility boundaries cover defaults and malformed vector data" do
-    assert :ok = Spectre.Telemetry.emit([:default])
-    assert [] == Math.centroid([])
-    assert 0.0 == Math.raw_cosine_score({:error, :bad})
-    assert 0.0 == Math.raw_cosine_score(:bad)
-    assert [0.0, 0.0] == Math.normalize([0.0, 0.0])
-    assert [0.0, 0.0] == Math.normalize([1.0, :invalid_coordinate])
-
-    context = %Spectre.Router.Context{}
-    assert {:cont, ^context} = Terminalize.call(context, [])
-
-    assert {:ok, %{events: [%{type: :effect_missing}]}} =
-             Spectre.ActionExecutor.execute_pending(
-               %Spectre.State{},
-               %{agent: SpectreSmallModuleBranchTest.SessionAgent}
-             )
-
-    record = Spectre.Journal.Record.new(phase: :coverage)
-    assert {:ok, ^record} = Spectre.Journal.Record.restore(record)
-    assert {:error, {:invalid_journal_record, :bad}} = Spectre.Journal.Record.restore(:bad)
-
-    skill = MountSkill.definition()
-
-    assert %Mount{bindings: %{logical_read: :physical_read}} =
-             Mount.new(
-               MountSkill,
-               skill,
-               bind: %{logical_read: :physical_read}
-             )
-
-    assert_raise ArgumentError, fn ->
-      Mount.new(MountSkill, skill, bind: :invalid)
-    end
-  end
-
-  test "session defaults reject stale execution references and replay resolved effects" do
-    agent = SpectreSmallModuleBranchTest.SessionAgent
-
-    session =
-      start_supervised!({Spectre.Session, agent: agent, state: %Spectre.State{}, idle: false})
-
-    assert {:ok, %Spectre.Result{reply_text: "hello"}} = Spectre.Session.ask(session, "hello")
-    assert {:ok, %Spectre.Turn{}} = Spectre.Session.turn(session, "hello")
-    assert :ok = Spectre.Session.reset(session)
-
-    empty = %Spectre.Result{state: %Spectre.State{}}
-    assert {:error, :no_pending_effect} = Spectre.Session.execute(session, empty)
-
-    current = Effect.stage(%{id: "current", name: :perform})
-    assert :ok = Spectre.Session.reset(session, %Spectre.State{pending_effects: [current]})
-
-    assert {:error, {:stale_execution_result, :missing_effect}} =
-             Spectre.Session.execute(session, empty)
-
-    submitted = Effect.stage(%{id: "submitted", name: :perform})
-    supplied = %Spectre.Result{state: %Spectre.State{pending_effects: [submitted]}}
-
-    assert :ok = Spectre.Session.reset(session, %Spectre.State{})
-
-    assert {:error, {:stale_execution_result, "submitted"}} =
-             Spectre.Session.execute(session, supplied)
-
-    assert :ok = Spectre.Session.reset(session, %Spectre.State{pending_effects: [current]})
-
-    assert {:error, {:stale_execution_result, "submitted", "current"}} =
-             Spectre.Session.execute(session, supplied)
-
-    for terminal <- [
-          Effect.complete(submitted, "done"),
-          Effect.complete(submitted, %{done: true}),
-          Effect.fail(submitted, :failed)
-        ] do
-      assert :ok =
-               Spectre.Session.reset(session, %Spectre.State{planned_effects: [terminal]})
-
-      assert {:ok, %Spectre.Result{events: [%{type: :effect_already_resolved}]}} =
-               Spectre.Session.execute(session, supplied)
-    end
-
-    send(session, {:idle_shutdown, -1})
-    send(session, :idle_shutdown)
-    assert %Spectre.State{} = Spectre.Session.state(session)
-  end
-
-  test "dynamic supervisor default APIs summon and dismiss an isolated session" do
+  test "a named supervisor starts and dismisses an AgentServer" do
     name = SpectreSmallModuleBranchTest.DynamicSupervisor
     start_supervised!({Spectre.Supervisor, name: name})
 
     assert {:ok, session} =
              Spectre.Supervisor.summon(
                name,
-               SpectreSmallModuleBranchTest.SessionAgent,
-               state: %Spectre.State{}
+               SpectreSmallModuleBranchTest.ServerAgent,
+               consumer: self()
              )
 
     assert Process.alive?(session)

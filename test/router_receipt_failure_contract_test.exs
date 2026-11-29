@@ -61,7 +61,7 @@ defmodule SpectreRouterReceiptFailureContractTest do
     route =
       Route.new(%{
         label: "private-label",
-        scope: {:skill, self()},
+        scope: {:activity_mount, self()},
         strategy: "private-strategy",
         accepted?: true
       })
@@ -69,7 +69,7 @@ defmodule SpectreRouterReceiptFailureContractTest do
     candidate =
       Candidate.new(%{
         label: "private-candidate",
-        scope: {:skill, self()},
+        scope: {:activity_mount, self()},
         provider: "private-provider",
         score: "private-score",
         margin: %{private: true},

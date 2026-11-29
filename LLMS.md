@@ -1,4 +1,4 @@
-# Spectre 0.4.1 guide for application authors
+# Spectre 0.5.0 guide for application authors
 
 Use **Stack → Agent → Server** for new applications. The Stack installs packages;
 the Agent declares recognition; the Server implements callbacks inside the
@@ -9,7 +9,7 @@ callbacks or a directly configured provider. GAM verifies declared effects. Star
 ## Generate and extend the supported shape
 
 ```sh
-mix spectre.gen.agent MyApp.SupportAgent --server
+mix spectre.gen.agent MyApp.SupportAgent
 ```
 
 Put routes and recognition examples in the Agent, behavior in `handle_flow/3`,
@@ -68,16 +68,17 @@ truth. See [Routing](docs/ROUTING.md), [Training](docs/TRAINING.md) and
 
 ## Open chat, Activities and package authoring
 
-For open chat, route plain conversation to `generate(ctx, :chat)` and handle
-`:unmatched` with the same generation path. To keep conversational context,
-pass selected previous turns as prompt assigns and render them as data. Recognize
-work using a declared route or a classifier. Start a mission with
-`start_activity(ctx, {:directive, :mission}, %{goal: input.text})`.
-Use the resulting execution reference to inspect, revise, answer or cancel it.
-Activity callbacks use the same Context and command API. Directive can continue
-its reducer or hand off a result through its optional `handle_invocation/3`.
-[Open-chat example](README.md#open-chat-with-directive-missions),
-[Activities](docs/AGENT_SERVER.md#run-a-background-activity).
+For open chat, route ordinary messages to `generate(ctx, :chat)`. A developer
+can start an Activity explicitly from a route, or install Directive with
+`chat: [model: MyApp.MissionInterpreter]` to interpret goals and controls in
+chat. An ordinary turn can pass through to the Agent router. The Root validates
+each Activity command against the Stack and scope.
+
+Use `signal_activity` to send a child a control and `message_parent` for an
+application message in the other direction. The parent handles failures via
+`handle_activity/3`. A failed on-demand execution started with `restartable: true`
+can be retried by ref. [Chat mission walkthrough](README.md#open-chat-with-directive-missions) ·
+[Concurrent Elixir example](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation).
 
 Package authors implement `Spectre.Stack.Installable` and can declare services,
 tools, flows and Activity types in `integration/1`. The Agent exposes selected
@@ -93,7 +94,7 @@ concrete arguments, obtain actual presentation acknowledgement and a separate
 human choice, then let GAM verify admission. An observed Outcome is separate from
 admission; uncertain effects require reconciliation.
 
-Skills with `server:` have independent GenServers and state while sharing the
+Mounted Activities with `server:` have independent GenServers and state while sharing the
 root Domain. Mount `governed:` references restrict existing authority. External
 approval uses the same requesting Domain; the receiving agent mediates the human
 choice. Pulse delivery acceptance never implies consent.
@@ -103,14 +104,10 @@ coordination and per-record Domain projections. A fresh RAM recovery Domain cann
 reuse previous grants or consent. `payload_store` lets the application choose
 content retention, references, encryption and backend through two callbacks.
 
-Read [Managed GAM](docs/MANAGED_GAM.md), [Skills](docs/SKILLS.md),
+Read [Managed GAM](docs/MANAGED_GAM.md), [mounted Activities](docs/ACTIVITY_MOUNTS.md),
 [External approval](docs/EXTERNAL_APPROVALS.md), [Domain storage](docs/DOMAIN_STORAGE.md)
 and [Payload storage](docs/PAYLOAD_STORAGE.md) for these contracts.
 
-## Examples and retained APIs
+## Examples and migration
 
-[Examples](docs/EXAMPLES.md) links executable workflows; [Demo](docs/DEMO.md)
-describes the LiveView application. Existing Instance/Run APIs are indexed in
-[Compatibility](docs/COMPATIBILITY.md). Their checkpoint/Effect lifecycle must
-be migrated explicitly before using the Server/GAM execution loop. Use
-[Migration](docs/MIGRATING_TO_0_4.md) and [Public API](docs/PUBLIC_API.md).
+[Examples](docs/EXAMPLES.md) links executable workflows. [Demo](docs/DEMO.md) describes the LiveView application. To port an Instance application and its stored data, see [Migration](docs/MIGRATING_TO_0_4.md) and the [current public APIs](docs/PUBLIC_API.md).

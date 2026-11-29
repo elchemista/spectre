@@ -1,7 +1,7 @@
 # Stack, Agent, Server and GAM
 
 Spectre's AgentServer separates capability declarations, conversation and
-authority. One Root coordinates the conversation. It can run reusable Skill
+authority. One Root coordinates the conversation. It can run reusable Activity
 mounts and start independent Activities under the same Managed GAM Domain.
 
 ## Responsibilities
@@ -11,11 +11,10 @@ mounts and start independent Activities under the same Managed GAM Domain.
 | `Spectre.Stack` | Installed packages, immutable tool and provider bindings, reusable Flow definitions, Activity types and resource declarations. |
 | `Spectre.Agent` | Router strategies, selectable flows, classifiers and dataset settings. An Agent without installed capabilities can omit its Stack. |
 | `Spectre.Flow.Port` | Reusable, exposed routes and their result callbacks. A Flow runs inside the conversation owner. |
-| `Spectre.Skill` | Reusable scoped routes and an optional mounted Server with its own state. |
 | Application `Spectre.Server` module | Conversation and OTP callback implementations. The provided Context carries state and requested commands. |
 | `Spectre.Server.Runtime` | OTP owner, command outbox, workers, streams, pending intentions and checkpoints. |
-| `Spectre.Activity` | One startable execution with local state, callbacks, tool scope and revision. |
-| `Spectre.GAM` kernel | Scoped observations, admission, recorded Acts, attempts, outcomes, evidence and unresolved duties. |
+| `Spectre.Activity` | Scoped routes in the Root, a mounted Server with independent state, or a supervised execution started with arguments and a tool scope. |
+| `ExGAM` kernel | Scoped observations, admission, recorded Acts, attempts, outcomes, evidence and unresolved duties. |
 | Host application | Authenticated identity, allowed operations, policy, registered effect adapters, storage and independent real-world review. |
 
 Stack resources run under their own supervisor when the application starts a
@@ -23,31 +22,54 @@ Stack runtime. The Server behaviour runs inside the Runtime process and receives
 application messages through ordinary OTP callbacks. The Runtime handles its
 workers and timers before delegating these callbacks.
 
-## Agent and Skill process tree
+## Follow one decision
 
-![Architecture: Stack, Agent, Server and GAM: Agent and Skill process tree](assets/architecture-1.svg)
+For “My parcel arrived damaged”, the application can change each of these
+choices independently:
+
+1. **Recognition.** A regex can select a route entirely locally. An embedding
+   provider can score paraphrases. A custom Adapter can traverse a decision graph
+   written in the application. An arbitrator decides which route to select.
+2. **Execution.** The selected `handle_flow/3` can answer immediately, call a
+   model or start an Activity. A model can draft a reply while the Server
+   continues to own the turn and dispatches the result to its continuation.
+3. **State.** The Root retains the conversation. Each running case keeps its
+   own assigns, waits and execution ref. A developer can change one case in
+   response to a signal while another keeps working.
+4. **Authority.** To issue a refund, propose a registered operation with the
+   exact amount and recipient. GAM checks the configured policy and any required
+   consent before releasing it to the executor. The executor's observed Outcome
+   tells the Server what it can report to the customer.
+
+The [parcel script](EXAMPLES.md#two-parcel-cases-in-one-conversation) exercises
+recognition and concurrent state. The [mail walkthrough](HANDLER_WALKTHROUGH.md)
+follows a concrete operation through consent and execution.
+
+## Agent and Activity process tree
+
+![Architecture: Stack, Agent, Server and GAM: Agent and Activity process tree](assets/architecture-1.svg)
 
 [Diagram source](assets/architecture-1.mmd).
 
-A mounted Skill with `server:` receives its own GenServer, workers, assigns,
+A mounted Activity with `server:` receives its own GenServer, workers, assigns,
 streaming, pending intentions and checkpoint. Matching its route delegates to
-that process. Its `handle_flow` receives the local `{flow, intent}`; `ctx.skill`
-and the authenticated invocation Evidence retain the mount identity. Skills
-without `server:` keep their declarative routing behavior in the Agent Server.
+that process. Its `handle_flow` receives the local `{flow, intent}`; `ctx.activity_mount`
+and the authenticated invocation Evidence retain the mount identity. A route-only
+declaration (`use Spectre.Activity, routes: true`) runs in the Agent Server.
 
-The root stays responsive while Skill workers run. The GAM Domain orders
+The root stays responsive while Activity workers run. The GAM Domain orders
 admission according to its existing laws; process concurrency never grants
 permission. `governed:` restricts the mount's available host operation references.
 Confirmation controls address both the mount and `{pending.id, pending.revision}`.
 
-The root creates the GAM integration once. Each Skill receives that same pinned
-connection: there is no per-Skill Domain, copied ledger, new mandate or manual
+The root creates the GAM integration once. Each Activity receives that same pinned
+connection: there is no per-Activity Domain, copied ledger, new mandate or manual
 ingress to implement. Shared governance does not merge the Servers' local state
-or pending intentions. Every proposal retains its mount provenance; one Skill's
-consent cannot approve another Skill's operation. Timer closure is recorded in
+or pending intentions. Every proposal retains its mount provenance; one Activity's
+consent cannot approve another Activity's operation. Timer closure is recorded in
 the same Domain and cannot erase unresolved Duties.
 
-See [Skills](SKILLS.md) for delegation, native OTP callbacks, recorded provenance,
+See [mounted Activities](ACTIVITY_MOUNTS.md) for delegation, native OTP callbacks, recorded provenance,
 uncertain dispatch recovery and the cancellation contract, or the
 [LiveView showcase](DEMO.md) to exercise this tree interactively.
 
@@ -57,10 +79,10 @@ uncertain dispatch recovery and the cancellation contract, or the
 Root Server → router, conversation and Activity lifecycle callbacks
     │
     ├─ exposed Flow → callbacks in the current owner
-    ├─ Skill Server → mounted runtime with its own state when configured
+    ├─ Activity Server → mounted runtime with its own state when configured
     └─ start_activity → supervised Activity with a stable ref and revision
 
-Root, Skill Servers and Activities → one Managed GAM Domain
+Root, Activity Servers and Activities → one Managed GAM Domain
 ```
 
 The Activity coordinator starts and monitors requested executions. A basic chat
@@ -79,7 +101,8 @@ new information or cancel it. A failure is reported as a lifecycle event.
 Input preparation and interrupts precede ordinary routing. A targeted answer
 can go to the exact Flow or Activity wait. The Runtime also checks the current
 foreground wait and a focused Activity matcher. The Root processes other
-messages through pre-route handlers and the Router. An unresolved route reaches
+messages through its optional Activity chat service. A `:cont` decision lets
+pre-route handlers and the Router process the input. An unresolved route reaches
 `handle_flow(:unmatched, input, ctx)` with its reason in `ctx.routing`, where
 the Root can generate a chat response or classify the next step.
 [Dispatch order and callbacks](SERVER_CALLBACKS.md#when-each-callback-runs).
@@ -144,8 +167,4 @@ connected deliberately by the host.
 
 ## Migration boundary
 
-0.4 does not remove every historical module. `Instance`, `Run`, the older
-`turn`/`execute` APIs and their documents remain for compatibility. Their
-checkpoints are not Server checkpoints and their policy DSL is not a GAM
-mandate. New applications use [Getting started](GETTING_STARTED.md); existing
-applications follow [Migration](MIGRATING_TO_0_4.md).
+AgentServer owns the conversation. Applications that called Instance, Run, `turn` or `execute` must migrate their callbacks and persisted data before upgrading. See [Migration](MIGRATING_TO_0_4.md) and [Getting started](GETTING_STARTED.md).

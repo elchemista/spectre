@@ -22,12 +22,12 @@ defmodule SpectreInferenceHardeningContractTest.Agent do
   use Spectre.Agent, prompt_root: "test/fixtures/strategy_matrix/prompts"
 end
 
-defmodule SpectreInferenceHardeningContractTest.AuditSkill do
+defmodule SpectreInferenceHardeningContractTest.AuditActivity do
   @moduledoc false
 
-  use Spectre.Skill,
+  use Spectre.Activity,
     id: :asset_audit,
-    prompt_root: "test/fixtures/skill_inject/skill"
+    prompt_root: "test/fixtures/activity_mount_inject/activity_mount"
 end
 
 defmodule SpectreInferenceHardeningContractTest do
@@ -293,34 +293,34 @@ defmodule SpectreInferenceHardeningContractTest do
     refute Enum.any?(findings, &(&1.path == safe))
   end
 
-  test "prompt asset audit follows valid Skill roots and skips unavailable definitions" do
+  test "prompt asset audit follows valid Activity roots and skips unavailable definitions" do
     {:ok, definition} =
       Spectre.Definition.fetch(SpectreInferenceHardeningContractTest.Agent)
 
-    {:ok, skill_definition} =
-      Spectre.Definition.fetch(SpectreInferenceHardeningContractTest.AuditSkill)
+    {:ok, activity_mount_definition} =
+      Spectre.Definition.fetch(SpectreInferenceHardeningContractTest.AuditActivity)
 
     mount =
-      Spectre.Skill.Mount.new(
-        SpectreInferenceHardeningContractTest.AuditSkill,
-        skill_definition,
+      Spectre.Activity.Mount.new(
+        SpectreInferenceHardeningContractTest.AuditActivity,
+        activity_mount_definition,
         as: :asset_audit
       )
 
     unavailable = %{
       mount
       | id: :unavailable,
-        module: Module.concat(__MODULE__, UnavailableAuditSkill)
+        module: Module.concat(__MODULE__, UnavailableAuditActivity)
     }
 
     audit_definition = %{
       definition
       | prompt_root: "test/fixtures/does-not-exist",
-        skills: [mount, unavailable]
+        activity_mounts: [mount, unavailable]
     }
 
     assert {:ok, findings} = AssetAudit.audit(audit_definition)
-    assert Enum.any?(findings, &(&1.scope == {:skill, :asset_audit}))
+    assert Enum.any?(findings, &(&1.scope == {:activity_mount, :asset_audit}))
   end
 
   test "prompt asset audit reports an unreadable template instead of ignoring it" do

@@ -1,8 +1,18 @@
-# Spectre 0.4.1 documentation
+# Spectre 0.5.0 documentation
 
 The application model is **Stack → Agent → Server**. GAM governs the operations
-the host declares consequential. Existing 0.3 applications start with
-[Migration](MIGRATING_TO_0_4.md).
+the host declares consequential. For a first run, follow one of these paths:
+
+| Build | Run from the Spectre checkout | What to look for |
+| --- | --- | --- |
+| A deterministic agent | `mix run docs/examples/agent_server_quickstart.exs` | A local rule selects a route. The caller matches the reply to the input's interaction ID. |
+| Model-backed chat with a reusable Flow | `mix run docs/examples/core_agents/run.exs` | A model fixture answers open chat. A Stack tool answers a document lookup. |
+| A desk with two active cases | `mix run docs/examples/parcel_support.exs` | An application-defined graph selects the case type. The same Root serves chat while two Activities run. |
+| Approval by a second agent | `mix run docs/examples/external_approval.exs` | A second AgentServer obtains a human decision for one exact request. |
+
+For a mission composed from a goal in chat, try the [Directive demo](DEMO.md#compose-and-control-a-mission-in-chat).
+Existing applications can start with the [0.4.1 upgrade notes](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver)
+or the [0.3 migration](MIGRATING_TO_0_4.md#port-a-legacy-application).
 
 ## First steps
 
@@ -24,7 +34,7 @@ the host declares consequential. Existing 0.3 applications start with
 | Combine open chat with supervised work | [Chat and Directive](../README.md#open-chat-with-directive-missions), [Activities](AGENT_SERVER.md#run-a-background-activity), [Runnable examples](EXAMPLES.md) |
 | Add your billing client | [Read a draft and issue it after approval](CUSTOM_STACK_TOOLS.md) |
 | Author a reusable library or install a package | [Integration API](STACK.md#typed-package-integrations), [Stack tools](STACK_TOOLS.md), [Integration boundaries](INTEGRATIONS.md) |
-| Run reusable Skill servers | [Skills](SKILLS.md) |
+| Run reusable Activity servers | [mounted Activities](ACTIVITY_MOUNTS.md) |
 | Prepare and confirm operations | [Actions](ACTIONS.md), [Pending lifecycle](PENDING_LIFECYCLE.md) |
 | Ask a human through another agent | [External approval](EXTERNAL_APPROVALS.md) |
 | Store history and application content | [Domain storage](DOMAIN_STORAGE.md), [Payload storage](PAYLOAD_STORAGE.md), [Memory](MEMORY.md) |
@@ -41,7 +51,7 @@ or `MyApp.Documents` with a module in your application. Use
 
 | Task | Inputs and what it does |
 | --- | --- |
-| `mix spectre.gen.agent MyApp.Agent --server` | Generates Agent and Server modules and a test. `--server` selects the AgentServer architecture. Preview file paths with `--dry-run`. |
+| `mix spectre.gen.agent MyApp.Agent` | Generates Agent and Server modules and a test. Preview file paths with `--dry-run`. |
 | `mix spectre.gen.installable MyApp.Documents` | Creates a Stack-installable module and a test that compiles its bindings in a Stack. |
 | `mix spectre.doctor --agent MyApp.Agent --strict` | Validates the compiled Agent, Server and Stack contracts. Strict mode fails on warnings. Use `--format json` for automation. [Diagnostics](DIAGNOSTICS.md). |
 | `mix spectre.routes MyApp.Agent --json` | Lists declared routes, eligible scopes and handler destinations. `--json` switches from terminal text to machine-readable output. |
@@ -51,13 +61,11 @@ or `MyApp.Documents` with a module in your application. Use
 | `mix spectre.classifier.dataset MyApp.Agent training/dataset.json` | Exports labeled inputs for the local classifier. Add `--source FILE` for extra rows. |
 | `mix spectre.classifier.train training/dataset.json artifacts/spectre` | Trains local classifier artifacts from the prepared dataset. `mix spectre.classifier.download_model` prepares the configured model. [Training](TRAINING.md). |
 
-The retained Instance runtime also has `mix spectre.gen.checkpoint_store` and
-`mix spectre.profile`. For AgentServer persistence, implement
+For AgentServer persistence, implement
 `Spectre.Server.Store`. For measuring AgentServer workloads, use the Activity
 and Domain probes. [Storage](DOMAIN_STORAGE.md), [Profiling](OTP_PROFILE_0_4.md).
 
 [GAM](GAM.md) explains the authority model. [Public API](PUBLIC_API.md) lists the
 supported surface; [Changelog](../CHANGELOG.md) records version changes.
-[Compatibility](COMPATIBILITY.md) indexes the retained Instance/Run runtime and
-historical migrations. [Application authoring reference](../LLMS.md) summarizes
+[Compatibility](COMPATIBILITY.md) explains how to migrate an Instance/Run application. [Application authoring reference](../LLMS.md) summarizes
 the contracts for code generation.

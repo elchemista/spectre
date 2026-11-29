@@ -123,7 +123,7 @@ The consumer renders the exact material from the presentation event and calls
 `presented(server, ref)` to acknowledge display. It waits for the
 `:pending` event because a newly rendered proposal may still be entering its
 foreground wait. Then `decide(server, nil, ref, choice)` passes the human
-decision. `nil` selects the Root or one of its Activities. A named Skill
+decision. `nil` selects the Root or one of its Activities. A named Activity
 decision supplies that mount ID in the same position. The five-second
 `receive` timeouts belong to the example client.
 

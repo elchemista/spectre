@@ -2,14 +2,14 @@ defmodule Spectre.Server.GAM.Invocation do
   @moduledoc """
   Host-observed attribution of governed commands in the shared GAM ledger.
 
-  The fixed ingress records Agent, Skill and authenticated external-actor
+  The fixed ingress records Agent, Activity and authenticated external-actor
   invocations separately. This is computational provenance, not user approval
   or a grant. The bridge requires this Evidence in the Candidate. Legacy host
-  integrations retain their existing Skill envelope and root observation path.
+  integrations retain their existing Activity envelope and root observation path.
   """
-  alias Spectre.GAM
-  alias Spectre.GAM.{Evidence, Ingress, Scope, SubmissionContext}
-  alias Spectre.GAM.Canonical.Value
+  alias ExGAM, as: GAM
+  alias ExGAM.{Evidence, Ingress, Scope, SubmissionContext}
+  alias ExGAM.Canonical.Value
   alias Spectre.Server.GAM.Managed.Payload
 
   @doc "Builds attribution Evidence inside the authenticated Domain ingress."
@@ -21,15 +21,19 @@ defmodule Spectre.Server.GAM.Invocation do
         proposition: {kind(invocation), invocation.command_id},
         issuer_ref: context.ingress_ref,
         bindings: %{digest_key(invocation) => Value.digest!(invocation)},
-        payload: invocation
+        payload: wire_payload(invocation)
       )
     end
   end
 
+  # ExGAM 0.1 uses a fixed evidence vocabulary in its redacted diagnostics.
+  defp wire_payload(%{activity_mount: id} = payload), do: Map.put(payload, :skill, id)
+  defp wire_payload(payload), do: payload
+
   @doc false
   @spec record(Scope.t(), map(), term(), keyword()) :: {:ok, [binary()]} | {:error, term()}
-  def record(scope, %{skill: %{id: id, module: module}} = context, operation, opts) do
-    invocation = Map.merge(base(scope, context, operation), %{skill: id, module: module})
+  def record(scope, %{activity_mount: %{id: id, module: module}} = context, operation, opts) do
+    invocation = Map.merge(base(scope, context, operation), %{activity_mount: id, module: module})
     record_invocation(scope, invocation, opts)
   end
 
@@ -103,7 +107,7 @@ defmodule Spectre.Server.GAM.Invocation do
          valid_source?(invocation) and
          Value.validate(invocation) == :ok,
        do: :ok,
-       else: {:error, :invalid_skill_invocation}
+       else: {:error, :invalid_activity_mount_invocation}
   end
 
   @spec valid_source?(map()) :: boolean()
@@ -114,7 +118,10 @@ defmodule Spectre.Server.GAM.Invocation do
     do: is_atom(agent) and agent not in [nil, true, false]
 
   defp valid_source?(%{source: _}), do: false
-  defp valid_source?(%{skill: _, module: module}), do: is_atom(module) and not is_nil(module)
+
+  defp valid_source?(%{activity_mount: _, module: module}),
+    do: is_atom(module) and not is_nil(module)
+
   defp valid_source?(_), do: false
 
   @spec kind(map()) :: atom()
@@ -128,7 +135,7 @@ defmodule Spectre.Server.GAM.Invocation do
   @spec missing_evidence(map()) :: atom()
   defp missing_evidence(%{source: :external_actor}), do: :external_invocation_evidence_missing
   defp missing_evidence(%{source: :agent}), do: :agent_invocation_evidence_missing
-  defp missing_evidence(_), do: :skill_invocation_evidence_missing
+  defp missing_evidence(_), do: :activity_mount_invocation_evidence_missing
 
   @spec matches?(Evidence.t(), map(), SubmissionContext.t()) :: boolean()
   defp matches?(
@@ -144,7 +151,7 @@ defmodule Spectre.Server.GAM.Invocation do
        ) do
     evidence.source_ref == context.ingress_ref and evidence.issuer_ref == context.ingress_ref and
       evidence.proposition == {kind(invocation), invocation.command_id} and
-      evidence.payload == invocation and
+      evidence.payload == wire_payload(invocation) and
       evidence.bindings[digest_key(invocation)] == Value.digest!(invocation) and
       Enum.all?(SubmissionContext.evidence_bindings(context), fn {key, value} ->
         evidence.bindings[key] == value

@@ -2,7 +2,7 @@ defmodule SpectreHexReleaseContractTest do
   use ExUnit.Case, async: true
 
   @root Path.expand("..", __DIR__)
-  @release "0.4.1"
+  @release "0.5.0"
   @published "0.4.0"
   @workflow Path.join(@root, ".github/workflows/ci.yml")
   @satellite_apps ~w(
@@ -32,13 +32,9 @@ defmodule SpectreHexReleaseContractTest do
     Ecosystem
   )a
   @generator_templates ~w(
-    priv/templates/spectre.gen.agent/agent.ex.eex
-    priv/templates/spectre.gen.agent/agent_test.exs.eex
     priv/templates/spectre.gen.agent/server_agent.ex.eex
     priv/templates/spectre.gen.agent/server.ex.eex
     priv/templates/spectre.gen.agent/server_agent_test.exs.eex
-    priv/templates/spectre.gen.checkpoint_store/checkpoint_store.ex.eex
-    priv/templates/spectre.gen.checkpoint_store/checkpoint_store_test.exs.eex
     priv/templates/spectre.gen.installable/installable.ex.eex
     priv/templates/spectre.gen.installable/installable_test.exs.eex
   )
@@ -83,6 +79,7 @@ defmodule SpectreHexReleaseContractTest do
     assert config[:elixir] == "~> 1.19"
     assert Spectre.version() == @release
     assert Application.spec(:spectre, :vsn) |> to_string() == @release
+    refute Version.match?(@release, "~> 0.4.1")
     assert config[:homepage_url] == "https://spectre.guide"
     assert docs[:source_ref] == @release
     assert package[:licenses] == ["Apache-2.0"]
@@ -115,6 +112,9 @@ defmodule SpectreHexReleaseContractTest do
     assert {:vettore, "~> 0.3.6"} =
              Enum.find(config[:deps], &match?({:vettore, _requirement}, &1))
 
+    assert {:ex_gam, "~> 0.1.0"} in config[:deps]
+    assert :ex_gam in Application.spec(:spectre, :applications)
+
     refute Enum.any?(config[:deps], fn
              {:jason, _requirement} -> true
              {:jason, _requirement, _options} -> true
@@ -140,6 +140,7 @@ defmodule SpectreHexReleaseContractTest do
 
   test "release CI covers the supported BEAM matrix and can never publish" do
     workflow = File.read!(@workflow)
+    assert workflow =~ ~s(branches: ["#{@release}"])
 
     assert workflow =~
              ~r/elixir: "1\.19\.x"\s+otp: "28\.x"\s+test_args: ""/u

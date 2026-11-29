@@ -25,26 +25,6 @@ defmodule SpectreAgentDSLTest.ReplyRenderer do
   def render(prompt, input, _ctx), do: "#{prompt}:#{input.text}"
 end
 
-defmodule SpectreAgentDSLTest.Work do
-  use Spectre.Work,
-    id: :dsl_example_work,
-    version: 1,
-    input: :map,
-    state: :map
-
-  @impl true
-  def init(input, _context), do: {:ok, input}
-
-  @impl true
-  def next(state, _context), do: complete(state)
-
-  @impl true
-  def apply_result(state, _request, _result, _context), do: {:ok, state}
-
-  @impl true
-  def complete(state, _context), do: complete(state)
-end
-
 defmodule SpectreAgentDSLTest.InputPlug do
   @behaviour Spectre.Input.Plug
 
@@ -236,96 +216,6 @@ defmodule SpectreAgentDSLTest do
 
     assert Keyword.fetch!(agent.__spectre_config__(), :input_pipeline) ==
              [{Spectre.Input.Plugs.NormalizeText, [case: :downcase]}]
-  end
-
-  test "flow DSL captures every evidence type and handler option" do
-    agent =
-      compile_agent("""
-      flow :all_handlers do
-        on :ASK,
-          regex: ~r/^ask$/i,
-          bag: "bag example",
-          jaro: [examples: ["jaro example"]],
-          embedding: [examples: ["embedding example"]],
-          check: {:language, ["en", :it]},
-          checks: [role: :admin],
-          via: [:regex, :bag, :jaro, :embedding],
-          custom: :kept do
-          ask :ask_prompt, temperature: 0
-        end
-
-        on :RUN, regex: nil do
-          run :run_locally, mode: :fast
-        end
-
-        on :REASON, regex: ~r/^reason$/i do
-          reason :reason_prompt, temperature: 0
-        end
-
-        on :ACT, regex: ~r/^act$/i do
-          act :act_prompt, temperature: 0
-        end
-
-        on :WORK, regex: ~r/^work$/i do
-          work SpectreAgentDSLTest.Work, input: %{value: 1}, reply_text: "started"
-        end
-
-        on :REPLY, bag: ["one", nil, "two"] do
-          reply :reply_prompt, renderer: {SpectreAgentDSLTest.ReplyRenderer, :render}
-        end
-
-        on :ACTION, regex: ~r/^action$/i do
-          action :create_project, args: %{id: 1} do
-            reply :action_reply, renderer: {SpectreAgentDSLTest.ReplyRenderer, :render}
-            after_action on: :delivered, run: {SpectreAgentDSLTest.Hooks, :record}
-            after_action :other_action, on: :queued, run: {SpectreAgentDSLTest.Hooks, :record}
-          end
-        end
-      end
-      """)
-
-    [ask, run, reason, act, work, reply, action] = agent.__spectre_rules__()
-
-    assert ask.label == :ASK
-    assert ask.flow == :all_handlers
-    assert [ask_regex] = ask.regex
-    assert Regex.source(ask_regex) == "^ask$"
-    assert :caseless in Regex.opts(ask_regex)
-    assert Regex.match?(ask_regex, "ASK")
-    assert ask.bag == ["bag example"]
-    assert ask.jaro == ["jaro example"]
-    assert ask.embedding == ["embedding example"]
-    refute Map.has_key?(ask, :training)
-    assert ask.checks == [{:language, ["en", :it]}, {:role, :admin}]
-    assert ask.via == [:regex, :bag, :jaro, :embedding]
-    assert ask.opts == [custom: :kept]
-    assert ask.handler == {:ask, :ask_prompt, [temperature: 0]}
-
-    assert run.regex == []
-    refute Map.has_key?(run, :training)
-    assert run.handler == {:run, :run_locally, [mode: :fast]}
-
-    assert reason.handler == {:reason, :reason_prompt, [temperature: 0]}
-    assert act.handler == {:act, :act_prompt, [temperature: 0]}
-
-    assert work.handler ==
-             {:work, SpectreAgentDSLTest.Work, [input: %{value: 1}, reply_text: "started"]}
-
-    refute Map.has_key?(reply, :training)
-    assert reply.bag == ["one", "two"]
-
-    assert reply.handler ==
-             {:reply, :reply_prompt, [renderer: {SpectreAgentDSLTest.ReplyRenderer, :render}]}
-
-    assert {:action, :create_project, action_opts} = action.handler
-    assert Keyword.fetch!(action_opts, :args) == %{id: 1}
-    assert Keyword.fetch!(action_opts, :reply) == :action_reply
-    assert Keyword.fetch!(action_opts, :renderer) == {SpectreAgentDSLTest.ReplyRenderer, :render}
-
-    assert [
-             %{action: :other_action, on: :queued},
-             %{action: :create_project, on: :delivered}
-           ] = Keyword.fetch!(action_opts, :hooks)
   end
 
   test "compact do forms work for flow rules and interrupts" do
@@ -526,5 +416,59 @@ defmodule SpectreAgentDSLTest do
     assert_raise ArgumentError, ~r/expected do block/, fn ->
       compile_agent("interrupt :cancel, regex: ~r/^cancel$/")
     end
+  end
+
+  test "reason, act and run keep their handler kind and options in the compiled routing table" do
+    agent =
+      compile_agent("""
+        flow :support do
+          on :CHECK, regex: ~r/^check$/, do: reason(:review)
+          on :EXPLAIN, regex: ~r/^explain$/, do: reason(:review, temperature: 0)
+          on :APPLY, regex: ~r/^apply$/, do: act(:resolve)
+          on :PREVIEW, regex: ~r/^preview$/, do: act(:resolve, preview: true)
+          on :RUN, regex: ~r/^run$/, do: run(:local, key: :customer)
+        end
+        def local(_, _), do: "handled"
+      """)
+
+    assert Enum.map(agent.__spectre_rules__(), & &1.handler) == [
+             {:reason, :review, []},
+             {:reason, :review, [temperature: 0]},
+             {:act, :resolve, []},
+             {:act, :resolve, [preview: true]},
+             {:run, :local, [key: :customer]}
+           ]
+  end
+
+  test "invalid planner options and ambiguous exposed flow declarations fail during compilation" do
+    for {source, error} <- [
+          {"action_planner 7", ~r/action planner must be a module/},
+          {"action_planner String, :invalid", ~r/action planner options must be a keyword list/},
+          {"expose flows: [:unknown]", ~r/invalid exposed flow/},
+          {"expose false", ~r/invalid exposed flow installation/}
+        ] do
+      assert_raise ArgumentError, error, fn -> compile_agent(source) end
+    end
+  end
+
+  test "compiled guards retain their runtime scope and resolve local and qualified callbacks" do
+    agent =
+      compile_agent("""
+      before_action :ship, run: :check_local
+      before_action :refund, run: {SpectreAgentDSLTest.Hooks, :record}
+      def check_local(_, _), do: :ok
+      """)
+
+    assert [
+             %{action: :ship, scope: :agent, run: {^agent, :check_local}},
+             %{action: :refund, scope: :agent, run: {SpectreAgentDSLTest.Hooks, :record}}
+           ] = Spectre.Definition.before_actions(agent)
+
+    scope = {:activity_mount, :absent}
+
+    assert {:error, {:unknown_activity_mount, ^agent, :absent}} =
+             Spectre.Definition.policy(agent, {scope, :review})
+
+    assert {:error, _} = Spectre.Definition.for_scope(String, scope)
   end
 end

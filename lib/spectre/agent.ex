@@ -26,18 +26,12 @@ defmodule Spectre.Agent do
   distinct: useful labelled text does not need a vector until vector search.
 
   A route's `protected: true` does not grant authority. The Server proposes a
-  concrete consequence through the host GAM binding; `Spectre.GAM` admits and
+  concrete consequence through the host GAM binding; `ExGAM` admits and
   records acts before executors receive capability. See the GAM and 0.4
   migration guides and the
   [GAM manifesto](https://spectre.guide/en/governed-act-model).
 
-  ## Retained authoring compatibility
-
-  This module also retains the older route-body, `policy`, `protect`, `act`,
-  `reason` and other Instance/Run DSL forms. They describe the 0.3 execution
-  path and are not automatically translated into Server callbacks or GAM
-  mandates. New Server-bound applications keep recognition here and effects,
-  continuations and conversational pending handling in the Server.
+  Applications implement conversation and governed commands in their Server callbacks.
   """
 
   alias Spectre.Definition
@@ -46,7 +40,7 @@ defmodule Spectre.Agent do
   alias Spectre.Flow.Port
   alias Spectre.Prompt.Operation
   alias Spectre.Router.Adapter.Compiler, as: RouterAdapterCompiler
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
   alias Spectre.Stack.Binding
   alias Spectre.Stack.Value, as: StackValue
 
@@ -95,15 +89,15 @@ defmodule Spectre.Agent do
     config = default_config(opts, kind)
     router = default_router(opts, kind)
 
-    if kind == :skill and Keyword.has_key?(opts, :arbitrator) do
-      raise ArgumentError, "Skills inherit the Agent router and cannot configure :arbitrator"
+    if kind == :activity_mount and Keyword.has_key?(opts, :arbitrator) do
+      raise ArgumentError,
+            "Mounted Activities inherit the Agent router and cannot configure :arbitrator"
     end
 
     setup_module!(__CALLER__.module, config, router, kind, id, version)
 
     quote do
       import Spectre.Agent
-      import Spectre.Morph.DSL, only: [morph: 1]
       @before_compile Spectre.Agent
     end
   end
@@ -123,14 +117,13 @@ defmodule Spectre.Agent do
     Module.register_attribute(module, :spectre_protections, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_router, persist: false)
     Module.register_attribute(module, :spectre_injections, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_skills, accumulate: true, persist: false)
+    Module.register_attribute(module, :spectre_activity_mounts, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_requirements, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_extensions, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_stack_refs, persist: false)
     Module.register_attribute(module, :spectre_kind, persist: false)
     Module.register_attribute(module, :spectre_definition_id, persist: false)
     Module.register_attribute(module, :spectre_definition_version, persist: false)
-    Module.register_attribute(module, :spectre_change_surface, persist: false)
 
     Module.put_attribute(module, :spectre_config, config)
     Module.put_attribute(module, :spectre_router, router)
@@ -148,39 +141,39 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Mounts a reusable `Spectre.Skill` inside an Agent.
+  Mounts a reusable `Spectre.Activity` inside an Agent.
 
-  `as:` assigns the local scope identifier. `bind:` maps logical Skill action
+  `as:` assigns the local scope identifier. `bind:` maps logical Activity action
   requirements to concrete actions owned by the Agent.
   `governed:` restricts a mounted Server to host-configured operations.
 
-      skill MyApp.Skills.Research,
+      activity MyApp.Activities.Research,
         as: :research,
         bind: [search: :web_search, publish: :publish_report],
         governed: [:publish_report]
   """
-  @spec skill(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro skill(module, opts \\ []) do
+  @spec activity(Macro.t(), Macro.t()) :: Macro.t()
+  defmacro activity(module, opts \\ []) do
     caller = __CALLER__
     module = Macro.expand(module, caller)
     opts = eval_opts(opts, caller)
     Code.ensure_compiled!(module)
     definition = Definition.fetch!(module)
 
-    if definition.kind != :skill do
+    if definition.kind != :activity_mount do
       raise ArgumentError,
-            "skill expects a module using Spectre.Skill, got: #{inspect(module)}"
+            "activity expects a module using Spectre.Activity, got: #{inspect(module)}"
     end
 
     mount = Mount.new(module, definition, opts)
 
     quote do
-      @spectre_skills unquote(Macro.escape(mount))
+      @spectre_activity_mounts unquote(Macro.escape(mount))
     end
   end
 
   @doc """
-  Adds a typed prompt fragment to the current Agent or Skill scope.
+  Adds a typed prompt fragment to the current Agent or Activity scope.
 
       inject :company_identity, into: :instructions, position: :start
   """
@@ -199,7 +192,7 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares a logical action that must be bound when a reusable Skill is
+  Declares a logical action that must be bound when a reusable Activity is
   mounted.
 
       requires_action :search, mode: :read
@@ -240,9 +233,9 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares an immutable Agent operation required by a reusable Skill.
+  Declares an immutable Agent operation required by a reusable Activity.
 
-  Operations are resolved from the host Agent registry. A Skill can reference
+  Operations are resolved from the host Agent registry. An Activity can reference
   their stable identifiers, but cannot register executors or inject executable
   callbacks.
 
@@ -406,48 +399,6 @@ defmodule Spectre.Agent do
                         @spectre_config,
                         :operations,
                         operations ++ [unquote(Macro.escape(spec))]
-                      )
-    end
-  end
-
-  @doc """
-  Configures which committed operational events re-enter the normal Flow router.
-
-  Use `:all`, a list of event types, or `false`. Events are converted to
-  `Spectre.Input` values and still need to match ordinary `on` rules; this does
-  not install a second event matcher.
-
-      route_operation_events [:completed, :blocked, :observation_significant]
-  """
-  @spec route_operation_events(Macro.t()) :: Macro.t()
-  defmacro route_operation_events(types \\ :all) do
-    types = eval_action_arg(types, __CALLER__)
-
-    unless types in [:all, false] or
-             (is_list(types) and Enum.all?(types, &(is_atom(&1) and not is_nil(&1)))) do
-      raise ArgumentError, "route_operation_events expects :all, false, or event atoms"
-    end
-
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :route_operation_events,
-                        unquote(Macro.escape(types))
-                      )
-    end
-  end
-
-  @doc "Configures the canonical checkpoint adapter used by Agent Instances."
-  @spec checkpoint_store(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro checkpoint_store(module, opts \\ []) do
-    module = Macro.expand(module, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :checkpoint_store,
-                        {unquote(module), unquote(Macro.escape(opts))}
                       )
     end
   end
@@ -1133,111 +1084,6 @@ defmodule Spectre.Agent do
     end
   end
 
-  @doc """
-  Creates a handler that renders a prompt, calls the LLM, and lets the
-  configured planner stage provider-neutral actions.
-
-      on :support_question do
-        ask :support_answer
-      end
-  """
-  @spec ask(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro ask(prompt, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :ask, unquote(prompt), unquote(opts)}
-    end
-  end
-
-  @doc "Calls the configured model without permitting action planning."
-  @spec reason(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro reason(prompt, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :reason, unquote(prompt), unquote(opts)}
-    end
-  end
-
-  @doc "Calls the configured model and permits the closed action planner."
-  @spec act(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro act(prompt, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :act, unquote(prompt), unquote(opts)}
-    end
-  end
-
-  @doc """
-  Creates a handler that calls an agent-local function.
-
-  Use `run/2` when the next step is normal Elixir orchestration rather than an
-  LLM prompt or a protected action boundary.
-
-      on :refund_request do
-        run :prepare_refund_case
-      end
-  """
-  @spec run(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro run(function, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :run, unquote(function), unquote(opts)}
-    end
-  end
-
-  @doc """
-  Creates a deterministic reply handler without calling the LLM.
-
-      on :healthcheck, regex: ~r/^ping$/i do
-        reply :pong
-      end
-  """
-  @spec reply(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro reply(prompt, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :reply, unquote(prompt), unquote(opts)}
-    end
-  end
-
-  @doc "Starts a separate precise Work owned by the current Agent Instance."
-  @spec work(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro work(controller, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :work, unquote(controller), unquote(opts)}
-    end
-  end
-
-  @doc """
-  Creates a deterministic action handler.
-
-  If the action is protected, Spectre stores it as pending and asks the policy
-  prompt. If it is not protected, the action is staged for execution by the host
-  boundary.
-
-      on :delete_account, regex: ~r/^delete my account$/i do
-        action :delete_account
-      end
-  """
-  @spec action(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro action(action, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :action, unquote(action), unquote(opts)}
-    end
-  end
-
-  @doc """
-  Creates a declarative handler that requests a registered Agent operation.
-
-  The handler records only the operation identifier and portable input policy;
-  execution remains an explicit host boundary.
-
-      on :lookup, check: {:text, "lookup"} do
-        call_operation :lookup, input: :text
-      end
-  """
-  @spec call_operation(Macro.t(), Macro.t()) :: Macro.t()
-  defmacro call_operation(operation, opts \\ []) do
-    quote do
-      {:__spectre_handler__, :operation, unquote(operation), unquote(opts)}
-    end
-  end
-
   @doc false
   @spec __before_compile__(Macro.Env.t()) :: Macro.t()
   # DSL callback generation necessarily contains several definition clauses.
@@ -1278,7 +1124,7 @@ defmodule Spectre.Agent do
       def __spectre_injections__, do: unquote(Macro.escape(metadata.injections))
 
       @doc false
-      def __spectre_skills__, do: unquote(Macro.escape(metadata.skills))
+      def __spectre_activity_mounts__, do: unquote(Macro.escape(metadata.activity_mounts))
 
       @doc false
       def __spectre_requirements__, do: unquote(Macro.escape(metadata.requirements))
@@ -1288,9 +1134,6 @@ defmodule Spectre.Agent do
 
       @doc false
       def __spectre_stack_refs__, do: unquote(Macro.escape(metadata.stack_refs))
-
-      @doc false
-      def __spectre_change_surface__, do: unquote(Macro.escape(metadata.change_surface))
 
       @doc false
       def __spectre_prompt_root__ do
@@ -1348,14 +1191,14 @@ defmodule Spectre.Agent do
         module |> Module.get_attribute(:spectre_before_actions) |> reverse_attribute(),
       protections: module |> Module.get_attribute(:spectre_protections) |> reverse_attribute(),
       injections: module |> Module.get_attribute(:spectre_injections) |> reverse_attribute(),
-      skills: module |> Module.get_attribute(:spectre_skills) |> reverse_attribute(),
+      activity_mounts:
+        module |> Module.get_attribute(:spectre_activity_mounts) |> reverse_attribute(),
       requirements: module |> Module.get_attribute(:spectre_requirements) |> reverse_attribute(),
       extensions: extensions,
       stack_refs: Module.get_attribute(module, :spectre_stack_refs) || [],
       kind: Module.get_attribute(module, :spectre_kind) || :agent,
       id: Module.get_attribute(module, :spectre_definition_id) || module,
-      version: Module.get_attribute(module, :spectre_definition_version) || 1,
-      change_surface: Module.get_attribute(module, :spectre_change_surface)
+      version: Module.get_attribute(module, :spectre_definition_version) || 1
     }
   end
 
@@ -1414,11 +1257,10 @@ defmodule Spectre.Agent do
       before_actions: metadata.before_actions,
       injections: metadata.injections,
       requirements: metadata.requirements,
-      skills: metadata.skills,
+      activity_mounts: metadata.activity_mounts,
       extensions: metadata.extensions,
       stack_refs: metadata.stack_refs,
-      stack: Keyword.get(metadata.config, :stack),
-      change_surface: metadata.change_surface
+      stack: Keyword.get(metadata.config, :stack)
     }
     |> Definition.new()
     |> Validator.validate!()
@@ -1437,7 +1279,7 @@ defmodule Spectre.Agent do
                          no_decision: :llm
                        ]}
 
-  @spec default_config(keyword(), :agent | :skill) :: keyword()
+  @spec default_config(keyword(), :agent | :activity_mount) :: keyword()
   defp default_config(opts, :agent) do
     opts
     |> Keyword.drop([:arbitrator, :id, :version, :__spectre_kind__])
@@ -1446,11 +1288,11 @@ defmodule Spectre.Agent do
     |> Keyword.update(:fail, @default_fail, &normalize_fail/1)
   end
 
-  defp default_config(opts, :skill) do
+  defp default_config(opts, :activity_mount) do
     Keyword.drop(opts, [:arbitrator, :id, :version, :__spectre_kind__])
   end
 
-  @spec default_router(keyword(), :agent | :skill) :: keyword()
+  @spec default_router(keyword(), :agent | :activity_mount) :: keyword()
   defp default_router(opts, :agent) do
     []
     |> Keyword.put(
@@ -1459,7 +1301,7 @@ defmodule Spectre.Agent do
     )
   end
 
-  defp default_router(_opts, :skill), do: []
+  defp default_router(_opts, :activity_mount), do: []
 
   @spec normalize_fail(term()) :: {term(), keyword()}
   defp normalize_fail({prompt, fail_opts}) when is_list(fail_opts), do: {prompt, fail_opts}
@@ -1740,7 +1582,7 @@ defmodule Spectre.Agent do
       raise ArgumentError, "invalid_server: #{inspect(server)}"
     end
 
-    if server || kind == :skill do
+    if server || kind == :activity_mount do
       {:server, {path, label}, []}
     else
       raise ArgumentError,
@@ -1748,7 +1590,14 @@ defmodule Spectre.Agent do
     end
   end
 
-  defp route_handler(block, _path, _label, caller), do: parse_handler(block, caller)
+  defp route_handler(block, _path, _label, caller) do
+    if (Module.get_attribute(caller.module, :spectre_config) || [])[:server] do
+      raise ArgumentError,
+            "declare the route without a body and implement handle_flow/3 in its Server"
+    end
+
+    parse_handler(block, caller)
+  end
 
   defp normalize_rule_options(opts) do
     opts
@@ -1875,7 +1724,7 @@ defmodule Spectre.Agent do
   @spec definition_scope(module()) :: Definition.scope()
   defp definition_scope(module) do
     case Module.get_attribute(module, :spectre_kind) do
-      :skill -> {:skill, Module.get_attribute(module, :spectre_definition_id)}
+      :activity_mount -> {:activity_mount, Module.get_attribute(module, :spectre_definition_id)}
       _agent -> :agent
     end
   end
@@ -1920,12 +1769,6 @@ defmodule Spectre.Agent do
   defp parse_handler({:reply, _meta, [prompt, opts]}, caller),
     do: {:reply, prompt, eval_opts(opts, caller)}
 
-  defp parse_handler({:work, _meta, [controller]}, caller),
-    do: {:work, Macro.expand(controller, caller), []}
-
-  defp parse_handler({:work, _meta, [controller, opts]}, caller),
-    do: {:work, Macro.expand(controller, caller), eval_opts(opts, caller)}
-
   defp parse_handler({:action, _meta, [action]}, caller),
     do: {:action, eval_action_arg(action, caller), []}
 
@@ -1969,7 +1812,7 @@ defmodule Spectre.Agent do
         case Macro.expand_once(other, caller) do
           ^other ->
             raise ArgumentError,
-                  "expected ask/run/reply/action handler, call_operation, or reason/act/work handler, got: #{Macro.to_string(other)}"
+                  "expected ask/run/reply/action handler, call_operation, or reason/act handler, got: #{Macro.to_string(other)}"
 
           expanded ->
             parse_handler(expanded, caller)

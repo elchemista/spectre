@@ -1,8 +1,11 @@
 # Security Policy
 
-Spectre is a runtime boundary, not an authorization system. Applications must
-still authenticate users, authorize business operations, protect credentials,
-and validate data inside their action and provider adapters.
+Spectre 0.5.0 uses GAM to check a proposal against the host's configured
+authority before releasing a governed operation for execution. The host
+authenticates users, registers the permitted operations and protects credentials.
+Its adapters validate the affected business objects and tenant ownership.
+A mounted Activity shares the Root's Domain and its own scope can narrow which
+operations it can propose. [Managed GAM](docs/MANAGED_GAM.md).
 
 ## Supported versions
 
@@ -85,5 +88,5 @@ sink; the in-memory adapters are for tests and development only.
 
 See [Architecture](docs/ARCHITECTURE.md), [Provider Resilience](docs/PROVIDERS.md),
 [Streaming inference](docs/STREAMING_INFERENCE.md),
-[Boundary receipts](https://github.com/elchemista/spectre/blob/feature/agent-server-gam/docs/legacy/RECEIPTS.md), and
+[Historical boundary receipts](https://github.com/elchemista/spectre/blob/0.4.1/docs/legacy/RECEIPTS.md), and
 [Production Operations](docs/PRODUCTION.md) for the complete trust model.

@@ -9,12 +9,7 @@ defmodule Spectre.Doctor do
   alias Spectre.Definition
   alias Spectre.Doctor.Report
   alias Spectre.EffectConfig
-  alias Spectre.Foundation.Conformance, as: Foundation
-  alias Spectre.Instance.CheckpointStore
-  alias Spectre.Journal.Store, as: JournalStore
-  alias Spectre.Operation.Delivery.Consent
   alias Spectre.Prompt.AssetAudit
-  alias Spectre.Receipt.Sink, as: ReceiptSink
   alias Spectre.Router.Adapter.Diagnostics, as: RouterAdapterDiagnostics
   alias Spectre.Stack.Conformance, as: StackConformance
   alias Spectre.Stack.Definition, as: StackDefinition
@@ -23,11 +18,7 @@ defmodule Spectre.Doctor do
   @contract_version 1
   @options [
     :agent,
-    :checkpoint_store,
-    :consents,
-    :journal,
     :packages,
-    :receipt_sink,
     :router_opts,
     :stack
   ]
@@ -40,9 +31,9 @@ defmodule Spectre.Doctor do
   ]
 
   @doc """
-  Runs runtime, Foundation, Agent, Stack, package, and store diagnostics.
+  Checks the runtime, Agent, Stack and installed package contracts.
 
-  AgentServer bindings and mounted Skill Servers are checked against required
+  AgentServer bindings and mounted Activity Servers are checked against required
   callbacks without invoking them. Stack validation also checks declared
   integrations and reports their binding counts. Runtime GAM/storage options
   and live backend availability are outside these compiled-contract diagnostics.
@@ -60,30 +51,14 @@ defmodule Spectre.Doctor do
         [
           safe("runtime.elixir", &elixir_check/0),
           safe("runtime.otp", &otp_check/0),
-          safe("runtime.spectre", &spectre_check/0),
-          safe("foundation.contract", &foundation_check/0)
+          safe("runtime.spectre", &spectre_check/0)
         ] ++
           agent_checks ++
           [
-            safe("delivery.consent_expiry", fn ->
-              consent_expiry_check(opts[:consents])
-            end),
             safe("stack.compatibility", fn ->
               stack_check(option(opts, :stack, definition))
             end),
-            safe("packages.compatibility", fn -> packages_check(opts[:packages]) end),
-            safe("checkpoint_store.config", fn ->
-              checkpoint_check(option(opts, :checkpoint_store, definition))
-            end),
-            safe("privacy.checkpoint_erasure", fn ->
-              checkpoint_erasure_check(option(opts, :checkpoint_store, definition))
-            end),
-            safe("privacy.journal_erasure", fn ->
-              journal_erasure_check(option(opts, :journal, definition))
-            end),
-            safe("privacy.receipt_payload_erasure", fn ->
-              receipt_erasure_check(option(opts, :receipt_sink, definition))
-            end)
+            safe("packages.compatibility", fn -> packages_check(opts[:packages]) end)
           ]
 
       {:ok, report(checks)}
@@ -132,9 +107,6 @@ defmodule Spectre.Doctor do
 
       not (is_nil(opts[:packages]) or is_list(opts[:packages])) ->
         {:error, {:invalid_doctor_option, :packages}}
-
-      not (is_nil(opts[:consents]) or is_list(opts[:consents])) ->
-        {:error, {:invalid_doctor_option, :consents}}
 
       true ->
         :ok
@@ -209,49 +181,6 @@ defmodule Spectre.Doctor do
     end
   end
 
-  defp foundation_check do
-    matrix = Foundation.matrix()
-
-    with true <- is_map(matrix),
-         true <- matrix[:contract_version] == Foundation.contract_version(),
-         true <- matrix[:release] == Spectre.version(),
-         {:ok, formats} <- formats(matrix[:durable_formats]),
-         path when is_list(path) and path != [] <- matrix[:golden_path],
-         true <- Enum.all?(path, &exported?/1) do
-      check(:ok, "foundation.contract", :foundation_contract_valid, %{
-        contract_version: Foundation.contract_version(),
-        durable_formats: formats,
-        golden_path_count: length(path)
-      })
-    else
-      _invalid -> check(:error, "foundation.contract", :foundation_contract_invalid)
-    end
-  end
-
-  defp formats(formats) when is_map(formats) and map_size(formats) > 0 do
-    Enum.reduce_while(formats, {:ok, %{}}, fn
-      {name, %{writer: writer, readers: readers}}, {:ok, result}
-      when is_atom(name) and is_integer(writer) and writer > 0 and is_list(readers) ->
-        if writer in readers and Enum.all?(readers, &(is_integer(&1) and &1 > 0)) do
-          value = %{writer: writer, readers: readers}
-          {:cont, {:ok, Map.put(result, Atom.to_string(name), value)}}
-        else
-          {:halt, :error}
-        end
-
-      _entry, _result ->
-        {:halt, :error}
-    end)
-  end
-
-  defp formats(_formats), do: :error
-
-  defp exported?({module, function, arity})
-       when is_atom(module) and is_atom(function) and is_integer(arity) and arity >= 0,
-       do: Code.ensure_loaded?(module) and function_exported?(module, function, arity)
-
-  defp exported?(_entry), do: false
-
   defp agent_checks(nil, _router_opts) do
     {[
        check(:skipped, "agent.definition", :agent_not_requested),
@@ -323,8 +252,9 @@ defmodule Spectre.Doctor do
 
       server ->
         [{"server.callbacks", server}] ++
-          Enum.map(agent.__spectre_skills__(), fn mount ->
-            {"skill.#{mount.id}.server_callbacks", mount.module.__spectre_server__() || server}
+          Enum.map(agent.__spectre_activity_mounts__(), fn mount ->
+            {"activity_mount.#{mount.id}.server_callbacks",
+             mount.module.__spectre_server__() || server}
           end)
     end
     |> Enum.map(fn {id, module} ->
@@ -550,60 +480,15 @@ defmodule Spectre.Doctor do
     end
   end
 
-  defp consent_expiry_check(nil),
-    do: check(:skipped, "delivery.consent_expiry", :delivery_consents_not_supplied)
-
-  defp consent_expiry_check(consents) do
-    {valid, invalid} =
-      Enum.reduce(consents, {[], 0}, fn value, {accepted, rejected} ->
-        case normalize_consent(value) do
-          {:ok, consent} -> {[consent | accepted], rejected}
-          :error -> {accepted, rejected + 1}
-        end
-      end)
-
-    without_expiry = Enum.count(valid, &is_nil(&1.expires_at))
-
-    cond do
-      invalid > 0 ->
-        check(:error, "delivery.consent_expiry", :delivery_consents_invalid, %{
-          invalid_count: invalid
-        })
-
-      without_expiry > 0 ->
-        check(:warning, "delivery.consent_expiry", :delivery_consent_expiry_missing, %{
-          consent_count: length(valid),
-          unbounded_count: without_expiry
-        })
-
-      true ->
-        check(:ok, "delivery.consent_expiry", :delivery_consents_expiring, %{
-          consent_count: length(valid)
-        })
-    end
-  end
-
-  defp normalize_consent(%Consent{} = consent) do
-    if Consent.validate(consent) == :ok, do: {:ok, consent}, else: :error
-  end
-
-  defp normalize_consent(value) when is_map(value) or is_list(value) do
-    {:ok, Consent.new(value)}
-  rescue
-    _exception -> :error
-  end
-
-  defp normalize_consent(_value), do: :error
-
   defp manifest_check(agent) do
     with {:ok, canonical} <- Definition.canonical(agent),
          {:ok, manifest} <- Definition.manifest(agent),
-         {:ok, result} <- Foundation.verify_definition(canonical, manifest) do
+         :ok <- Definition.Manifest.verify(manifest, canonical) do
       check(:ok, "agent.manifest", :agent_manifest_verified, %{
-        definition_ref: result.definition_ref,
-        definition_digest: result.definition_digest,
-        manifest_digest: result.manifest_digest,
-        manifest_contract: result.manifest_contract
+        definition_ref: to_string(Definition.Canonical.ref(canonical)),
+        definition_digest: Definition.Canonical.digest(canonical),
+        manifest_digest: Definition.Manifest.digest(manifest),
+        manifest_contract: manifest.contract_version
       })
     else
       _error ->
@@ -617,9 +502,6 @@ defmodule Spectre.Doctor do
 
   defp option(opts, name, nil), do: opts[name]
   defp definition_option(definition, :stack), do: definition.stack
-  defp definition_option(definition, :checkpoint_store), do: definition.config[:checkpoint_store]
-  defp definition_option(definition, :journal), do: definition.config[:journal]
-  defp definition_option(definition, :receipt_sink), do: definition.config[:receipt_sink]
 
   defp stack_check(nil), do: check(:skipped, "stack.compatibility", :stack_not_configured)
 
@@ -689,105 +571,6 @@ defmodule Spectre.Doctor do
         check(:error, id, failure)
     end
   end
-
-  defp checkpoint_check(value) when value in [nil, false],
-    do: check(:skipped, "checkpoint_store.config", :checkpoint_store_not_configured)
-
-  defp checkpoint_check(store) do
-    case CheckpointStore.normalize(store) do
-      {:ok, {module, opts}} -> checkpoint_callbacks(module, opts)
-      _error -> checkpoint_error(:checkpoint_store_config_invalid)
-    end
-  end
-
-  defp checkpoint_callbacks(module, opts) do
-    code =
-      cond do
-        not Keyword.keyword?(opts) -> :checkpoint_store_options_invalid
-        not Code.ensure_loaded?(module) -> :checkpoint_store_not_loaded
-        not function_exported?(module, :load, 2) -> :checkpoint_store_load_missing
-        not function_exported?(module, :compare_and_swap, 5) -> :checkpoint_store_cas_missing
-        true -> nil
-      end
-
-    if code do
-      checkpoint_error(code, module)
-    else
-      check(:ok, "checkpoint_store.config", :checkpoint_store_callbacks_valid, %{
-        module: inspect(module)
-      })
-    end
-  end
-
-  defp checkpoint_error(code, module \\ nil) do
-    details = if module, do: %{module: inspect(module)}, else: %{}
-    check(:error, "checkpoint_store.config", code, details)
-  end
-
-  defp checkpoint_erasure_check(value) when value in [nil, false],
-    do: check(:skipped, "privacy.checkpoint_erasure", :checkpoint_erasure_not_configured)
-
-  defp checkpoint_erasure_check(value) do
-    with {:ok, checkpoint} <- CheckpointStore.normalize(value),
-         :ok <- CheckpointStore.erasure_capability(checkpoint) do
-      check(:ok, "privacy.checkpoint_erasure", :checkpoint_erasure_ready)
-    else
-      {:error, {:checkpoint_store_not_loaded, module}} ->
-        privacy_error("privacy.checkpoint_erasure", :checkpoint_erasure_store_unavailable, module)
-
-      {:error, _reason} ->
-        privacy_warning("privacy.checkpoint_erasure", :checkpoint_erasure_unsupported)
-    end
-  end
-
-  defp journal_erasure_check(value) when value in [nil, false],
-    do: check(:skipped, "privacy.journal_erasure", :journal_erasure_not_configured)
-
-  defp journal_erasure_check(value) do
-    with {:ok, journal} <- JournalStore.normalize(value),
-         :ok <- JournalStore.erasure_capability(journal) do
-      check(:ok, "privacy.journal_erasure", :journal_erasure_ready)
-    else
-      {:error, {:journal_store_not_loaded, module}} ->
-        privacy_error("privacy.journal_erasure", :journal_erasure_store_unavailable, module)
-
-      {:error, _reason} ->
-        privacy_warning("privacy.journal_erasure", :journal_erasure_unsupported)
-    end
-  end
-
-  defp receipt_erasure_check(value) when value in [nil, false],
-    do:
-      check(
-        :skipped,
-        "privacy.receipt_payload_erasure",
-        :receipt_payload_erasure_not_configured
-      )
-
-  defp receipt_erasure_check(value) do
-    with {:ok, sink} <- ReceiptSink.normalize(value),
-         :ok <- ReceiptSink.payload_erasure_capability(sink) do
-      check(:ok, "privacy.receipt_payload_erasure", :receipt_payload_erasure_ready)
-    else
-      {:error, {:receipt_sink_not_loaded, module}} ->
-        privacy_error(
-          "privacy.receipt_payload_erasure",
-          :receipt_payload_erasure_sink_unavailable,
-          module
-        )
-
-      {:error, _reason} ->
-        privacy_warning(
-          "privacy.receipt_payload_erasure",
-          :receipt_payload_erasure_unsupported
-        )
-    end
-  end
-
-  defp privacy_warning(id, code), do: check(:warning, id, code)
-
-  defp privacy_error(id, code, module),
-    do: check(:error, id, code, %{module: inspect(module)})
 
   defp check(status, id, code, details \\ %{}) do
     summary = code |> Atom.to_string() |> String.replace("_", " ")

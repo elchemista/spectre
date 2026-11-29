@@ -1,18 +1,17 @@
 defmodule Spectre.Definition.Validator do
   @moduledoc """
-  Compile-time validation for Agent definitions and mounted Skills.
+  Compile-time validation for Agent definitions and mounted Activities.
   """
 
   alias Spectre.Definition
-  alias Spectre.Morph.Surface
   alias Spectre.Prompt.Operation
   alias Spectre.Router.Adapter.Compiler, as: RouterAdapterCompiler
-  alias Spectre.Skill.Mount
+  alias Spectre.Activity.Mount
   alias Spectre.Stack.Definition, as: StackDefinition
   alias Spectre.Stack.Ref
 
-  @supported_skill_versions [1]
-  @skill_forbidden_config [
+  @supported_activity_mount_versions [1]
+  @activity_mount_forbidden_config [
     :actions,
     :operations,
     :action_providers,
@@ -54,12 +53,11 @@ defmodule Spectre.Definition.Validator do
     with :ok <- validate_kind(definition),
          :ok <- validate_identity(definition),
          :ok <- validate_version(definition),
-         :ok <- validate_change_surface(definition),
-         :ok <- validate_skill_config(definition),
+         :ok <- validate_activity_mount_config(definition),
          :ok <- validate_history(definition),
          :ok <- validate_stack(definition),
          :ok <- validate_turn_handlers(definition),
-         :ok <- validate_skill_router(definition),
+         :ok <- validate_activity_mount_router(definition),
          :ok <- validate_router(definition),
          :ok <- validate_rules(definition),
          :ok <- validate_server(definition),
@@ -97,7 +95,7 @@ defmodule Spectre.Definition.Validator do
   end
 
   @spec validate_kind(map()) :: :ok | {:error, term()}
-  defp validate_kind(%Definition{kind: kind}) when kind in [:agent, :skill], do: :ok
+  defp validate_kind(%Definition{kind: kind}) when kind in [:agent, :activity_mount], do: :ok
   defp validate_kind(%Definition{kind: kind}), do: {:error, {:invalid_kind, kind}}
 
   @spec validate_identity(map()) :: :ok | {:error, term()}
@@ -116,31 +114,23 @@ defmodule Spectre.Definition.Validator do
   defp validate_identity(%Definition{}), do: :ok
 
   @spec validate_version(map()) :: :ok | {:error, term()}
-  defp validate_version(%Definition{kind: :skill, version: version})
-       when version not in @supported_skill_versions,
-       do: {:error, {:unsupported_skill_version, version, @supported_skill_versions}}
+  defp validate_version(%Definition{kind: :activity_mount, version: version})
+       when version not in @supported_activity_mount_versions,
+       do:
+         {:error,
+          {:unsupported_activity_mount_version, version, @supported_activity_mount_versions}}
 
   defp validate_version(%Definition{}), do: :ok
 
-  @spec validate_change_surface(Definition.t()) :: :ok | {:error, term()}
-  defp validate_change_surface(%Definition{change_surface: nil}), do: :ok
-
-  defp validate_change_surface(%Definition{kind: :skill}),
-    do: {:error, :skill_cannot_declare_morph_surface}
-
-  defp validate_change_surface(%Definition{kind: :agent, change_surface: surface}) do
-    with {:ok, _surface} <- Surface.new(surface), do: :ok
-  end
-
-  @spec validate_skill_config(map()) :: :ok | {:error, term()}
-  defp validate_skill_config(%Definition{kind: :skill, config: config}) do
-    case Enum.find(@skill_forbidden_config, &Keyword.has_key?(config, &1)) do
+  @spec validate_activity_mount_config(map()) :: :ok | {:error, term()}
+  defp validate_activity_mount_config(%Definition{kind: :activity_mount, config: config}) do
+    case Enum.find(@activity_mount_forbidden_config, &Keyword.has_key?(config, &1)) do
       nil -> :ok
-      key -> {:error, {:skill_cannot_configure_agent_infrastructure, key}}
+      key -> {:error, {:activity_mount_cannot_configure_agent_infrastructure, key}}
     end
   end
 
-  defp validate_skill_config(%Definition{}), do: :ok
+  defp validate_activity_mount_config(%Definition{}), do: :ok
 
   @spec validate_history(Definition.t()) :: :ok | {:error, term()}
   defp validate_history(%Definition{config: config, owner: owner}) do
@@ -247,13 +237,13 @@ defmodule Spectre.Definition.Validator do
 
   defp validate_turn_handler(handler), do: {:error, {:invalid_spec, handler}}
 
-  @spec validate_skill_router(map()) :: :ok | {:error, term()}
-  defp validate_skill_router(%Definition{kind: :skill, router: []}), do: :ok
+  @spec validate_activity_mount_router(map()) :: :ok | {:error, term()}
+  defp validate_activity_mount_router(%Definition{kind: :activity_mount, router: []}), do: :ok
 
-  defp validate_skill_router(%Definition{kind: :skill, router: router}),
-    do: {:error, {:skill_cannot_configure_agent_infrastructure, {:router, router}}}
+  defp validate_activity_mount_router(%Definition{kind: :activity_mount, router: router}),
+    do: {:error, {:activity_mount_cannot_configure_agent_infrastructure, {:router, router}}}
 
-  defp validate_skill_router(%Definition{}), do: :ok
+  defp validate_activity_mount_router(%Definition{}), do: :ok
 
   @spec validate_router(map()) :: :ok | {:error, term()}
   defp validate_router(%Definition{router: router}) when is_list(router) do
@@ -267,7 +257,7 @@ defmodule Spectre.Definition.Validator do
     labels = Enum.map(rules, &Map.get(&1, :label))
 
     invalid_operation =
-      if kind == :skill,
+      if kind == :activity_mount,
         do: nil,
         else: Enum.find(rules, &match?({:operation, _operation, _opts}, &1.handler))
 
@@ -282,7 +272,9 @@ defmodule Spectre.Definition.Validator do
         {:error, {:invalid_rule_handler, Map.get(invalid, :label), Map.get(invalid, :handler)}}
 
       invalid_operation ->
-        {:error, {:runtime_skill_operation_handler_is_skill_only, invalid_operation.label}}
+        {:error,
+         {:runtime_activity_mount_operation_handler_is_activity_mount_only,
+          invalid_operation.label}}
 
       true ->
         :ok
@@ -416,21 +408,23 @@ defmodule Spectre.Definition.Validator do
     do: {:error, {:invalid_injections, scope, operations}}
 
   @spec validate_mounts(map()) :: :ok | {:error, term()}
-  defp validate_mounts(%Definition{kind: :skill, skills: []}), do: :ok
-  defp validate_mounts(%Definition{kind: :skill}), do: {:error, :nested_skills_not_supported}
+  defp validate_mounts(%Definition{kind: :activity_mount, activity_mounts: []}), do: :ok
 
-  defp validate_mounts(%Definition{skills: mounts}) do
+  defp validate_mounts(%Definition{kind: :activity_mount}),
+    do: {:error, :nested_activity_mounts_not_supported}
+
+  defp validate_mounts(%Definition{activity_mounts: mounts}) do
     ids = Enum.map(mounts, & &1.id)
 
     cond do
       not Enum.all?(mounts, &match?(%Mount{}, &1)) ->
-        {:error, :invalid_skill_mount}
+        {:error, :invalid_activity_mount}
 
       duplicate = duplicate(ids) ->
-        {:error, {:duplicate_skill_mount, duplicate}}
+        {:error, {:duplicate_activity_mount, duplicate}}
 
       invalid = Enum.find(ids, &(not valid_mount_id?(&1))) ->
-        {:error, {:invalid_skill_mount_id, invalid}}
+        {:error, {:invalid_activity_mount_id, invalid}}
 
       true ->
         validate_mount_bindings(mounts)
@@ -440,13 +434,13 @@ defmodule Spectre.Definition.Validator do
   @spec validate_mount_bindings([Mount.t()]) :: :ok | {:error, term()}
   defp validate_mount_bindings(mounts) do
     Enum.reduce_while(mounts, :ok, fn mount, :ok ->
-      skill = Definition.fetch!(mount.module)
+      activity_mount = Definition.fetch!(mount.module)
 
       action_requirements =
-        Enum.reject(skill.requirements, &(Map.get(&1, :kind, :action) == :operation))
+        Enum.reject(activity_mount.requirements, &(Map.get(&1, :kind, :action) == :operation))
 
       operation_requirement =
-        Enum.find(skill.requirements, &(Map.get(&1, :kind) == :operation))
+        Enum.find(activity_mount.requirements, &(Map.get(&1, :kind) == :operation))
 
       requirement_names = MapSet.new(action_requirements, & &1.name)
 
@@ -454,18 +448,18 @@ defmodule Spectre.Definition.Validator do
         operation_requirement ->
           {:halt,
            {:error,
-            {:runtime_operation_skill_requires_skill_runtime, mount.id,
+            {:runtime_operation_activity_mount_requires_activity_mount_runtime, mount.id,
              operation_requirement.name}}}
 
         requirement = Enum.find(action_requirements, &missing_binding?(&1, mount.bindings)) ->
-          {:halt, {:error, {:missing_skill_binding, mount.id, requirement.name}}}
+          {:halt, {:error, {:missing_activity_mount_binding, mount.id, requirement.name}}}
 
         invalid =
             Enum.find(mount.bindings, fn {name, target} ->
               not is_atom(name) or not Spectre.Action.valid_ref?(target) or
                   not MapSet.member?(requirement_names, name)
             end) ->
-          {:halt, {:error, {:invalid_skill_binding, mount.id, invalid}}}
+          {:halt, {:error, {:invalid_activity_mount_binding, mount.id, invalid}}}
 
         true ->
           {:cont, :ok}
@@ -480,10 +474,10 @@ defmodule Spectre.Definition.Validator do
   defp valid_mount_id?(id), do: is_atom(id) or is_binary(id) or is_integer(id)
 
   @spec validate_extensions(Definition.t()) :: :ok | {:error, term()}
-  defp validate_extensions(%Definition{kind: :skill, extensions: []}), do: :ok
+  defp validate_extensions(%Definition{kind: :activity_mount, extensions: []}), do: :ok
 
-  defp validate_extensions(%Definition{kind: :skill, extensions: [_first | _rest]}),
-    do: {:error, :skills_cannot_mount_extensions}
+  defp validate_extensions(%Definition{kind: :activity_mount, extensions: [_first | _rest]}),
+    do: {:error, :activity_mounts_cannot_mount_extensions}
 
   defp validate_extensions(%Definition{extensions: extensions}) when is_list(extensions) do
     if Enum.all?(extensions, &match?(%Spectre.Extension.Mount{}, &1)) do
@@ -501,11 +495,13 @@ defmodule Spectre.Definition.Validator do
 
   @spec validate_requirements(map()) :: :ok | {:error, term()}
   defp validate_requirements(%Definition{kind: :agent, requirements: [_first | _rest]}),
-    do: {:error, :action_requirements_are_skill_only}
+    do: {:error, :action_requirements_are_activity_mount_only}
 
-  defp validate_requirements(%Definition{kind: :skill, requirements: requirements} = definition) do
+  defp validate_requirements(
+         %Definition{kind: :activity_mount, requirements: requirements} = definition
+       ) do
     with :ok <- validate_requirement_list(requirements) do
-      validate_skill_action_requirements(definition, requirements)
+      validate_activity_mount_action_requirements(definition, requirements)
     end
   end
 
@@ -531,9 +527,9 @@ defmodule Spectre.Definition.Validator do
   defp validate_requirement_list(requirements),
     do: {:error, {:invalid_requirements, requirements}}
 
-  @spec validate_skill_action_requirements(map(), [map()]) ::
+  @spec validate_activity_mount_action_requirements(map(), [map()]) ::
           :ok | {:error, term()}
-  defp validate_skill_action_requirements(definition, requirements) do
+  defp validate_activity_mount_action_requirements(definition, requirements) do
     declared_actions =
       requirements
       |> Enum.reject(&(Map.get(&1, :kind, :action) == :operation))
@@ -545,27 +541,27 @@ defmodule Spectre.Definition.Validator do
       |> MapSet.new(& &1.name)
 
     case Enum.find(
-           skill_action_references(definition),
+           activity_mount_action_references(definition),
            &(not MapSet.member?(declared_actions, &1))
          ) do
-      nil -> validate_declared_skill_operations(definition, declared_operations)
-      action -> {:error, {:undeclared_skill_action, action}}
+      nil -> validate_declared_activity_mount_operations(definition, declared_operations)
+      action -> {:error, {:undeclared_activity_mount_action, action}}
     end
   end
 
-  @spec validate_declared_skill_operations(map(), MapSet.t()) :: :ok | {:error, term()}
-  defp validate_declared_skill_operations(definition, declared_operations) do
+  @spec validate_declared_activity_mount_operations(map(), MapSet.t()) :: :ok | {:error, term()}
+  defp validate_declared_activity_mount_operations(definition, declared_operations) do
     case Enum.find(
-           skill_operation_references(definition),
+           activity_mount_operation_references(definition),
            &(not MapSet.member?(declared_operations, &1))
          ) do
       nil -> :ok
-      operation -> {:error, {:undeclared_skill_operation, operation}}
+      operation -> {:error, {:undeclared_activity_mount_operation, operation}}
     end
   end
 
-  @spec skill_operation_references(map()) :: [term()]
-  defp skill_operation_references(definition) do
+  @spec activity_mount_operation_references(map()) :: [term()]
+  defp activity_mount_operation_references(definition) do
     definition.rules
     |> Enum.flat_map(fn rule ->
       case Map.get(rule, :handler) do
@@ -576,8 +572,8 @@ defmodule Spectre.Definition.Validator do
     |> Enum.uniq()
   end
 
-  @spec skill_action_references(map()) :: [term()]
-  defp skill_action_references(definition) do
+  @spec activity_mount_action_references(map()) :: [term()]
+  defp activity_mount_action_references(definition) do
     rule_actions =
       Enum.flat_map(definition.rules, fn rule ->
         case Map.get(rule, :handler) do
@@ -612,8 +608,11 @@ defmodule Spectre.Definition.Validator do
   defp valid_requirement?(_requirement), do: false
 
   @spec validate_before_actions(map()) :: :ok | {:error, term()}
-  defp validate_before_actions(%Definition{kind: :skill, before_actions: [guard | _rest]}),
-    do: {:error, {:skill_before_action_not_supported, guard}}
+  defp validate_before_actions(%Definition{
+         kind: :activity_mount,
+         before_actions: [guard | _rest]
+       }),
+       do: {:error, {:activity_mount_before_action_not_supported, guard}}
 
   defp validate_before_actions(%Definition{before_actions: guards}) do
     case Enum.find(guards, fn guard ->
@@ -627,7 +626,7 @@ defmodule Spectre.Definition.Validator do
 
   @spec validate_protections(map()) :: :ok | {:error, term()}
   defp validate_protections(%Definition{
-         kind: :skill,
+         kind: :activity_mount,
          protections: protections,
          policies: policies
        })
@@ -676,16 +675,16 @@ defmodule Spectre.Definition.Validator do
   end
 
   @spec format_reason(term()) :: String.t()
-  defp format_reason({:missing_skill_binding, mount, requirement}) do
-    "Skill #{inspect(mount)} requires a binding for #{inspect(requirement)}"
+  defp format_reason({:missing_activity_mount_binding, mount, requirement}) do
+    "Activity #{inspect(mount)} requires a binding for #{inspect(requirement)}"
   end
 
-  defp format_reason({:undeclared_skill_action, action}) do
-    "Skill action #{inspect(action)} must be declared with requires_action/2"
+  defp format_reason({:undeclared_activity_mount_action, action}) do
+    "Activity action #{inspect(action)} must be declared with requires_action/2"
   end
 
-  defp format_reason({:undeclared_skill_operation, operation}) do
-    "Skill operation #{inspect(operation)} must be declared with requires_operation/2"
+  defp format_reason({:undeclared_activity_mount_operation, operation}) do
+    "Activity operation #{inspect(operation)} must be declared with requires_operation/2"
   end
 
   defp format_reason({:unknown_router_step, step}),

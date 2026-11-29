@@ -12,9 +12,9 @@ mix spectre.doctor --agent MyApp.SupportAgent --strict
 mix spectre.routes MyApp.SupportAgent --json
 ```
 
-Doctor checks the required callbacks of the declared root and mounted Skill
+Doctor checks the required callbacks of the declared root and mounted Activity
 Servers without starting them or invoking their callbacks. The routing JSON names
-each Skill's bound Server, falling back to the root when the Skill inherits it.
+each Activity's bound Server, falling back to the root when the Activity inherits it.
 The `stack.compatibility` check validates the compiled Stack, including typed
 bindings and required Activity tools. Its `integration_bindings` counts cover
 typed services and flows, resolvable tools from either declaration style,
@@ -30,9 +30,9 @@ Call these APIs from the process configured as the root Server's `consumer:`:
 :ok = Spectre.Server.subscribe(server)
 {:ok, root} = Spectre.Server.inspect(server, limit: 50)
 {:ok, activities} = Spectre.Server.activities(server)
-{:ok, research} = Spectre.Server.inspect(server, skill: :research, limit: 50)
+{:ok, research} = Spectre.Server.inspect(server, activity_mount: :research, limit: 50)
 {:ok, page} = Spectre.Server.gam_inspect(server, limit: 50)
-{:ok, trace} = Spectre.Server.trace(server, interaction_id, skill: :research)
+{:ok, trace} = Spectre.Server.trace(server, interaction_id, activity_mount: :research)
 
 # Read additional records from the same revision.
 {:ok, next} = Spectre.Server.gam_inspect(server, cursor: page.next_cursor)
@@ -56,9 +56,9 @@ Operational snapshots exclude inputs, assigns and result/error payloads. Logical
 names and correlation references are visible: applications must not use secrets
 as identifiers. These views are developer diagnostics, not public web responses.
 
-The root forwards a mounted Skill checkpoint read through the parent/child
+The root forwards a mounted Activity checkpoint read through the parent/child
 consumer boundary. A direct call from an unrelated process fails with
-`:untrusted_audit_transport`. A Skill has no access to the root's detailed GAM
+`:untrusted_audit_transport`. An Activity has no access to the root's detailed GAM
 view. These are trusted OTP process boundaries, not a sandbox against arbitrary
 code running inside the BEAM.
 
@@ -81,8 +81,7 @@ After subscribing, the consumer receives invalidations:
  {:diagnostics_changed, %{source: :gam, revision: revision}}}
 
 {Spectre.Server, server,
- {:skill, :research,
-  {:diagnostics_changed, %{source: :checkpoint, revision: revision}}}}
+ {:activity, %{type: {:mount, :research}, key: :research}, {:output, {:diagnostics_changed, %{source: :checkpoint, revision: revision}}}}}
 ```
 
 Checkpoint notifications follow a successful store commit. GAM notifications
@@ -91,7 +90,7 @@ recovery-repair error. These are commit hints, not successful command completion
 The ephemeral Domain
 notification process group holds no records or authority; subscriber failure cannot
 change admission or commit. The automatic integration coalesces GAM revision
-hints over 50ms. Consumers should also coalesce checkpoint/Skill hints before
+hints over 50ms. Consumers should also coalesce checkpoint/Activity hints before
 refreshing, subscribe before the initial read, and resubscribe after a Server
 restart. Notifications are not a durable event stream. Always recover current
 state by reading; a revision hint is not evidence of an action's success.
@@ -100,8 +99,8 @@ state by reading; a revision hint is not evidence of an action's success.
 notification process is temporarily absent. Checkpoint notifications stay
 enabled while the managed integration retries joining the process group with
 one 100ms retry timer. Once joined, it refreshes the current revision. GAM hints
-are coalesced monotonically. Skill subscriptions use a private authenticated
-parent message, processed after initialization; slow or restarting Skill
+are coalesced monotonically. Activity subscriptions use a private authenticated
+parent message, processed after initialization; slow or restarting Activity
 initialization does not block the root or lose its subscription. These messages
 are handled by the runtime and never routed to application callbacks.
 
@@ -117,7 +116,7 @@ lab(ctx, {:inspect, :interaction, interaction_id}, on_result: :trace)
 
 The helper sees only its runtime-owned checkpoint reference. The operational
 view includes bounded pending/command summaries, counts and recovery metadata.
-It does not expose another Skill, the GAM Scope or a full audit trail.
+It does not expose another Activity, the GAM Scope or a full audit trail.
 
 For a developer inspector, `Spectre.Lab.inspect(server, :operational, opts)` and
 `Spectre.Lab.trace(server, interaction_id, opts)` forward to the Server in the

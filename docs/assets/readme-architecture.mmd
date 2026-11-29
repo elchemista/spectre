@@ -1,5 +1,10 @@
-flowchart LR
-  Stack[Stack: installed capabilities] --> Agent[Agent: recognize input]
-  Agent --> Server[Server: callbacks and state]
-  Server --> Workers[Cognitive workers and tools]
-  Server --> Governed[Governed path: GAM then effect adapter]
+flowchart TB
+  accTitle: How Spectre handles a message
+  accDescr: The Agent router selects a route. The Stack supplies capabilities. The Root can call a model or tool, start an Activity, or propose an operation. Both the Root and the Activity send governed operations through one GAM Domain before an effect adapter executes.
+  Agent["Agent router"] -->|route| Root["Root AgentServer"]
+  Stack["Stack"] -.->|bindings| Root
+  Root --> Workers["Model and tool workers"]
+  Root <-->|signals and events| Activity["Supervised Activity"]
+  Root --> GAM["Shared GAM Domain"]
+  Activity --> GAM
+  GAM -->|admit| Effect["Effect adapter"]

@@ -36,6 +36,15 @@ defmodule Spectre.Server.ActivityBinding do
 
   @spec start(map(), term(), term(), keyword()) :: {:ok, map()} | {:error, term()}
   def start(state, type, args, opts) do
+    if opts[:mounted] do
+      {:mount, key} = type
+      Spectre.Server.ActivityMounts.restart(state, key, opts[:retry_of])
+    else
+      start_registered(state, type, args, opts)
+    end
+  end
+
+  defp start_registered(state, type, args, opts) do
     with :ok <- permit_start(state, type),
          {:ok, binding} <- binding(state.agent, type),
          {:ok, scope} <- effective_scope(state, binding, opts),
@@ -43,6 +52,15 @@ defmodule Spectre.Server.ActivityBinding do
          {:ok, ref} <-
            Activities.start(pid, state.active_command, child(state, binding, token, args, scope),
              as: opts[:as],
+             type: type,
+             label: opts[:label],
+             restart:
+               if(opts[:restartable],
+                 do:
+                   {type, args,
+                    Keyword.take(opts, [:as, :label, :restartable]) |> Keyword.put(:scope, scope)}
+               ),
+             retry_of: opts[:retry_of],
              parent: if(state.activity, do: state.activity.ref),
              generation: token,
              intent: {type, args, ordered_scope(scope)}
@@ -51,6 +69,60 @@ defmodule Spectre.Server.ActivityBinding do
     else
       {:ok, nil} -> {:error, :activity_owner_unavailable}
       error -> error
+    end
+  end
+
+  @doc false
+  def start_mount(%{managed_owner: managed} = state, mount, opts) when is_pid(managed) do
+    {Managed, bridge} = state.gam
+
+    with {:ok, {owner, token}} <- Managed.mount_owner(managed, bridge[:control]) do
+      {registration, opts} = Keyword.pop!(opts, :mount_registration)
+
+      if is_nil(registration[:retry_of]) and Activities.mount_held?(owner, mount.id) do
+        :ignore
+      else
+        start_registered_mount(state, mount, opts, registration, owner, token)
+      end
+    end
+  end
+
+  def start_mount(_state, _mount, opts), do: Runtime.start_link(opts)
+
+  defp start_registered_mount(state, mount, opts, registration, owner, token) do
+    ref = Spectre.Identity.uuid7()
+    managed = state.managed_owner
+    scope = Keyword.get(state.opts, :activity_tools, :all)
+    {Runtime, base} = child(state, %{module: opts[:server], options: []}, token, %{}, scope)
+
+    activity =
+      Map.merge(base[:activity], %{
+        owner: owner,
+        ref: ref,
+        key: mount.id,
+        revision: 0,
+        output_token: make_ref()
+      })
+
+    opts = Keyword.merge(opts, activity: activity, gam: base[:gam], activity_idle: :keep)
+
+    with :ok <- Managed.register_activity(managed, token, ref) do
+      result = start_and_attach(owner, token, activity, opts, registration)
+      if match?({:error, _}, result), do: Managed.retire_activity(managed, token, ref)
+      result
+    end
+  end
+
+  defp start_and_attach(owner, token, activity, opts, registration) do
+    with {:ok, pid} <- Runtime.start_link(opts) do
+      case Activities.attach_mount(owner, token, activity.key, activity, pid, registration) do
+        :ok ->
+          {:ok, pid}
+
+        {:error, _} = error ->
+          GenServer.stop(pid, :normal)
+          error
+      end
     end
   end
 
@@ -79,6 +151,35 @@ defmodule Spectre.Server.ActivityBinding do
   end
 
   @spec resolve(map(), Command.t()) :: Command.t()
+  def resolve(state, %Command{kind: :restart_activity, args: [ref], opts: opts}) do
+    with {:ok, {owner, token}} <- query_owner(state),
+         {:ok, {type, args, original}} <-
+           Activities.restart_spec(owner, token, ref, if(state.activity, do: state.activity.ref)) do
+      %Command{
+        kind: :start_activity,
+        args: [type, args],
+        opts:
+          Keyword.merge(original,
+            retry_of: ref,
+            on_result: Keyword.get(opts, :on_result, :restart_activity)
+          )
+      }
+    else
+      error ->
+        reason =
+          case error do
+            {:error, reason} -> reason
+            _ -> :unknown_activity
+          end
+
+        %Command{
+          kind: :tool_rejected,
+          args: [{:error, reason}],
+          opts: [on_result: Keyword.get(opts, :on_result, :restart_activity)]
+        }
+    end
+  end
+
   def resolve(state, %Command{kind: kind, args: [target | rest]} = command)
       when kind in [:signal_activity, :cancel_activity] do
     {target, opts} =

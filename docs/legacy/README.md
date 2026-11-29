@@ -1,9 +1,8 @@
 # Compatibility and historical guides
 
-These pages describe the retained Instance/Run runtime or an explicitly named
-historical version. For Spectre 0.4 Server applications start with
-[current documentation](../START_HERE.md); [compatibility](../COMPATIBILITY.md)
-maps supported earlier contracts to these guides.
+These pages document earlier versions, including the retired Instance/Run
+runtime. Start with the [0.5.0 documentation](../START_HERE.md) for current
+applications or the [migration guide](../MIGRATING_TO_0_4.md) to port older code.
 
 ## Guides
 

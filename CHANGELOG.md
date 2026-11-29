@@ -1,11 +1,30 @@
 # Changelog
 
-All notable changes to Spectre are documented in this file. The project follows
-[Semantic Versioning](https://semver.org/); while the version is below `1.0`, a
-minor release may contain documented breaking API changes. Patch releases
-preserve the documented safe contract; they may tighten behavior that violated
-an already-published security or privacy invariant, with the correction and
-migration called out explicitly below.
+Spectre uses [Semantic Versioning](https://semver.org/). During the 0.x series,
+minor releases may change public contracts. Patch releases ordinarily preserve them.
+**0.5.0 changes the mount API and retires the legacy runtimes.** Review the
+[0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
+constraint and opening existing stores.
+
+## 0.5.0
+
+- Use `Spectre.Activity` for route-only declarations, mounted Servers and
+  on-demand executions. The parent receives lifecycle events in `handle_activity/3`.
+  An Activity can send its parent an application message. An optional Stack
+  chat service can turn a goal or revision in conversation into an Activity command.
+- A failed restartable Activity can be retried with its original arguments and
+  scope. The new execution has a fresh ref and records `retry_of`. A temporary
+  mount can wait for an explicit restart after a failure.
+- In a live managed session, terminal notifications and governed outcomes wait
+  for Root acknowledgement. A replacement coordinator reattaches surviving
+  mounts and retains their outstanding reply correlation.
+- AgentServer owns conversations. The Instance, Session, Run, Work/Vigil and
+  Morph APIs are retired. The generator creates an Agent and Server by default.
+- Spectre runs the Governed Act Model through its `ex_gam` dependency.
+  Integrations use the Spectre history, projection and canonical-value APIs.
+- Reopening incompatible 0.4.1 mounted work reports an explicit error.
+  A compatible Root checkpoint still uses the existing fingerprint and
+  migration mechanism. [Upgrade guide](docs/MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver).
 
 ## 0.4.1 — 2026-11-22
 
@@ -45,7 +64,7 @@ migration called out explicitly below.
 
 ### Added
 
-- `Spectre.Server.reset/2` for fresh root and Skill sessions, with stable root
+- `Spectre.Server.reset/2` for fresh root and Activity sessions, with stable root
   ownership, durable generation selection and session-fenced external results.
 - Unified `Spectre.Server.Store` callbacks for coordination, GAM history and
   optional persisted projection, with one provider reference and shorthand setup.
@@ -56,9 +75,9 @@ migration called out explicitly below.
   frozen Candidates/Presentations, consumer-bound consent and recorded admission
   before capability release. Add trusted-actor submission, keyed acquisition
   deduplication, revocation and independent Duty review.
-- Parallel Skill Servers with separate state, workers and checkpoints, sharing
+- Parallel Activity Servers with separate state, workers and checkpoints, sharing
   the root Domain. Mount restrictions, invocation provenance and exact
-  presentation correlation keep consent scoped to its originating Skill.
+  presentation correlation keep consent scoped to its originating Activity.
 - Transport-independent external human approval, signed request/decision binding,
   deadlines, exact-reply retries and durable inbox recovery. Pulse is an optional
   adapter; a runnable two-AgentServer example also works without it.
@@ -72,7 +91,7 @@ migration called out explicitly below.
   The host chooses references, protection, retention and backend.
 - Stack `tools/1` helpers and `effects/1` registrations, descriptor validation,
   portable results and adapter fingerprint checks. Add nine-package integration
-  and a LiveView/PostgreSQL demo with two Skills.
+  and a LiveView/PostgreSQL demo with two mounted Activities.
 - Authorized redacted diagnostics, revision-bound GAM pagination, commit
   invalidations, continuation/assigns contracts and mount permission reports.
 
@@ -96,14 +115,14 @@ migration called out explicitly below.
 
 - Generate valid managed identity in AgentServer scaffold tests and execute the
   generated test suite as part of generator verification.
-- Check root and mounted Skill Server callbacks in Doctor, and report each
-  Skill's actual Server in routing diagnostics.
+- Check root and mounted Activity Server callbacks in Doctor, and report each
+  Activity's actual Server in routing diagnostics.
 - Restore interrupted consent as suspended and require a fresh Presentation.
   Keep slow approval delivery and inbox I/O in bounded supervised tasks, preserve
   exact signed retries and report delivery separately from consent.
 - Preserve recorded lifecycle deadlines and fence stale decisions, retired stores,
   missing derived history and ambiguous durable commits.
-- Honor each mounted Skill Server's prompt root and reject malformed execution
+- Honor each mounted Activity Server's prompt root and reject malformed execution
   budgets with validation errors.
 
 ### Compatibility
@@ -186,7 +205,7 @@ migration called out explicitly below.
   distributed profiles for portable leases, Ref binding, fencing floors,
   monotonic supersession, cross-Ref isolation, and concurrent claims.
 - Added fenced offline configured-data erasure through
-  `Spectre.erase_instance/3`. Erasure requires exact stable-key confirmation,
+  [`Spectre.erase_instance/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#erase_instance/3). Erasure requires exact stable-key confirmation,
   refuses a live local Instance, uses a non-preemptive maintenance claim,
   orders configured Journal records, pending receipt payloads, and stable plus
   legacy checkpoint keys, verifies marker read-back, and returns a
@@ -272,7 +291,7 @@ migration called out explicitly below.
   now commit model selection and dispatch intent, execute one-shot attempts
   outside the mailbox, and accept only generation/Run/invocation/dispatch-
   fenced terminal receipts before post-processing the Run.
-- Added Instance-owned streaming through `Spectre.stream/3`. The public handle
+- Added Instance-owned streaming through [`Spectre.stream/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#stream/3). The public handle
   is a one-shot pull Enumerable backed by a supervised `:gen_statem`, with
   bounded transport/event buffering, correlated cancellation, restart-based
   steering, aggregate and per-attempt budgets, liveness deadlines, terminal
@@ -386,7 +405,7 @@ migration called out explicitly below.
   consumers that matched the unsafe 0.3.0 payload shape must read identifiers
   and reason classes from metadata instead of relying on raw terms or
   non-numeric measurements.
-- Made `Spectre.Instance.info/1` and `Spectre.checkpoint_status/1` passive
+- Made `Spectre.Instance.info/1` and [`Spectre.checkpoint_status/1`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#checkpoint_status/1) passive
   monitoring reads. Checkpoint status now exposes a redacted error class and
   reconciliation projection instead of raw adapter reasons; Monitor logs also
   classify failures and digest caller identifiers. Code that matched a raw
@@ -446,7 +465,7 @@ migration called out explicitly below.
   host boundaries, Morph lifecycle, runtime-data rules, and test expectations.
 
 - Added `Spectre.Morph`, a host-governed evolution API whose canonical Surface
-  bounds runtime Skill mount, replacement, and disable proposals. Morph derives
+  bounds runtime Activity mount, replacement, and disable proposals. Morph derives
   real replay obligations from immutable Definition diffs, requires independent
   evaluation and approval, and revalidates the exact Candidate at activation
   and recovery. Runtime data never becomes executable code or authority.
@@ -458,7 +477,7 @@ migration called out explicitly below.
   Instance state or authorization evidence by itself.
 - Added policy-gated `Spectre.Reflection` and the mechanical
   `Spectre.Projection.Reflection`. Declared, Effective and Observed facts are
-  kept separate; Skill instructions are quoted data; missing evidence is
+  kept separate; Activity instructions are quoted data; missing evidence is
   reported as a limitation; transported projections are regenerated against
   exact Definition, Manifest, Activation and Experience inputs.
 - Added `Spectre.Reflection.Operation`, a compiled no-side-effect operation
@@ -494,7 +513,7 @@ migration called out explicitly below.
   oversized Forge collections, nonportable data and digest drift.
 - State remains writer v5, Run writer v2 and canonical Instance checkpoints
   schema 4. All guaranteed 0.1.6–0.2.9 fixtures remain readable and unchanged;
-  the module-first Agent/Skill path continues to lower into the single
+  the module-first Agent/Activity path continues to lower into the single
   canonical runtime model.
 - This branch changes only the `spectre` core. Satellite `spectre_*` packages
   retain ownership of their version constraints and adapter conformance.
@@ -505,7 +524,7 @@ migration called out explicitly below.
 
 - Added portable, content-addressed `Spectre.Governance.ChangeSet` proposals
   bound to an exact active Candidate, Definition, authority epoch, activation
-  receipt, and evidence digest. The built-in vocabulary covers runtime Skill
+  receipt, and evidence digest. The built-in vocabulary covers runtime Activity
   mount/replace/disable, bounded mutable config and applicability, Candidate
   evaluation cases, and registered state migrations.
 - Added the trusted `Spectre.Governance.Composer` and compiled handler Registry.
@@ -517,7 +536,7 @@ migration called out explicitly below.
   Human Report projection, separate review and approval commits, and risk-based
   human approval.
 - Added governed activation/recovery verification and ancestor-only
-  `Spectre.rollback/3` through the existing owner fence and activation-generation
+  [`Spectre.rollback/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#rollback/3) through the existing owner fence and activation-generation
   CAS.
 - Added conservative administered GC plans that retain by default, verify a
   complete ancestry-closed inventory, and leave deletion to a revalidated
@@ -578,7 +597,7 @@ migration called out explicitly below.
   and JSON-shaped precise Work declarations now normalize into one portable,
   content-addressed IR with step, infer, decide, bounded repeat, completion,
   failure, explicit budgets, mutable paths, and registered migrations.
-- Added Work components and handlers to canonical runtime Skills. Work,
+- Added Work components and handlers to canonical runtime mounted Activities. Work,
   predicate, inference, and migration refs resolve only against the host
   Agent's existing operation registry and effective authority.
 - Added `Spectre.Execution.Materializer`,
@@ -587,7 +606,7 @@ migration called out explicitly below.
   route, continuation, plan, receipt, and budget lineage before execution.
 - Added effective `Spectre.Prompt.Receipt` evidence and safe scalar-only
   `Spectre.Prompt.Materializer` rendering for inference nodes.
-- Added `Spectre.start_execution/3` and Instance integration on the existing
+- Added [`Spectre.start_execution/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#start_execution/3) and Instance integration on the existing
   fenced operation runtime, including normal pause/amend/resume/stop, query,
   checkpoint, retry, and recovery behavior.
 - Added typed Flow ↔ Work and Work → Work handoffs, pure registered state
@@ -634,19 +653,19 @@ migration called out explicitly below.
   fields and valid version identities. Malformed keyword input is rejected
   without raising, while inert ids such as `timer` and `queue` remain stable
   even when an Erlang module with the same name is loaded.
-- Raw canonical Skill mounts require `origin: :runtime`; compiled Skills must
+- Raw canonical Activity mounts require `origin: :runtime`; compiled mounted Activities must
   enter through their trusted module/Definition path and cannot use origin
   data to skip runtime load policy.
 - Fixed retry-budget accounting so `retries: 0` permits the initial attempt
   and an authorized retry is not denied after its counter is consumed.
 - State remains writer v5, Run remains writer v2, and canonical Instance
-  checkpoints remain schema 4. All prior conformance and runtime Skill gates
+  checkpoints remain schema 4. All prior conformance and runtime Activity gates
   remain in the release suite.
 
 ### Scope
 
 - Data Work reuses `Spectre.Operation.Runtime`; no parallel executor or
-  checkpoint model was added. Publication, Activation, Skill lifecycle, and
+  checkpoint model was added. Publication, Activation, Activity lifecycle, and
   Effect execution remain explicit host actions.
 - Generated callbacks, goal hierarchies, autonomous Forge behavior,
   reflection, and governance remain outside this gate.
@@ -655,24 +674,24 @@ migration called out explicitly below.
 
 ### Added
 
-- Added `Spectre.Skill.Definition`, a single canonical wrapper for compiled and
-  runtime-authored Skills. Equivalent origins expose equal semantic IR while
+- Added `Spectre.Activity.Definition`, a single canonical wrapper for compiled and
+  runtime-authored mounted Activities. Equivalent origins expose equal semantic IR while
   exact Refs retain origin and publisher provenance.
 - Added data-only runtime Flows with exact routing, closed reply fragments, and
   references to operations already registered by the host Agent. The compiled
   DSL gains `requires_operation/2` and `call_operation/2` over the same IR.
-- Added structured `Spectre.Skill.Applicability`, executable positive/negative
+- Added structured `Spectre.Activity.Applicability`, executable positive/negative
   anti-hijack examples, and fail-closed conflict and ambiguity handling.
-- Added versioned per-Skill prompt budgets and
+- Added versioned per-Activity prompt budgets and
   `Spectre.Router.IndexProfile`. Runtime mount reserves the kernel window,
   checks granted budget classes, and accounts for retained draining
   generations.
 - Added `Spectre.Projection.Routing`, a deterministic non-executable projection
   with a profile-bound disposable cache key.
-- Added immutable `Spectre.Skill.Runtime` mount, replace, and disable lifecycle
+- Added immutable `Spectre.Activity.Runtime` mount, replace, and disable lifecycle
   with authority capabilities, revision CAS, exact Definition-pinned
   continuations, and drain completion.
-- Added the permanent 0.2.7 runtime Skill and Routing projection fixture.
+- Added the permanent 0.2.7 runtime Activity and Routing projection fixture.
 
 ### Migration and safety
 
@@ -682,7 +701,7 @@ migration called out explicitly below.
 - Runtime operation handlers return a portable `Spectre.Operation.Request`;
   Spectre does not execute it or widen authority. Publication, activation, and
   lifecycle changes remain explicit host actions.
-- Canonical runtime Skill loads rederive prompt usage from the restored
+- Canonical runtime Activity loads rederive prompt usage from the restored
   fragments, require every fragment cap, and reject declared budget counters
   that do not exactly match the derived evidence.
 - Runtime fragment placement, trust, provenance, and granted priority are
@@ -692,13 +711,13 @@ migration called out explicitly below.
 - JSON string operation references resolve only to matching IDs already in the
   host Agent registry, without creating atoms. Forbidden applicability tags
   remain exclusion filters and cannot increase routing specificity.
-- Canonical Skill structs and prebuilt `Spectre.Skill.Definition` values are
+- Canonical Activity structs and prebuilt `Spectre.Activity.Definition` values are
   revalidated at load and mount. Malformed route, requirement, prompt, or
   Routing-projection collections return indexed errors instead of protocol or
   function-clause exceptions.
 - Negative anti-hijack examples now fail when one or several routes match.
-  Inputs that cannot be normalized return `{:invalid_skill_input, shape}` from
-  Skill routing and response boundaries instead of crashing `String.Chars`.
+  Inputs that cannot be normalized return `{:invalid_activity_mount_input, shape}` from
+  Activity routing and response boundaries instead of crashing `String.Chars`.
 - State remains writer v5, Run remains writer v2, and canonical Instance
   checkpoints remain schema 4. All 0.2.6 foundation and Stack gates remain in
   the release suite.
@@ -727,7 +746,7 @@ migration called out explicitly below.
 - No durable writer changed: State remains v5, Run remains v2, and canonical
   Instance checkpoints remain schema 4. Definition, Manifest, Candidate, and
   Stack contracts are unchanged.
-- Added integrated compiled Agent+Skill, legacy migration, corruption, and
+- Added integrated compiled Agent+Activity, legacy migration, corruption, and
   Stack composition coverage. Existing restart, activation-race, owner-fence,
   and ambiguous persistence suites remain part of the same release gate.
 - Added migration documentation for 0.2.6 and an explicit 0.2-to-0.3 ledger.
@@ -738,15 +757,15 @@ migration called out explicitly below.
 
 ### Added
 
-- Added first-class `Spectre.Skill.StateBinding` values with stable Skill id,
+- Added first-class `Spectre.Activity.StateBinding` values with stable Activity id,
   state schema Ref, generation, branch and parent ids, owning Definition Ref,
   revision CAS, owner fence, active/dormant status, retention, provenance, and
   a deterministic binding receipt.
-- Added canonical per-Skill state with one selected branch and retained branch
+- Added canonical per-Activity state with one selected branch and retained branch
   history. Public APIs inspect branches, update active state through schema,
   generation, revision, authority, and owner fences, and transition dormant
   branches through conservative retention.
-- Added activation-time `:skill_state_transitions`. `:resume`, `:fork`,
+- Added activation-time `:activity_mount_state_transitions`. `:resume`, `:fork`,
   `:migrate`, and `:abandon` are explicit choices whenever a target Definition
   already owns a dormant branch; `:init` is accepted only when no such branch
   exists.
@@ -756,25 +775,25 @@ migration called out explicitly below.
 ### Migration and safety
 
 - Canonical checkpoint writers now emit schema 4. Readers accept schemas 1
-  through 4; schema-3 checkpoints gain an empty Skill-state section in memory.
-- Definition A → B → A never merges private Skill state. A rollback with a
+  through 4; schema-3 checkpoints gain an empty Activity-state section in memory.
+- Definition A → B → A never merges private Activity state. A rollback with a
   dormant target branch fails until the host explicitly resumes, forks,
   migrates, or abandons it. Branch identity and parent lineage remain distinct
   even when schemas match.
-- Writes outside the selected Skill id, branch, owner Definition, or exact
+- Writes outside the selected Activity id, branch, owner Definition, or exact
   state schema are rejected before commit. A saved generation or owner fence
   cannot authorize a stale write.
 - GC is conservative. Active or Activation-referenced branches cannot become
   eligible; retained Runs, operations, and child branches also block
   collection. Purge retains a receipt-bearing tombstone and clears only state.
-- Definition artifact purge now treats every non-purged Skill-state binding as
+- Definition artifact purge now treats every non-purged Activity-state binding as
   a live reference.
 
 ### Scope
 
 - State migration data is supplied by trusted host code; this release does not
   run migration callbacks or copy/merge state implicitly. Shared Memory,
-  artifacts, external Effects, and experience evidence are not private Skill
+  artifacts, external Effects, and experience evidence are not private Activity
   state and are never rolled back by this mechanism.
 
 ## 0.2.4 — 2026-08-10
@@ -811,7 +830,7 @@ migration called out explicitly below.
 
 ### Scope
 
-- First-class Skill state generations, branches, rollback, and retention are
+- First-class Activity state generations, branches, rollback, and retention are
   intentionally deferred to 0.2.5. Event delivery and transport authenticity
   remain host-owned; this release records their portable evidence.
 
@@ -858,7 +877,7 @@ migration called out explicitly below.
 
 - The Candidate is a trusted-host bootstrap record, not a governed promotion
   state machine. Runtime-authored ChangeSets, gate receipts, self-activation,
-  event ownership across Definition versions, first-class Skill state, and
+  event ownership across Definition versions, first-class Activity state, and
   distributed consensus remain outside this release.
 
 ## 0.2.2 — 2026-08-10
@@ -896,7 +915,7 @@ migration called out explicitly below.
 ### Scope
 
 - This release does not yet change Agent identity, activate Definitions, write
-  checkpoint schema 2, promote Candidates, or execute runtime-authored Skills.
+  checkpoint schema 2, promote Candidates, or execute runtime-authored mounted Activities.
   Those remain separate gated milestones.
 
 ## 0.2.1 — 2026-08-10
@@ -909,7 +928,7 @@ migration called out explicitly below.
   longer depends on Erlang external-term encoding.
 - Added typed `Spectre.Definition.Canonical` envelopes,
   `Spectre.Definition.Component`, and content-addressed
-  `Spectre.Definition.Ref` values. Compiled Agents and mounted Skills lower into
+  `Spectre.Definition.Ref` values. Compiled Agents and mounted Activities lower into
   one IR through `Spectre.Definition.canonical/2`.
 - Compiled prompt assets now lower into governed canonical fragments carrying
   closed placeholder schemas, provenance, visibility, trust, priority, budget,
@@ -934,9 +953,9 @@ migration called out explicitly below.
 
 ### Compatibility
 
-- Existing module-first Agents, Skills, Instance identity, Runs, checkpoints,
+- Existing module-first Agents, mounted Activities, Instance identity, Runs, checkpoints,
   and execution semantics remain unchanged. Definition Store, Manifest V2,
-  activation, and runtime-authored Skills are not part of this release.
+  activation, and runtime-authored mounted Activities are not part of this release.
 
 ## 0.2.0 — 2026-08-08
 
@@ -1023,7 +1042,7 @@ migration called out explicitly below.
 - `Spectre.Journal.Record.to_json_map/1` renders a journal record as a
   JSON-safe, string-keyed map (atoms→strings, tuples→lists, calendar types→
   ISO-8601, fallback `inspect/2`) for direct persistence by store adapters.
-- `Spectre.ensure_instance/4` starts or reuses an Instance and always returns
+- [`Spectre.ensure_instance/4`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#ensure_instance/4) starts or reuses an Instance and always returns
   `{:ok, pid}` or `{:error, reason}`, normalizing the supervisor's richer
   start shapes. `Spectre.Instance.trace_id/1` exposes the per-generation
   trace identifier without reaching into `info/1`.
@@ -1038,7 +1057,7 @@ migration called out explicitly below.
   action lifecycle. Guards run after routing, planning, and policy approval,
   and can return `{:suppress, reply_text}` to cancel the pending effect and
   answer with a normal reply (emitting `:effect_suppressed`), or `{:error,
-  reason}` to fail closed. `:all` matches every action; Skills cannot declare
+  reason}` to fail closed. `:all` matches every action; mounted Activities cannot declare
   guards; invalid guard replies fail the effect instead of allowing it.
 - `history limit, summary: {M, :f}` folds chat-history entries evicted from
   the window into a rolling summary under `state.data.chat_summary` instead
@@ -1213,7 +1232,7 @@ migration called out explicitly below.
 - State schema v5 persists Run ownership and supports bounded collections of
   independent pending Effects and Awaitables. Schema v2-v4 snapshots remain
   readable and legacy unowned lifecycle is claimed by its first Instance Run.
-- `Spectre.Context.lifecycle_run_id/1` and `Spectre.Effect.bind_run/2` give
+- [`Spectre.Context.lifecycle_run_id/1`](https://hexdocs.pm/spectre/0.3.4/Spectre.Context.html#lifecycle_run_id/1) and `Spectre.Effect.bind_run/2` give
   extension-owned Effect builders the same per-Run lifecycle contract used by
   core Actions.
 
@@ -1259,7 +1278,7 @@ migration called out explicitly below.
   `Spectre.Subject.Registry` for explicit Agent-scoped identity resolution,
   bounded one-time challenges, optional source confirmation, conflict
   rejection, revocation, and privacy-safe Journal commits.
-- Public `Spectre.instance/4`, `lookup_instance/3`, and `resume/4` APIs.
+- Public [`Spectre.instance/4`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#instance/4), `lookup_instance/3`, and `resume/4` APIs.
   `Spectre.summon/1,3` select the Instance runtime when an explicit `:subject`
   is supplied.
 
@@ -1311,8 +1330,8 @@ migration called out explicitly below.
   conversational runtimes. Open Spectre policies retain precedence; typed
   replies cannot replace state, routes, effects, or awaitables; failures and
   timeouts fail closed.
-- Integration guidance that defines `Spectre.turn/3` as the canonical local
-  host contract while keeping input decoding, Skills, memory, actions,
+- Integration guidance that defines [`Spectre.turn/3`](https://hexdocs.pm/spectre/0.3.4/Spectre.html#turn/3) as the canonical local
+  host contract while keeping input decoding, mounted Activities, memory, actions,
   pre-route ownership, telemetry/journaling, durable workflows, and
   agent-protocol transport on separate extension surfaces.
 
@@ -1350,7 +1369,7 @@ migration called out explicitly below.
 - Logical, version-fenced `Spectre.Stack.Ref` values and caller-owned runtime
   supervision for explicitly declared resources.
 - Logical `stack:` references on Agent definitions, resolved only when the
-  Stack is used, with compile-time rejection of Skill-owned infrastructure.
+  Stack is used, with compile-time rejection of Activity-owned infrastructure.
 - Explicit legacy adapters for `Spectre.Extension.Mount` and
   `Spectre.Action.Provider.Mount`.
 
@@ -1369,8 +1388,8 @@ First public preview.
 
 ### Added
 
-- OTP-native Agent and Skill DSL with flows, interrupts, input pipelines,
-  prompt injection, actions, policies, mounted skills, state, memory, journal,
+- OTP-native Agent and Activity DSL with flows, interrupts, input pipelines,
+  prompt injection, actions, policies, mounted activity_mounts, state, memory, journal,
   classifier, embedding, and session configuration.
 - Evidence-based routing through regex, bag distance, Jaro distance,
   embeddings, local classifiers, exact and vector semantic cache, LLM

@@ -4,7 +4,7 @@ defmodule Spectre.Server.ResetTest do
   alias Spectre.Server
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Runtime
-  alias Spectre.Server.Skills
+  alias Spectre.Server.ActivityMounts
   alias Spectre.Test.Processes, as: TestProcesses
 
   defmodule Service do
@@ -80,13 +80,13 @@ defmodule Spectre.Server.ResetTest do
     use Spectre.Agent, server: App
   end
 
-  defmodule EchoSkill do
-    use Spectre.Skill, id: :echo, server: App
+  defmodule EchoActivity do
+    use Spectre.Activity, id: :echo, server: App
   end
 
-  defmodule SkilledAgent do
+  defmodule MountedAgent do
     use Spectre.Agent, server: App
-    skill(EchoSkill, as: :echo)
+    activity(EchoActivity, as: :echo)
   end
 
   defmodule Effect do
@@ -105,7 +105,7 @@ defmodule Spectre.Server.ResetTest do
   end
 
   defmodule Effects do
-    use Spectre.Stack.Installable, id: :reset_effect, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :reset_effect, version: "0.1.0", spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{
@@ -163,7 +163,7 @@ defmodule Spectre.Server.ResetTest do
         )
 
     def delete(ref, key, revision), do: Managed.Store.delete(ref.journal, key, revision)
-    def gam_ledger(ref), do: {:ok, {Spectre.GAM.Ledger.Store.ETS, server: ref.ledger}}
+    def gam_ledger(ref), do: {:ok, {ExGAM.Ledger.Store.ETS, server: ref.ledger}}
 
     defp mutation_result(ref, {:spectre_server_session, _} = key, {:ok, _} = acquired) do
       case Elixir.Agent.get(ref.control, & &1) do
@@ -222,7 +222,7 @@ defmodule Spectre.Server.ResetTest do
     assert fresh.current == nil
 
     send(server, {Runtime, worker_ref, :result, {:generated, %{text: "late", proposals: []}}})
-    send(server, {Runtime, before.control, :skill_started, :echo, worker})
+    send(server, {Runtime, before.control, :activity_mount_started, :echo, worker})
     assert GenServer.call(server, :snapshot).assigns == %{initial: true, init_arg: :startup}
     refute_receive {Server, ^server, {:response, ^held, _, _}}, 30
     refute_receive {Server, ^server, {:response, ^queued, _, _}}, 30
@@ -234,23 +234,26 @@ defmodule Spectre.Server.ResetTest do
                    5_000
   end
 
-  test "reset replaces mounted Skill state and ignores output from retired children" do
+  test "reset replaces mounted Activity state and ignores output from retired children" do
     server =
       start_server(
-        agent: SkilledAgent,
-        skill_options: %{echo: [assigns: %{skill_default: 1}, init_arg: :skill_start]}
+        agent: MountedAgent,
+        activity_mount_options: %{
+          echo: [assigns: %{activity_mount_default: 1}, init_arg: :activity_mount_start]
+        }
       )
 
-    assert {:ok, child} = Server.skill_server(server, :echo)
+    assert {:ok, child} = Server.activity_server(server, :echo)
     assert :ok = GenServer.call(child, :mutate)
-    assert {:ok, interaction} = Server.input(server, "skill history", skill: :echo)
+    assert {:ok, interaction} = Server.input(server, "activity_mount history", activity: :echo)
 
     assert_receive {Server, ^server,
-                    {:skill, :echo, {:response, ^interaction, "skill history", _}}},
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:response, ^interaction, "activity_mount history", _}}}},
                    5_000
 
     assert :sys.get_state(child).history != []
-    assert {:ok, _} = Server.input(server, "hold", skill: :echo)
+    assert {:ok, _} = Server.input(server, "hold", activity: :echo)
     assert_receive {:service_started, held_worker, _}, 5_000
     on_exit(fn -> send(held_worker, :release) end)
     worker_monitor = Process.monitor(held_worker)
@@ -259,11 +262,11 @@ defmodule Spectre.Server.ResetTest do
     assert :ok = Server.reset(server)
     assert_receive {:DOWN, ^monitor, :process, ^child, _}, 5_000
     assert_receive {:DOWN, ^worker_monitor, :process, ^held_worker, _}, 5_000
-    assert {:ok, fresh_child} = Server.skill_server(server, :echo)
+    assert {:ok, fresh_child} = Server.activity_server(server, :echo)
     refute fresh_child == child
 
     assert GenServer.call(fresh_child, :snapshot) == %{
-             assigns: %{initial: true, skill_default: 1, init_arg: :skill_start},
+             assigns: %{initial: true, activity_mount_default: 1, init_arg: :activity_mount_start},
              private: %{},
              pending: %{}
            }
@@ -272,13 +275,17 @@ defmodule Spectre.Server.ResetTest do
     assert fresh.history == []
     assert fresh.managed_owner == nil
     root = :sys.get_state(server)
-    assert fresh.gam == root.gam
-    assert fresh.opts[:checkpoint] == Skills.checkpoint(root.opts[:checkpoint], :echo)
+    assert elem(fresh.gam, 1)[:server] == elem(root.gam, 1)[:server]
+    assert fresh.opts[:checkpoint] == ActivityMounts.checkpoint(root.opts[:checkpoint], :echo)
 
     send(server, {Server, child, {:response, "old", "retired output", []}})
     assert GenServer.call(server, :snapshot).assigns == %{initial: true, init_arg: :startup}
     refute_receive {:application_info, ^server, {Server, ^child, _}}, 30
-    refute_receive {Server, ^server, {:skill, :echo, {:response, "old", _, _}}}, 30
+
+    refute_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:response, "old", _, _}}}},
+                   30
   end
 
   @tag :tmp_dir
@@ -319,14 +326,14 @@ defmodule Spectre.Server.ResetTest do
     assert Server.status(restarted).session != second
   end
 
-  test "only the consumer can reset and a mounted Skill requires its root" do
-    server = start_server(agent: SkilledAgent)
+  test "only the consumer can reset and a mounted Activity requires its root" do
+    server = start_server(agent: MountedAgent)
     session = Server.status(server).session
 
     assert {:error, :untrusted_reset_transport} =
              Task.async(fn -> Server.reset(server) end) |> Task.await(5_000)
 
-    assert {:ok, child} = Server.skill_server(server, :echo)
+    assert {:ok, child} = Server.activity_server(server, :echo)
     assert {:error, :reset_through_root_agent} = Server.reset(child)
     assert {:error, :invalid_reset_options} = Server.reset(server, force: true)
     assert Server.status(server).session == session
@@ -577,7 +584,7 @@ defmodule Spectre.Server.ResetTest do
            end)
   end
 
-  test "a frozen Skill cannot restart into the old generation while reset is staged" do
+  test "a frozen Activity cannot restart into the old generation while reset is staged" do
     ref = controlled_store()
 
     consumer =
@@ -589,13 +596,13 @@ defmodule Spectre.Server.ResetTest do
 
     server =
       start_server(
-        agent: SkilledAgent,
+        agent: MountedAgent,
         consumer: consumer.pid,
-        identity: %{subject: "frozen-skill"},
+        identity: %{subject: "frozen-activity_mount"},
         gam: [storage: :ledger, store: {ControlledStore, ref}]
       )
 
-    assert {:ok, child} = Server.skill_server(server, :echo)
+    assert {:ok, child} = Server.activity_server(server, :echo)
     assert_receive {:initialized, ^server, _, _, _}, 5_000
     assert_receive {:initialized, ^child, _, _, _}, 5_000
     session = Server.status(server).session
@@ -615,15 +622,17 @@ defmodule Spectre.Server.ResetTest do
     refute Server.status(server).resetting
     assert_receive {:initialized, restarted, _, _, _}, 5_000
     assert restarted != child
-    assert {:ok, ^restarted} = Server.skill_server(server, :echo)
-    assert :sys.get_state(restarted).gam == :sys.get_state(server).gam
+    assert {:ok, ^restarted} = Server.activity_server(server, :echo)
+
+    assert elem(:sys.get_state(restarted).gam, 1)[:server] ==
+             elem(:sys.get_state(server).gam, 1)[:server]
   end
 
   defp controlled_store do
     %{
       control: start_supervised!({Elixir.Agent, fn -> :online end}),
       journal: start_supervised!({Managed.Store, []}),
-      ledger: start_supervised!({Spectre.GAM.Ledger.Store.ETS, []})
+      ledger: start_supervised!({ExGAM.Ledger.Store.ETS, []})
     }
   end
 

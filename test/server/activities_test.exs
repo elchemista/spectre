@@ -183,6 +183,13 @@ defmodule Spectre.Server.ActivitiesTest do
     assert {:error, :activity_owner_unavailable} = Activities.view(coordinator, "old")
     assert {:error, :activity_owner_unavailable} = Activities.presentation(coordinator, "old")
     refute Activities.awaiting_children?(coordinator, "old")
+    assert :ok = Activities.output({coordinator, "old", make_ref(), 1}, :idle)
+
+    assert {:error, :activity_owner_unavailable} =
+             Activities.finish(coordinator, "old", 1, {:completed, :ok})
+
+    assert {:error, :activity_owner_unavailable} =
+             Activities.track_effect({coordinator, make_ref()}, "old", "command", self())
   end
 
   test "an Activity crash leaves sibling work and the direct Root available" do
@@ -441,5 +448,35 @@ defmodule Spectre.Server.ActivitiesTest do
       :erlang.yield()
       eventually(check, deadline)
     end
+  end
+
+  test "a stale client cannot acquire another generation's Activity or storage" do
+    coordinator = start_coordinator()
+    token = make_ref()
+    ref = "previous"
+
+    assert {:error, :untrusted_activity_transport} =
+             Activities.replace_storage(coordinator, token)
+
+    assert {:error, :untrusted_activity_transport} =
+             Activities.attach_mount(
+               coordinator,
+               token,
+               :mission,
+               %{ref: ref, output_token: token},
+               self(),
+               %{}
+             )
+
+    assert {:error, :unknown_activity} = Activities.restart_spec(coordinator, token, ref, nil)
+
+    assert {:error, :unknown_activity} =
+             Activities.control(coordinator, ref, "command", :cancel, [])
+
+    assert {:error, :inactive_activity} =
+             Activities.finish(coordinator, ref, 0, {:completed, :ok})
+
+    refute Activities.awaiting_children?(coordinator, ref)
+    assert Activities.list(coordinator) == []
   end
 end

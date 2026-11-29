@@ -113,142 +113,12 @@ end
 defmodule SpectreTurnHandlerTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Awaitable
-  alias Spectre.Effect
-  alias Spectre.Provider.Failure
-  alias Spectre.State
   alias Spectre.Turn.Handler.Reply
   alias Spectre.Turn.Handler.Request
   alias SpectreTurnHandlerTest.First
   alias SpectreTurnHandlerTest.Second
 
   @agent SpectreTurnHandlerTest.Agent
-
-  test "Agents without handlers keep the existing route path" do
-    assert {:ok, result} = Spectre.ask(SpectreTurnHandlerTest.PlainAgent, "hello")
-    assert result.reply_text == "plain"
-    assert result.route.label == :NORMAL
-    refute Enum.any?(result.events, &match?(%{type: :turn_handled}, &1))
-  end
-
-  test "the ordered pipeline continues into normal routing" do
-    assert {:ok, result} =
-             Spectre.ask(@agent, "hello",
-               handler_mode: :cont,
-               second_mode: :cont,
-               conversation_id: "conversation-1",
-               test_pid: self()
-             )
-
-    assert_receive {:first_handler, %Request{} = request, callback_opts}
-    assert request.input.text == "hello"
-    assert %State{conversation_id: "conversation-1"} = request.state
-    assert request.agent == @agent
-    assert request.conversation_id == "conversation-1"
-    assert request.turn_id == callback_opts[:turn_id]
-    assert request.trace_id == callback_opts[:trace_id]
-    assert callback_opts[:namespace] == :profile
-    assert callback_opts[:test_pid] == self()
-    refute Keyword.has_key?(callback_opts, :turn_handlers)
-    assert_receive {:second_handler, "hello"}
-    assert_receive {:routed, "hello"}
-    assert result.reply_text == "normal:hello"
-    assert result.route.label == :NORMAL
-  end
-
-  test "the first replying handler owns the turn and stops the pipeline" do
-    initial = %State{data: %{owned_by: :spectre}}
-
-    assert {:ok, result} =
-             Spectre.ask(@agent, "Ada",
-               handler_mode: :reply,
-               second_mode: :reply,
-               state: initial,
-               test_pid: self()
-             )
-
-    assert_receive {:first_handler, %Request{input: %{text: "Ada"}, state: ^initial}, _opts}
-    refute_receive {:second_handler, _text}
-    refute_receive {:routed, _text}
-
-    assert result.route == nil
-    assert result.reply_text == "integration reply"
-    assert result.effects == []
-    assert result.awaitables == []
-    assert result.state.data.owned_by == :spectre
-    assert result.metadata.integration == :first
-    assert result.metadata.turn_handler == First
-    assert %{type: :turn_handled, handler: First} in result.events
-    assert %{type: :integration_waiting} in result.events
-  end
-
-  test "a later handler can own a turn after earlier integrations continue" do
-    assert {:ok, result} =
-             Spectre.ask(@agent, "answer",
-               handler_mode: :cont,
-               second_mode: :reply,
-               test_pid: self()
-             )
-
-    assert_receive {:first_handler, %Request{input: %{text: "answer"}}, _opts}
-    assert_receive {:second_handler, "answer"}
-    refute_receive {:routed, _text}
-    assert result.reply_text == "second integration reply"
-    assert result.metadata.integration == :second
-    assert result.metadata.turn_handler == Second
-  end
-
-  test "a handled request still exits through the canonical Turn decision" do
-    assert {:ok, %Spectre.Turn{decision: {:reply, result}} = turn} =
-             Spectre.turn(@agent, "answer", handler_mode: :reply)
-
-    assert turn.result == result
-    assert result.reply_text == "integration reply"
-    assert result.metadata.turn_handler == First
-  end
-
-  test "turn_handlers false bypasses the Agent pipeline for internal calls" do
-    assert {:ok, result} =
-             Spectre.ask(@agent, "internal",
-               turn_handlers: false,
-               handler_mode: :reply,
-               second_mode: :reply,
-               test_pid: self()
-             )
-
-    refute_receive {:first_handler, _request, _opts}
-    refute_receive {:second_handler, _text}
-    assert_receive {:routed, "internal"}
-    assert result.reply_text == "normal:internal"
-  end
-
-  test "declared errors and execution failures are fail-closed" do
-    assert {:error, :integration_unavailable} =
-             Spectre.ask(@agent, "answer",
-               handler_mode: :error,
-               test_pid: self()
-             )
-
-    refute_receive {:second_handler, _text}
-    refute_receive {:routed, _text}
-
-    assert {:error, %Failure{provider: :turn_handler, kind: :exception, reason: RuntimeError}} =
-             Spectre.ask(@agent, "answer",
-               handler_mode: :raise,
-               test_pid: self()
-             )
-
-    refute_receive {:second_handler, _text}
-    refute_receive {:routed, _text}
-  end
-
-  test "malformed and invalid typed replies are rejected" do
-    assert {:error, %Failure{provider: :turn_handler, kind: :invalid_reply}} =
-             Spectre.ask(@agent, "answer", handler_mode: :malformed)
-
-    assert {:error, {:invalid_turn_handler_events, :atom}} =
-             Spectre.ask(@agent, "answer", handler_mode: :invalid_reply)
-  end
 
   test "typed reply construction rejects every malformed public field" do
     assert_raise ArgumentError, ~r/expects binary text/, fn -> Reply.new(:not_text) end
@@ -263,73 +133,6 @@ defmodule SpectreTurnHandlerTest do
 
     assert {:error, {:invalid_turn_handler_metadata, :tuple}} =
              Reply.validate(%Reply{reply_text: "text", metadata: {:bad, :metadata}})
-  end
-
-  test "runtime handler configuration rejects invalid and unavailable entries" do
-    assert {:error, {:invalid_turn_handlers, :other}} =
-             Spectre.ask(@agent, "answer", turn_handlers: :invalid)
-
-    assert {:error, {:invalid_turn_handler, :tuple}} =
-             Spectre.ask(@agent, "answer", turn_handlers: [{First, [:not_keyword]}])
-
-    assert {:error, {:invalid_turn_handler, :map}} =
-             Spectre.ask(@agent, "answer", turn_handlers: [%{}])
-
-    missing = Module.concat(__MODULE__, MissingHandler)
-
-    assert {:error, {:undefined_turn_handler, ^missing}} =
-             Spectre.ask(@agent, "answer", turn_handlers: [missing])
-  end
-
-  test "handlers use their own timeout and a Session remains healthy" do
-    session = start_supervised!({Spectre.Session, agent: @agent})
-
-    assert {:error,
-            %Failure{provider: :turn_handler, kind: :timeout, timeout: 10, retryable?: true}} =
-             Spectre.ask(session, "slow",
-               handler_mode: :timeout,
-               turn_handler_timeout: 10,
-               test_pid: self()
-             )
-
-    assert Process.alive?(session)
-
-    assert {:ok, result} =
-             Spectre.ask(session, "next",
-               handler_mode: :cont,
-               second_mode: :reply,
-               test_pid: self()
-             )
-
-    assert result.reply_text == "second integration reply"
-  end
-
-  test "an open Spectre policy takes precedence over every handler" do
-    waiting =
-      %{name: :protected_action}
-      |> Effect.stage()
-      |> Effect.waiting_policy(:terms)
-
-    open = Awaitable.open_policy(:terms, waiting)
-
-    state = %State{
-      pending_effects: [waiting],
-      planned_effects: [waiting],
-      awaitables: [open]
-    }
-
-    assert {:ok, result} =
-             Spectre.ask(@agent, "yes",
-               state: state,
-               handler_mode: :reply,
-               second_mode: :reply,
-               test_pid: self()
-             )
-
-    refute_receive {:first_handler, _request, _opts}
-    refute_receive {:second_handler, _text}
-    assert [%Awaitable{status: :accepted}] = result.awaitables
-    assert [%Effect{status: :approved}] = result.effects
   end
 
   test "the DSL appends, replaces, disables, and validates handler configuration" do
@@ -360,15 +163,77 @@ defmodule SpectreTurnHandlerTest do
       """)
     end
 
-    skill = Module.concat(__MODULE__, "Skill#{System.unique_integer([:positive])}")
+    activity_mount = Module.concat(__MODULE__, "Activity#{System.unique_integer([:positive])}")
 
-    assert_raise ArgumentError, ~r/skill_cannot_configure_agent_infrastructure/, fn ->
+    assert_raise ArgumentError, ~r/activity_mount_cannot_configure_agent_infrastructure/, fn ->
       Code.compile_string("""
-      defmodule #{inspect(skill)} do
-        use Spectre.Skill
+      defmodule #{inspect(activity_mount)} do
+        use Spectre.Activity, routes: true
         turn_handler SpectreTurnHandlerTest.First
       end
       """)
     end
+  end
+
+  defp dispatch(handlers) do
+    Spectre.Turn.Handlers.dispatch(%Spectre.Context{
+      agent: @agent,
+      input: Spectre.Input.new("question"),
+      state: %Spectre.State{},
+      opts: [turn_handlers: handlers, conversation_id: "conversation"]
+    })
+  end
+
+  test "handlers preserve order, context and ownership of the first reply" do
+    assert :cont = dispatch(false)
+    assert :cont = dispatch([First, Second])
+
+    assert {:reply, result} =
+             dispatch([{First, [test_pid: self()]}, {Second, [second_mode: :reply]}])
+
+    assert_receive {:first_handler, %Request{conversation_id: "conversation"}, _}
+    assert result.reply_text == "second integration reply"
+    assert result.metadata == %{turn_handler: Second, integration: :second}
+    assert result.events == [%{type: :turn_handled, handler: Second}]
+
+    assert {:reply, result} =
+             dispatch([{First, [handler_mode: :reply]}, {Second, [test_pid: self()]}])
+
+    assert result.reply_text == "integration reply"
+
+    assert result.events == [
+             %{type: :turn_handled, handler: First},
+             %{type: :integration_waiting}
+           ]
+
+    refute_received {:second_handler, _}
+  end
+
+  test "declared, malformed and unavailable handlers fail before the next handler" do
+    for {mode, expected} <- [
+          error: :integration_unavailable,
+          malformed: %Spectre.Provider.Failure{
+            provider: :turn_handler,
+            kind: :invalid_reply,
+            reason: {:tuple, 2}
+          },
+          raise: %Spectre.Provider.Failure{
+            provider: :turn_handler,
+            kind: :exception,
+            reason: RuntimeError
+          }
+        ] do
+      assert {:error, ^expected} =
+               dispatch([{First, [handler_mode: mode]}, {Second, [test_pid: self()]}])
+
+      refute_received {:second_handler, _}
+    end
+
+    assert {:error, {:undefined_turn_handler, String}} = dispatch([String])
+    assert {:error, {:invalid_turn_handler, :tuple}} = dispatch([{First, [:bad]}])
+    assert {:error, {:invalid_turn_handler, :list}} = dispatch([[]])
+    assert {:error, {:invalid_turn_handlers, :map}} = dispatch(%{})
+    assert {:error, {:invalid_turn_handlers, {:struct, URI}}} = dispatch(%URI{})
+    assert {:error, {:invalid_turn_handlers, :other}} = dispatch(1)
   end
 end

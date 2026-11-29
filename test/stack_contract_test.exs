@@ -58,7 +58,7 @@ defmodule SpectreStackContractTest.InferencePackage do
     id: :inference,
     version: "0.1.2",
     contract: 1,
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     provides: [{:service, :inference}],
     operations: [{:inference, :complete}],
     resources: [:client],
@@ -90,7 +90,7 @@ defmodule SpectreStackContractTest.ActionPackage do
     id: :job_actions,
     version: "0.1.2",
     contract: 1,
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     requires: [{:service, :inference, "~> 0.1.2"}],
     provides: [:move_selection],
     actions: [{:jobs, :submit}]
@@ -103,7 +103,7 @@ defmodule SpectreStackContractTest.FirstSearchPackage do
     id: :first_search,
     version: "0.1.2",
     contract: 1,
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     actions: [{:first, :search}]
 end
 
@@ -114,7 +114,7 @@ defmodule SpectreStackContractTest.SecondSearchPackage do
     id: :second_search,
     version: "0.1.2",
     contract: 1,
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     actions: [{:second, :search}]
 end
 
@@ -162,8 +162,14 @@ defmodule SpectreStackContractTest do
       SpectreStackContractTest.Dynamic.MissingDependencyPackage
     ],
     "MissingDependencyStack" => [SpectreStackContractTest.Dynamic.MissingDependencyStack],
-    "IncompatiblePackage" => [SpectreStackContractTest.Dynamic.IncompatiblePackage],
-    "IncompatibleStack" => [SpectreStackContractTest.Dynamic.IncompatibleStack],
+    "IncompatiblePackage" => [
+      SpectreStackContractTest.Dynamic.PreviousPackage,
+      SpectreStackContractTest.Dynamic.FuturePackage
+    ],
+    "IncompatibleStack" => [
+      SpectreStackContractTest.Dynamic.PreviousStack,
+      SpectreStackContractTest.Dynamic.FutureStack
+    ],
     "CycleFirst" => [SpectreStackContractTest.Dynamic.CycleFirst],
     "CycleSecond" => [SpectreStackContractTest.Dynamic.CycleSecond],
     "CycleStack" => [SpectreStackContractTest.Dynamic.CycleStack],
@@ -204,7 +210,7 @@ defmodule SpectreStackContractTest do
       SpectreStackContractTest.Dynamic.UndeclaredRuntimePackage
     ],
     "UndeclaredRuntimeStack" => [SpectreStackContractTest.Dynamic.UndeclaredRuntimeStack],
-    "StackSkill" => [SpectreStackContractTest.Dynamic.StackSkill],
+    "StackActivity" => [SpectreStackContractTest.Dynamic.StackActivity],
     "UnknownStackAgent" => [SpectreStackContractTest.Dynamic.UnknownStackAgent]
   }
 
@@ -264,7 +270,7 @@ defmodule SpectreStackContractTest do
     assert package.module == InferencePackage
     assert package.version == "0.1.2"
     assert package.contract == 1
-    assert package.spectre == ">= 0.3.0 and < 0.5.0"
+    assert package.spectre == ">= 0.3.0 and < 0.6.0"
     assert package.agent_extensions == [SpectreStackContractTest.StackExtension]
     assert is_binary(package.digest)
     assert V1.assert_installable!(InferencePackage) == package
@@ -500,7 +506,7 @@ defmodule SpectreStackContractTest do
       use Spectre.Stack.Installable,
         id: :missing_dependency,
         version: "0.1.2",
-        spectre: ">= 0.3.0 and < 0.5.0",
+        spectre: ">= 0.3.0 and < 0.6.0",
         requires: [{:package, :not_installed}]
     end
     """)
@@ -514,25 +520,27 @@ defmodule SpectreStackContractTest do
       """)
     end
 
-    incompatible_package = unique_module("IncompatiblePackage")
-    incompatible_stack = unique_module("IncompatibleStack")
+    for requirement <- ["~> 0.4.1", "~> 2.0"] do
+      incompatible_package = unique_module("IncompatiblePackage")
+      incompatible_stack = unique_module("IncompatibleStack")
 
-    compile_module("""
-    defmodule #{inspect(incompatible_package)} do
-      use Spectre.Stack.Installable,
-        id: :future,
-        version: "2.0.0",
-        spectre: "~> 2.0"
-    end
-    """)
-
-    assert_raise ArgumentError, ~r/requires Spectre ~> 2.0/, fn ->
       compile_module("""
-      defmodule #{inspect(incompatible_stack)} do
-        use Spectre.Stack
-        install #{inspect(incompatible_package)}
+      defmodule #{inspect(incompatible_package)} do
+        use Spectre.Stack.Installable,
+          id: :incompatible,
+          version: "1.0.0",
+          spectre: #{inspect(requirement)}
       end
       """)
+
+      assert_raise ArgumentError, ~r/requires Spectre #{Regex.escape(requirement)}/, fn ->
+        compile_module("""
+        defmodule #{inspect(incompatible_stack)} do
+          use Spectre.Stack
+          install #{inspect(incompatible_package)}
+        end
+        """)
+      end
     end
 
     first = unique_module("CycleFirst")
@@ -544,7 +552,7 @@ defmodule SpectreStackContractTest do
       use Spectre.Stack.Installable,
         id: :cycle_first,
         version: "0.1.2",
-        spectre: ">= 0.3.0 and < 0.5.0",
+        spectre: ">= 0.3.0 and < 0.6.0",
         provides: [{:service, :cycle_first}],
         requires: [{:service, :cycle_second}]
     end
@@ -553,7 +561,7 @@ defmodule SpectreStackContractTest do
       use Spectre.Stack.Installable,
         id: :cycle_second,
         version: "0.1.2",
-        spectre: ">= 0.3.0 and < 0.5.0",
+        spectre: ">= 0.3.0 and < 0.6.0",
         provides: [{:service, :cycle_second}],
         requires: [{:service, :cycle_first}]
     end
@@ -585,7 +593,7 @@ defmodule SpectreStackContractTest do
         use Spectre.Stack.Installable,
           id: #{inspect(first)},
           version: "0.1.2",
-          spectre: ">= 0.3.0 and < 0.5.0",
+          spectre: ">= 0.3.0 and < 0.6.0",
           #{field}: #{entry}
       end
 
@@ -593,7 +601,7 @@ defmodule SpectreStackContractTest do
         use Spectre.Stack.Installable,
           id: #{inspect(second)},
           version: "0.1.2",
-          spectre: ">= 0.3.0 and < 0.5.0",
+          spectre: ">= 0.3.0 and < 0.6.0",
           #{field}: #{entry}
       end
       """)
@@ -649,7 +657,7 @@ defmodule SpectreStackContractTest do
         use Spectre.Stack.Installable,
           id: #{inspect(package)},
           version: "0.1.2",
-          spectre: ">= 0.3.0 and < 0.5.0"
+          spectre: ">= 0.3.0 and < 0.6.0"
 
         def compile(_opts, _block, _caller), do: #{body}
       end
@@ -681,7 +689,7 @@ defmodule SpectreStackContractTest do
         use Spectre.Stack.Installable,
           id: #{inspect(package)},
           version: "0.1.2",
-          spectre: ">= 0.3.0 and < 0.5.0"
+          spectre: ">= 0.3.0 and < 0.6.0"
 
         def compile(_opts, _block, _caller), do: {:ok, %{unsafe: #{value}}}
       end
@@ -752,7 +760,7 @@ defmodule SpectreStackContractTest do
       use Spectre.Stack.Installable,
         id: :undeclared_runtime,
         version: "0.1.2",
-        spectre: ">= 0.3.0 and < 0.5.0"
+        spectre: ">= 0.3.0 and < 0.6.0"
 
       def child_specs(_installation, _opts) do
         [{:not_declared, {Agent, fn -> :ok end}}]
@@ -769,13 +777,13 @@ defmodule SpectreStackContractTest do
              Runtime.child_specs(undeclared_stack)
   end
 
-  test "rejects Skill-owned Stack configuration without loading an Agent Stack" do
-    skill = unique_module("StackSkill")
+  test "rejects Activity-owned Stack configuration without loading an Agent Stack" do
+    activity_mount = unique_module("StackActivity")
 
     assert_raise ArgumentError, ~r/stack/, fn ->
       compile_module("""
-      defmodule #{inspect(skill)} do
-        use Spectre.Skill, stack: SpectreStackContractTest.Stack
+      defmodule #{inspect(activity_mount)} do
+        use Spectre.Activity, routes: true, stack: SpectreStackContractTest.Stack
       end
       """)
     end

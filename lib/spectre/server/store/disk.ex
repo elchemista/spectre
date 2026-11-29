@@ -22,8 +22,8 @@ defmodule Spectre.Server.Store.Disk do
   use GenServer
   @behaviour Spectre.Server.Store
 
-  alias Spectre.GAM.Canonical.Value
-  alias Spectre.GAM.Ledger.Store.Disk.FileIO
+  alias ExGAM.Canonical.Value
+  alias ExGAM.Ledger.Store.Disk.FileIO
   alias Spectre.Server.Store.Page
 
   @magic "SPSS1"
@@ -110,13 +110,13 @@ defmodule Spectre.Server.Store.Disk do
     if Map.has_key?(state.entries, key) do
       {:reply, {:error, :exists}, state}
     else
-      commit(state, key, value)
+      commit(state, key, value, Page.put(state.index, key))
     end
   end
 
   def handle_call({:cas, key, expected, value}, _from, state) do
     case Map.get(state.entries, key) do
-      %{revision: ^expected} -> commit(state, key, value)
+      %{revision: ^expected} -> commit(state, key, value, state.index)
       _ -> {:reply, {:error, :conflict}, state}
     end
   end
@@ -134,10 +134,10 @@ defmodule Spectre.Server.Store.Disk do
   defp found(:not_found), do: :not_found
   defp found(entry), do: {:ok, entry}
 
-  defp commit(state, key, value) do
+  defp commit(state, key, value, index) do
     revision = state.sequence + 1
     entries = Map.put(state.entries, key, %{revision: revision, value: value})
-    persist(state, entries, {:ok, revision}, Page.put(state.index, key))
+    persist(state, entries, {:ok, revision}, index)
   end
 
   defp persist(state, entries, reply, index) do

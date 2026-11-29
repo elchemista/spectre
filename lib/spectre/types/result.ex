@@ -1,13 +1,6 @@
 defmodule Spectre.Result do
   @moduledoc """
-  Output of a handled turn.
-
-  Results carry everything the host boundary needs after a turn: user-visible
-  reply text, updated state, effects, awaitables, route metadata, and events
-  for logging.
-
-      {:ok, %Spectre.Result{reply_text: text, state: state}} =
-        Spectre.ask(MyAgent, "hello")
+  Result data passed to memory adapters and pre-route handlers.
   """
 
   alias Spectre.Awaitable

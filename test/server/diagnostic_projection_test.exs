@@ -137,11 +137,11 @@ defmodule Spectre.Server.DiagnosticProjectionTest do
     refute inspect(view) =~ "PRIVATE"
   end
 
-  test "routing projects actual nested and Skill dispatch keys and saved strategy attributes" do
+  test "routing projects actual nested and Activity dispatch keys and saved strategy attributes" do
     for {key, expected} <- [
           {{[:support, :billing], "PRICING"}, [[:support, :billing], "PRICING"]},
-          {{{{:skill, :research}, :outreach}, :new_link},
-           [[[:skill, :research], :outreach], :new_link]}
+          {{{{:activity_mount, :research}, :outreach}, :new_link},
+           [[[:activity_mount, :research], :outreach], :new_link]}
         ] do
       bytes =
         encoded(%{

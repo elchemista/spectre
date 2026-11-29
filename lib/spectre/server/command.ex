@@ -18,8 +18,10 @@ defmodule Spectre.Server.Command do
     :tool,
     :call_tool,
     :start_activity,
+    :restart_activity,
     :signal_activity,
     :cancel_activity,
+    :message_parent,
     :complete_activity,
     :fail_activity,
     :await_reply,
@@ -74,6 +76,9 @@ defmodule Spectre.Server.Command do
   def validate_internal(%__MODULE__{kind: :propose, opts: opts} = command),
     do: validate(%{command | opts: Keyword.delete(opts, :external_submission)})
 
+  def validate_internal(%__MODULE__{kind: :start_activity} = command),
+    do: validate(%{command | opts: Keyword.drop(command.opts, [:retry_of, :mounted])})
+
   def validate_internal(command), do: validate(command)
 
   defp validate_args(:respond, [content], _opts) when is_binary(content) or is_atom(content),
@@ -102,10 +107,19 @@ defmodule Spectre.Server.Command do
     with :ok <- activity_type(type),
          :ok <- activity_key(Keyword.get(opts, :as)),
          :ok <- activity_scope(Keyword.get(opts, :scope, :all)),
-         :ok <- activity_options(opts, [:as, :on_result, :scope]) do
+         true <-
+           is_nil(opts[:label]) or (is_binary(opts[:label]) and byte_size(opts[:label]) <= 512) or
+             {:error, :invalid_activity_label},
+         true <-
+           is_boolean(Keyword.get(opts, :restartable, false)) or
+             {:error, :invalid_activity_options},
+         :ok <- activity_options(opts, [:as, :label, :on_result, :scope, :restartable]) do
       Checkpoint.validate_value(args)
     end
   end
+
+  defp validate_args(:restart_activity, [ref], opts) when is_binary(ref),
+    do: activity_options(opts, [:on_result])
 
   defp validate_args(:signal_activity, [target, signal], opts) do
     with :ok <- activity_control(target, opts),
@@ -115,11 +129,12 @@ defmodule Spectre.Server.Command do
 
   defp validate_args(:cancel_activity, [target], opts), do: activity_control(target, opts)
 
-  defp validate_args(kind, [value], []) when kind in [:complete_activity, :fail_activity],
-    do: Checkpoint.validate_value(value)
+  defp validate_args(kind, [value], [])
+       when kind in [:message_parent, :complete_activity, :fail_activity],
+       do: Checkpoint.validate_value(value)
 
   defp validate_args(:delegate, [id, input], opts) when not is_nil(id) do
-    with :ok <- Spectre.Server.Skills.validate_input(input), do: timeout(opts)
+    with :ok <- Spectre.Server.ActivityMounts.validate_input(input), do: timeout(opts)
   end
 
   defp validate_args(:call_actor, [_actor, _request], opts), do: timeout(opts)

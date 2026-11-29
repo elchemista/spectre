@@ -4,7 +4,7 @@ defmodule Spectre.Server.ToolCompilerTest do
   import ExUnit.CaptureIO
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :compiler_tool, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :compiler_tool, version: "0.1.0", spectre: "~> 0.5.0"
 
     @impl true
     def tools(config) do

@@ -7,7 +7,7 @@ defmodule Spectre.Stack.ToolsTest do
     use Spectre.Stack.Installable,
       id: :registered_tools,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     @impl true
     def compile(opts, nil, _caller), do: {:ok, %{binding: Keyword.get(opts, :bind, :save)}}
@@ -32,21 +32,21 @@ defmodule Spectre.Stack.ToolsTest do
     use Spectre.Stack.Installable,
       id: :legacy_tools,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
   end
 
   defmodule LateBoundPackage do
-    def manifest, do: [id: :late_bound, version: "0.1.0", spectre: "~> 0.4.0"]
+    def manifest, do: [id: :late_bound, version: "0.1.0", spectre: "~> 0.5.0"]
     def tools(_config), do: Spectre.Stack.ToolsTest.Package.tools(%{binding: :save})
   end
 
   defmodule CrashingPackage do
-    def manifest, do: [id: :crashing_tools, version: "0.1.0", spectre: "~> 0.4.0"]
+    def manifest, do: [id: :crashing_tools, version: "0.1.0", spectre: "~> 0.5.0"]
     def tools(_config), do: raise("broken declaration")
   end
 
   defmodule ThrowingPackage do
-    def manifest, do: [id: :throwing_tools, version: "0.1.0", spectre: "~> 0.4.0"]
+    def manifest, do: [id: :throwing_tools, version: "0.1.0", spectre: "~> 0.5.0"]
     def tools(_config), do: throw(:broken_declaration)
   end
 
@@ -54,7 +54,7 @@ defmodule Spectre.Stack.ToolsTest do
     use Spectre.Stack.Installable,
       id: :empty_tools,
       version: "0.1.0",
-      spectre: "~> 0.4.0"
+      spectre: "~> 0.5.0"
 
     @impl true
     def tools(_config), do: %{}

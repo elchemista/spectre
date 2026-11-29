@@ -12,7 +12,7 @@ mix deps.get
 mix test
 ```
 
-Spectre requires Elixir `~> 1.19`. Vettore is a normal runtime dependency.
+Spectre requires Elixir `~> 1.19`. Mix installs ExGAM and Vettore as runtime dependencies.
 ExFastembed is optional; the committed strategy fixture keeps the default test
 suite offline and deterministic. The dedicated real-model profile in
 [Testing](docs/TESTING.md) must pass for changes to embedding persistence,
@@ -25,11 +25,14 @@ Run the same local quality checks used for a release:
 ```bash
 mix format --check-formatted
 mix compile --warnings-as-errors
-mix test --cover
-mix credo --strict
+mix test
+mix credo
 mix dialyzer
+mix docs --warnings-as-errors
 git diff --check
 ```
+
+For the RAM and persisted-projection coverage jobs, use the commands in [Testing](docs/TESTING.md).
 
 New behavior should include executable tests for failures and boundary
 conditions, not only the successful output. Changes to lifecycle state,
@@ -48,7 +51,7 @@ For a breaking public change:
 
 1. explain the migration in the pull request;
 2. update the relevant guide and module documentation;
-3. add an entry under `Unreleased` in `CHANGELOG.md`;
+3. record the change under the relevant version or `Unreleased` in `CHANGELOG.md`;
 4. prefer a deprecation cycle when a safe compatibility shim is possible.
 
 ## Security reports

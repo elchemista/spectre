@@ -4,7 +4,7 @@ defmodule Spectre.Definition.Canonical do
 
   A canonical Definition contains a small versioned header and typed
   components. It is the single input to Definition identity and deterministic
-  projections; compiled Agent and Skill definitions enter this representation
+  projections; compiled Agent and Activity definitions enter this representation
   through `lower/2`.
   """
 
@@ -17,7 +17,8 @@ defmodule Spectre.Definition.Canonical do
   @canonicalization_version 1
   @contract_version 1
   @digest_algorithm :sha256
-  @kinds [:agent, :skill]
+  # Persisted Definition v1 kind.
+  @kinds [:agent, :activity_mount, :skill]
   @origins [:compiled, :runtime]
   @fields [
     :canonicalization_version,
@@ -58,7 +59,7 @@ defmodule Spectre.Definition.Canonical do
           canonicalization_version: pos_integer(),
           contract_version: pos_integer(),
           digest_algorithm: :sha256,
-          kind: :agent | :skill,
+          kind: :agent | :activity_mount,
           id: term(),
           declared_version: term(),
           origin: :compiled | :runtime,

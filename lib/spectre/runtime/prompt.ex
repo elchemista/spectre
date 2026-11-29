@@ -3,7 +3,7 @@ defmodule Spectre.Prompt do
   Prompt resolver, renderer, and typed composition boundary.
 
   A base `ask` prompt is represented as the task section of a
-  `Spectre.Prompt.Plan`. Agent, Skill, Flow, and handler `inject` declarations
+  `Spectre.Prompt.Plan`. Agent, Activity, Flow, and handler `inject` declarations
   resolve into typed fragments before model capability negotiation. Dynamic
   providers remain context data, while static instruction/task assets retain
   instruction trust. Policy request tasks cannot be replaced by application
@@ -114,7 +114,7 @@ defmodule Spectre.Prompt do
   end
 
   # A root override belongs to the Server's own scope. An Agent Server must
-  # never replace a mounted Skill's root; a Skill Server may bind its own.
+  # never replace a mounted Activity's root; an Activity Server may bind its own.
   defp resolve_root(agent, :agent, opts) do
     server_root(agent, :agent, opts)
   end
@@ -494,7 +494,7 @@ defmodule Spectre.Prompt do
 
   @spec definition_scope(term()) :: Definition.scope()
   defp definition_scope(:agent), do: :agent
-  defp definition_scope({:skill, _mount_id} = scope), do: scope
+  defp definition_scope({:activity_mount, _mount_id} = scope), do: scope
   defp definition_scope({:flow, scope, _flow}), do: scope
   defp definition_scope({:handler, scope, _label}), do: scope
   defp definition_scope(_scope), do: :agent

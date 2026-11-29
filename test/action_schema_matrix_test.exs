@@ -233,4 +233,26 @@ defmodule SpectreActionSchemaMatrixTest do
   end
 
   defp outside(path, rule), do: {:error, {:action_arguments_outside_schema, path, rule}}
+
+  test "governed schemas close every object branch while allowing bounded scalar alternatives" do
+    root = %{type: :object, additionalProperties: false}
+
+    for child <- [%{const: "only"}, %{enum: [1, 2]}, %{type: [:string, :integer]}] do
+      assert Schema.rejects_additional_properties?(
+               Map.put(root, :properties, %{"value" => child})
+             )
+    end
+
+    refute Schema.rejects_additional_properties?(
+             Map.put(root, :properties, %{"value" => %{type: [:string, :object]}})
+           )
+
+    assert Schema.rejects_additional_properties?(
+             Map.put(root, :anyOf, [true, %{properties: %{}}])
+           )
+
+    refute Schema.rejects_additional_properties?(
+             Map.put(root, :allOf, [%{properties: %{"extra" => true}}])
+           )
+  end
 end

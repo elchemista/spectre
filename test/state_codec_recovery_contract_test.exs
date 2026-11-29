@@ -221,4 +221,32 @@ defmodule SpectreStateCodecRecoveryContractTest do
 
     assert {:error, {:invalid_state_payload, :other}} = Codec.decode(<<1::1>>)
   end
+
+  test "malformed lifecycle owners and binary tags cannot be restored into a valid state" do
+    effect =
+      Effect.stage_action(%{name: :refund}, __MODULE__, :agent) |> Effect.waiting_policy(:consent)
+
+    awaitable = Awaitable.open_policy(:consent, effect)
+    {:ok, wire} = Codec.encode(%State{pending_effects: [effect], awaitables: [awaitable]})
+
+    for collection <- ["pending_effects", "awaitables"], invalid <- ["", 3] do
+      [entry] = wire[collection]
+
+      assert {:error, {:invalid_lifecycle_run_id, _, ^invalid}} =
+               Codec.decode(Map.put(wire, collection, [Map.put(entry, "run_id", invalid)]))
+    end
+
+    [entry] = wire["pending_effects"]
+    malformed = %{"$spectre" => "binary", "value" => "*"}
+
+    assert {:error, _} =
+             Codec.decode(Map.put(wire, "pending_effects", [Map.put(entry, "run_id", malformed)]))
+
+    assert {:error, {:invalid_state_payload, {:struct, URI}}} = Codec.decode(%URI{})
+    assert {:error, {:invalid_effect, :other}} = Codec.encode(%State{pending_effects: [42]})
+    assert {:error, {:invalid_awaitable, :other}} = Codec.encode(%State{awaitables: [42]})
+
+    assert {:error, {:invalid_non_neg_integer, "revision", "corrupt"}} =
+             Codec.decode(Map.put(wire, "revision", "corrupt"))
+  end
 end

@@ -1,4 +1,4 @@
-# Spectre 0.4.1 API guide
+# Spectre 0.5.0 API guide
 
 New applications use a declarative `Spectre.Agent` and an application
 `Spectre.Server`. Add a `Spectre.Stack` to install capabilities. This page maps the API to
@@ -30,24 +30,23 @@ atom/string keys. Unknown fields and conflicting aliases are rejected; business
 metadata and provider credentials are not identity fields.
 
 Input returns an acceptance/id, not the completed answer. Configure a consumer
-for response and preview events; see [AgentServer](AGENT_SERVER.md). Do not mix
-this asynchronous protocol with a legacy `Spectre.Turn` result.
+for response and preview events; see [AgentServer](AGENT_SERVER.md).
 
-## Address Skill Servers under the same GAM
+## Address Activity Servers under the same GAM
 
-Mount `Spectre.Skill, server: MyApp.SkillServer` on the Agent, then resolve the
-child with `Spectre.Server.skill_server(agent, mount)`. Each mount has independent
+Mount `Spectre.Activity, server: MyApp.ActivityServer` on the Agent, then resolve the
+child with `Spectre.Server.activity_server(agent, mount)`. Each mount has independent
 callbacks, state, pending intentions and checkpoint, but automatically uses the
 root's GAM Domain and authority ledger. There is no second `gam:` startup or
 manual ingress for the child; its `governed:` allowlist can only restrict the
 configured operation authority.
 
-Use `Server.input(agent, text, skill: mount)` for targeted chat input and
+Use `Server.input(agent, text, activity: mount)` for targeted chat input and
 `Server.decide(agent, mount, presentation_ref, :confirm)` for an explicit UI
 decision after rendering acknowledgement. Consent is bound to the exact mount
 and presentation. `Server.gam_view(agent)` returns the shared authority projection
-to an authorized consumer, including Skill proposal provenance. Separate local
-checkpoints do not split this ledger. See [Skills](SKILLS.md) for concurrency,
+to an authorized consumer, including Activity proposal provenance. Separate local
+checkpoints do not split this ledger. See [mounted Activities](ACTIVITY_MOUNTS.md) for concurrency,
 timers, recovery and rejection handling.
 
 ## Address an on-demand Activity
@@ -62,7 +61,10 @@ From an authenticated consumer, use `Spectre.Server.activities(root)` or
 `Spectre.Server.signal_activity(root, ref, signal, opts)` or
 `Spectre.Server.cancel_activity(root, ref, opts)` to control it. Target a question
 with `Spectre.Server.input(root, answer, activity: ref, pending: {id, revision})`.
-An Activity's governed effects use the same presentation and decision APIs.
+Inside the Activity, `message_parent(ctx, payload)` calls back through the
+parent's `handle_activity/3` as `{:message, payload}`. After a monitored failure,
+the parent can call `restart_activity(ctx, ref)` for an execution started with
+`restartable: true`. Its governed effects use the same presentation and decision APIs.
 [Identity, options and lifecycle events](AGENT_SERVER.md#run-a-background-activity).
 
 ## External human consent
@@ -193,7 +195,7 @@ keys, while preserving reconciliation facts. Adapter/config drift does not
 permit rerunning an old tool command under the new implementation. See
 [AgentServer recovery](AGENT_SERVER.md#checkpoints-and-reconciliation).
 
-`Spectre.Server.reset/1,2` starts a new agent session, including mounted Skills,
+`Spectre.Server.reset/1,2` starts a new agent session, including mounted Activities,
 without replacing the root PID. `recover_storage/2` only changes the GAM storage
 boundary. See [session reset](AGENT_SERVER.md#resetting-an-agent-session) for
 caller authorization, pending-work guards and the explicit `storage: :ephemeral`
@@ -206,17 +208,6 @@ snapshot and restore. These store labeled intent examples, not answers or
 authority. Text-only rows are useful; the semantic index uses compatible vectors
 only. Export, embedding preparation and classifier training remain separate
 commands, documented in [Training](TRAINING.md).
-
-## Retained compatibility API
-
-The checked manifest also lists `ask`, `turn`, Instance, State, Run, Effect,
-legacy policy/Action execution, Work/Vigil, reflection, Morph and related
-interfaces. They remain for existing applications. Their state, checkpoints and
-continuations are not interchangeable with Server or GAM, and their continued
-availability does not mean all paths now pass through GAM.
-
-The complete [0.3 API guide](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/API_0_3.md) is retained for those applications.
-Use [migration](MIGRATING_TO_0_4.md) before changing ownership or effect execution.
 
 ## Submit from an application actor
 

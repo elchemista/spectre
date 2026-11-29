@@ -3,7 +3,7 @@ defmodule Spectre.Server.StorageRecoveryTest do
   alias Spectre.Server
 
   defmodule Policy do
-    @behaviour Spectre.GAM.Domain.Recovery.Policy
+    @behaviour ExGAM.Domain.Recovery.Policy
     def check(_, _), do: :ok
 
     def recover(incident, opts) do
@@ -44,7 +44,7 @@ defmodule Spectre.Server.StorageRecoveryTest do
   end
 
   defmodule Effects do
-    use Spectre.Stack.Installable, id: :recovery_effect, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :recovery_effect, version: "0.1.0", spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{
@@ -70,13 +70,13 @@ defmodule Spectre.Server.StorageRecoveryTest do
     use Spectre.Agent, server: App, stack: Stack
   end
 
-  defmodule EchoSkill do
-    use Spectre.Skill, id: :echo, server: App
+  defmodule EchoActivity do
+    use Spectre.Activity, id: :echo, server: App
   end
 
-  defmodule SkilledDefinition do
+  defmodule MountedDefinition do
     use Spectre.Agent, server: App, stack: Stack
-    skill(EchoSkill, as: :echo)
+    activity(EchoActivity, as: :echo)
   end
 
   test "the complete RAM mode needs no Ledger or database" do
@@ -134,33 +134,44 @@ defmodule Spectre.Server.StorageRecoveryTest do
     assert_receive {Server, ^server, {:response, _, "new domain", _}}, 5_000
   end
 
-  test "mounted Skills use the new RAM checkpoint, including after a child restart" do
-    server = start_supervised!({Server, agent: SkilledDefinition, consumer: self()})
+  test "mounted Activities use the new RAM checkpoint, including after a child restart" do
+    server = start_supervised!({Server, agent: MountedDefinition, consumer: self()})
     root = :sys.get_state(server)
-    {:ok, child} = Server.Skills.lookup(root.skill_supervisor, :echo)
+    {:ok, child} = Server.ActivityMounts.lookup(root.activity_mount_supervisor, :echo)
     old_checkpoint = :sys.get_state(child).opts[:checkpoint]
     assert :ok = Server.recover_storage(server, :memory)
     assert_receive {Server, ^server, {:storage_recovered, _}}, 5_000
-    assert_receive {Server, ^server, {:skill, :echo, {:storage_recovered, _}}}, 5_000
+
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:storage_recovered, _}}}},
+                   5_000
+
     current_checkpoint = :sys.get_state(child).opts[:checkpoint]
     refute current_checkpoint == old_checkpoint
-    assert :ok = Supervisor.terminate_child(root.skill_supervisor, :echo)
-    assert {:ok, restarted} = Supervisor.restart_child(root.skill_supervisor, :echo)
+    assert :ok = Supervisor.terminate_child(root.activity_mount_supervisor, :echo)
+    assert {:ok, restarted} = Supervisor.restart_child(root.activity_mount_supervisor, :echo)
     assert :sys.get_state(restarted).opts[:checkpoint] == current_checkpoint
-    assert {:ok, _} = Server.input(server, "skill after recovery", skill: :echo)
+    assert {:ok, _} = Server.input(server, "activity_mount after recovery", activity: :echo)
 
-    assert_receive {Server, ^server, {:skill, :echo, {:response, _, "skill after recovery", _}}},
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:response, _, "activity_mount after recovery", _}}}},
                    5_000
   end
 
-  test "root and Skill checkpoint acquisition survive the old store closing before the recovery notice" do
-    server = start_supervised!({Server, agent: SkilledDefinition, consumer: self()})
+  test "root and Activity checkpoint acquisition survive the old store closing before the recovery notice" do
+    server = start_supervised!({Server, agent: MountedDefinition, consumer: self()})
     root = :sys.get_state(server)
-    {:ok, child} = Server.Skills.lookup(root.skill_supervisor, :echo)
+    {:ok, child} = Server.ActivityMounts.lookup(root.activity_mount_supervisor, :echo)
     previous = :sys.get_state(child)
     assert :ok = Server.recover_storage(server, :memory)
     assert_receive {Server, ^server, {:storage_recovered, %{domain: domain}}}, 5_000
-    assert_receive {Server, ^server, {:skill, :echo, {:storage_recovered, _}}}, 5_000
+
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:storage_recovered, _}}}},
+                   5_000
 
     # Deterministically reproduce a save queued before the notice: both runtimes
     # still hold the previous binding, whose owned Store is already closed.
@@ -179,8 +190,13 @@ defmodule Spectre.Server.StorageRecoveryTest do
 
     assert {:ok, _} = Server.input(server, "root survives")
     assert_receive {Server, ^server, {:response, _, "root survives", _}}, 5_000
-    assert {:ok, _} = Server.input(server, "skill survives", skill: :echo)
-    assert_receive {Server, ^server, {:skill, :echo, {:response, _, "skill survives", _}}}, 5_000
+    assert {:ok, _} = Server.input(server, "activity_mount survives", activity: :echo)
+
+    assert_receive {Server, ^server,
+                    {:activity, %{type: {:mount, :echo}, key: :echo},
+                     {:output, {:response, _, "activity_mount survives", _}}}},
+                   5_000
+
     assert Spectre.Server.GAM.Managed.info(root.managed_owner).domain == domain
     assert elem(:sys.get_state(server).opts[:checkpoint_domain], 1) == domain
     assert elem(:sys.get_state(child).opts[:checkpoint_domain], 1) == domain

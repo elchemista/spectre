@@ -5,6 +5,8 @@ needs. Follow the [deterministic README example](../README.md#build-a-determinis
 or [open chat with Directive](../README.md#open-chat-with-directive-missions).
 [Installation](INSTALLATION.md) covers dependencies and supervision.
 
+To see one Server keep chatting while two cases run, follow the [parcel example](EXAMPLES.md#two-parcel-cases-in-one-conversation).
+
 An empty Stack is optional. The generator and the model-free example below use only Agent and Server. When you want to call your own billing library, follow [the Stack integration walkthrough](CUSTOM_STACK_TOOLS.md).
 
 ## Generate the Agent and Server
@@ -12,7 +14,7 @@ An empty Stack is optional. The generator and the model-free example below use o
 Inside your application:
 
 ```sh
-mix spectre.gen.agent MyApp.SupportAgent --server
+mix spectre.gen.agent MyApp.SupportAgent
 mix test test/my_app/support_agent_test.exs
 ```
 
@@ -139,7 +141,7 @@ shows website inspection, contact extraction, model drafting, typed Kinetic
 proposals and email confirmation. It requires the named application adapters;
 [the executable Stack integration](https://github.com/elchemista/spectre_ecosystem/tree/main/integration/stack_tools)
 supplies deterministic providers and tests the full loop. The
-[LiveView demo](DEMO.md) adds a browser UI, two Skill servers and PostgreSQL.
+[LiveView demo](DEMO.md) adds a browser UI, two Activity servers and PostgreSQL.
 
 Use [Domain storage](DOMAIN_STORAGE.md) when history must survive restarts,
 [payload storage](PAYLOAD_STORAGE.md) for application-owned content and

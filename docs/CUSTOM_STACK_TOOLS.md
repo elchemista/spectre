@@ -4,7 +4,7 @@ Start without a Stack. Add one to install reusable capabilities, such as a helpe
 
 ## An agent that replies can start without a Stack
 
-Put `use Spectre.Agent, server: MyApp.SupportServer` in the Agent and `use Spectre.Server` in the Server. That is what `mix spectre.gen.agent MyApp.SupportAgent --server` generates. You can declare routes, use `respond`, keep state and handle OTP messages without defining an empty module. [Try the minimal project](GETTING_STARTED.md).
+Put `use Spectre.Agent, server: MyApp.SupportServer` in the Agent and `use Spectre.Server` in the Server. That is what `mix spectre.gen.agent MyApp.SupportAgent` generates. You can declare routes, use `respond`, keep state and handle OTP messages without defining an empty module. [Try the minimal project](GETTING_STARTED.md).
 
 An existing Elixir billing client can stay independent of Spectre. Add it as an ordinary application dependency. Choose the interface you need:
 
@@ -19,7 +19,7 @@ An existing Elixir billing client can stay independent of Spectre. Add it as an 
 ## 1. Adapt your existing client
 
 Copy the four Elixir blocks into `invoice_demo.exs` in a project using Spectre
-0.4.1. The first module stands in for your existing SDK. Its draft D1 belongs
+0.5.0. The first module stands in for your existing SDK. Its draft D1 belongs
 to account-7 and is at revision 3 with a total of EUR 24.00. Replace the client
 boundary with calls to your billing system. The supplied client runs locally.
 
@@ -82,7 +82,7 @@ effect material, no custom schema hash, and empty immutable adapter configuratio
 
 ```elixir
 defmodule BillingDemo.Package do
-  use Spectre.Stack.Installable, id: :billing, version: "1.0.0", spectre: "~> 0.4.1"
+  use Spectre.Stack.Installable, id: :billing, version: "1.0.0", spectre: "~> 0.5.0"
 
   @impl true
   def integration(_config) do
@@ -156,7 +156,7 @@ operation's `confirm: true` requires consent on every route. `Server.input/2`
 returns the interaction ID. A reply carries that ID as `turn`. For an
 existing draft, acknowledge the presentation after showing the material, then
 pass its exact reference to `Server.decide/4`. The second argument `nil`
-selects the Root. The other option is the mount ID for a Skill-owned decision.
+selects the Root. The other option is the mount ID for an Activity-owned decision.
 
 ```elixir
 alias Spectre.Server

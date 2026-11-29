@@ -1,12 +1,12 @@
-Code.require_file("../gam/support/projection_store.ex", __DIR__)
+Code.require_file("../support/gam/projection_store.ex", __DIR__)
 
 defmodule Spectre.Server.UnifiedStoreTest do
   use ExUnit.Case, async: false
 
-  alias Spectre.GAM.Domain.Projection.Store, as: ProjectionStore
-  alias Spectre.GAM.Ledger
-  alias Spectre.GAM.Ledger.Store.Disk, as: LedgerDisk
-  alias Spectre.GAM.Test.ProjectionStore, as: ProjectionMemory
+  alias ExGAM.Domain.Projection.Store, as: ProjectionStore
+  alias ExGAM.Ledger
+  alias ExGAM.Ledger.Store.Disk, as: LedgerDisk
+  alias Spectre.Test.GAM.ProjectionStore, as: ProjectionMemory
   alias Spectre.Server
   alias Spectre.Server.GAM.Managed.LedgerStorage
   alias Spectre.Server.Store.Disk
@@ -162,6 +162,8 @@ defmodule Spectre.Server.UnifiedStoreTest do
 
     def gam_domain(%{selection: :not_configured}), do: :not_configured
     def gam_domain(%{selection: {:error, reason}}), do: {:error, reason}
+    def gam_domain(%{selection: :malformed}), do: :malformed
+    def gam_domain(%{selection: :unreachable}), do: exit(:noproc)
 
     def gam_domain(ref),
       do:
@@ -170,6 +172,17 @@ defmodule Spectre.Server.UnifiedStoreTest do
            ledger: {LedgerDisk, server: ref.ledger},
            projection: {ProjectionMemory, server: ref.projection}
          }}
+  end
+
+  defmodule UnavailableHistory do
+    def gam_ledger(:ledger_offline), do: exit(:noproc)
+    def gam_ledger(ref), do: LegacyHistory.gam_ledger(ref)
+
+    def fetch(:conflicted, _), do: {:error, :offline}
+    def fetch(_, {:managed_authority, _}), do: :not_found
+    def fetch(_, {:managed_agent, _}), do: {:error, :offline}
+
+    def compare_and_swap(_, _, _, _), do: {:error, :conflict}
   end
 
   defmodule Faults do
@@ -204,7 +217,7 @@ defmodule Spectre.Server.UnifiedStoreTest do
   end
 
   defmodule Effects do
-    use Spectre.Stack.Installable, id: :unified_effect, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :unified_effect, version: "0.1.0", spectre: "~> 0.5.0"
 
     def effects(_),
       do: %{
@@ -446,6 +459,43 @@ defmodule Spectre.Server.UnifiedStoreTest do
 
     assert explicit.store == selected
     assert explicit.projection_store == nil
+  end
+
+  test "malformed or unreachable legacy providers fail before creating authority", c do
+    assert {:error, :managed_ledger_requires_coordination_store} =
+             LedgerStorage.open(:ledger, nil, "unconfigured", "profile")
+
+    for selection <- [:malformed, :unreachable] do
+      ref = Map.put(c.ref, :selection, selection)
+
+      assert {:error, _reason} =
+               LedgerStorage.open(:ledger, {LegacyDomain, ref}, "unavailable", "profile")
+
+      assert :not_found = Disk.fetch(c.ref.journal, {:managed_authority, "unavailable"})
+      assert :not_found = LedgerDisk.head("unavailable", server: c.ref.ledger)
+    end
+  end
+
+  test "legacy history and coordination read errors preserve the original failure", c do
+    assert {:error, _reason} =
+             LedgerStorage.open(
+               :ledger,
+               {UnavailableHistory, :ledger_offline},
+               "legacy",
+               "profile"
+             )
+
+    journal = {UnavailableHistory, c.ref}
+    assert {:error, :offline} = LedgerStorage.open(:ledger, journal, "legacy", "profile")
+
+    key = {:managed_authority, "legacy"}
+    entry = %{revision: 1, value: %{digest: "profile", issued_at: 1, ready: false}}
+
+    assert {:error, :offline} =
+             LedgerStorage.ready(%{
+               journal: {UnavailableHistory, :conflicted},
+               authority_profile: {key, entry}
+             })
   end
 
   test "the translating ledger retains guarded ambiguity and native suffix options" do

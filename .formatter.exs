@@ -20,8 +20,6 @@ spectre_locals_without_parens = [
   ask: 2,
   attempts: 2,
   before_action: 2,
-  checkpoint_store: 1,
-  checkpoint_store: 2,
   classifier: 1,
   classifier: 2,
   classifier: 3,
@@ -75,20 +73,16 @@ spectre_locals_without_parens = [
   requires_action: 2,
   requires_tool: 1,
   requires_tool: 2,
-  route_operation_events: 1,
   router: 1,
   run: 1,
   run: 2,
   shutdown: 1,
-  skill: 1,
-  skill: 2,
+  activity: 1,
+  activity: 2,
   state: 1,
   turn_handler: 1,
   turn_handler: 2,
-  turn_handlers: 1,
-  uses_operation: 1,
-  work: 1,
-  work: 2
+  turn_handlers: 1
 ]
 
 [

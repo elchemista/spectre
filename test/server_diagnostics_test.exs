@@ -17,7 +17,7 @@ end
 
 defmodule Spectre.ServerDiagnosticsTest.Child do
   @moduledoc false
-  use Spectre.Skill, server: Spectre.ServerDiagnosticsTest.ChildServer
+  use Spectre.Activity, server: Spectre.ServerDiagnosticsTest.ChildServer
 
   flow :work do
     on(:ping, regex: ~r/^ping$/)
@@ -26,7 +26,7 @@ end
 
 defmodule Spectre.ServerDiagnosticsTest.Inherited do
   @moduledoc false
-  use Spectre.Skill
+  use Spectre.Activity, routes: true
 
   flow :work do
     on(:inherited, regex: ~r/^inherited$/)
@@ -35,7 +35,7 @@ end
 
 defmodule Spectre.ServerDiagnosticsTest.BrokenChild do
   @moduledoc false
-  use Spectre.Skill, server: Spectre.ServerDiagnosticsTest.IncompleteServer
+  use Spectre.Activity, server: Spectre.ServerDiagnosticsTest.IncompleteServer
 end
 
 defmodule Spectre.ServerDiagnosticsTest.Agent do
@@ -46,8 +46,8 @@ defmodule Spectre.ServerDiagnosticsTest.Agent do
     on(:hello, regex: ~r/^hello$/)
   end
 
-  skill(Spectre.ServerDiagnosticsTest.Child, as: :child)
-  skill(Spectre.ServerDiagnosticsTest.Inherited, as: :inherited)
+  activity(Spectre.ServerDiagnosticsTest.Child, as: :child)
+  activity(Spectre.ServerDiagnosticsTest.Inherited, as: :inherited)
 end
 
 defmodule Spectre.ServerDiagnosticsTest.BrokenAgent do
@@ -63,7 +63,7 @@ end
 defmodule Spectre.ServerDiagnosticsTest.BrokenMountAgent do
   @moduledoc false
   use Spectre.Agent, server: Spectre.ServerDiagnosticsTest.Server
-  skill(Spectre.ServerDiagnosticsTest.BrokenChild, as: :broken)
+  activity(Spectre.ServerDiagnosticsTest.BrokenChild, as: :broken)
 end
 
 defmodule Spectre.ServerDiagnosticsTest do
@@ -76,12 +76,12 @@ defmodule Spectre.ServerDiagnosticsTest do
     assert {:ok, report} = Doctor.run(agent: __MODULE__.Agent)
     checks = Map.new(report.checks, &{&1.id, &1})
     assert checks["server.callbacks"].status == :ok
-    assert checks["skill.child.server_callbacks"].status == :ok
-    assert checks["skill.inherited.server_callbacks"].status == :ok
+    assert checks["activity_mount.child.server_callbacks"].status == :ok
+    assert checks["activity_mount.inherited.server_callbacks"].status == :ok
     assert Report.acceptable?(report, strict: true)
   end
 
-  test "Doctor rejects missing callbacks, unloaded Servers and invalid Skill bindings" do
+  test "Doctor rejects missing callbacks, unloaded Servers and invalid Activity bindings" do
     for agent <- [__MODULE__.BrokenAgent, __MODULE__.MissingAgent] do
       assert {:ok, report} = Doctor.run(agent: agent)
       refute Report.acceptable?(report)
@@ -91,7 +91,7 @@ defmodule Spectre.ServerDiagnosticsTest do
     end
 
     assert {:ok, report} = Doctor.run(agent: __MODULE__.BrokenMountAgent)
-    check = Enum.find(report.checks, &(&1.id == "skill.broken.server_callbacks"))
+    check = Enum.find(report.checks, &(&1.id == "activity_mount.broken.server_callbacks"))
     assert check.status == :error
     refute Report.acceptable?(report, strict: true)
 
@@ -109,7 +109,7 @@ defmodule Spectre.ServerDiagnosticsTest do
     routes = json |> Spectre.JSON.decode!() |> Map.new(&{&1["intent"], &1})
     assert routes["hello"]["server"] == inspect(__MODULE__.Server)
     assert routes["ping"]["server"] == inspect(__MODULE__.ChildServer)
-    assert routes["ping"]["scope"] == "{:skill, :child}"
+    assert routes["ping"]["scope"] == "{:activity_mount, :child}"
     assert routes["inherited"]["server"] == inspect(__MODULE__.Server)
   end
 end

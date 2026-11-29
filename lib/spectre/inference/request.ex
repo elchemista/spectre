@@ -48,7 +48,7 @@ defmodule Spectre.Inference.Request do
   end
 
   @doc """
-  Builds the response-generation request used by `Spectre.Runner`.
+  Builds the response-generation request used by AgentServer.
   """
   @spec for_response(Plan.t(), Spectre.Context.t(), keyword()) :: t()
   def for_response(%Plan{} = plan, %Spectre.Context{} = ctx, opts) when is_list(opts) do

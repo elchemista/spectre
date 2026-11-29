@@ -1,8 +1,8 @@
-defmodule SpectreDefinitionCanonicalTest.Skill do
+defmodule SpectreDefinitionCanonicalTest.Activity do
   @moduledoc false
 
-  use Spectre.Skill,
-    id: :canonical_skill,
+  use Spectre.Activity,
+    id: :canonical_activity_mount,
     description: "Reusable search behavior",
     applicability: %{scopes: [:support], positive: ["find a document"]},
     prompt_root: "test/fixtures/canonical_prompts"
@@ -35,7 +35,7 @@ defmodule SpectreDefinitionCanonicalTest.Agent do
     applicability: %{scopes: [:support], negative: ["billing"]},
     prompt_root: "test/fixtures/canonical_prompts"
 
-  skill(SpectreDefinitionCanonicalTest.Skill, as: :search, bind: [search: :search])
+  activity(SpectreDefinitionCanonicalTest.Activity, as: :search, bind: [search: :search])
   inject(:context, into: :context, budget_class: :small, token_cap: 32)
 
   flow :support do
@@ -57,22 +57,6 @@ defmodule SpectreDefinitionCanonicalTest.UnsafePromptAgent do
   inject(:unsafe, into: :instructions)
 end
 
-defmodule SpectreDefinitionCanonicalTest.AuditV2 do
-  @moduledoc false
-  @behaviour Spectre.Projection
-
-  alias Spectre.Definition.Canonical
-
-  @impl true
-  def id, do: "spectre.projection.audit"
-
-  @impl true
-  def version, do: 2
-
-  @impl true
-  def project(canonical, _opts), do: {:ok, Canonical.to_data(canonical)}
-end
-
 defmodule SpectreDefinitionCanonicalTest.InvalidProjection do
   @moduledoc false
   def id, do: :invalid
@@ -87,19 +71,15 @@ defmodule SpectreDefinitionCanonicalTest do
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Component
   alias Spectre.Definition.Ref
-  alias Spectre.Projection
-  alias Spectre.Projection.Audit
   alias Spectre.Prompt.Fragment
   alias SpectreDefinitionCanonicalTest.Agent
-  alias SpectreDefinitionCanonicalTest.AuditV2
-  alias SpectreDefinitionCanonicalTest.InvalidProjection
   alias SpectreDefinitionCanonicalTest.UnsafePromptAgent
 
-  test "release identifies the complete reflective runtime" do
-    assert Spectre.version() == "0.4.1"
+  test "reports the running release version" do
+    assert Spectre.version() == "0.5.0"
   end
 
-  test "compiled Agent and mounted Skill lower into one portable canonical envelope" do
+  test "compiled Agent and mounted Activity lower into one portable canonical envelope" do
     assert {:ok, canonical} = Canonical.lower(Agent)
     assert Definition.canonical!(Agent) == canonical
     assert Definition.canonical(Agent) == {:ok, canonical}
@@ -130,13 +110,13 @@ defmodule SpectreDefinitionCanonicalTest do
     assert applicability.payload.declared == %{scopes: [:support], negative: ["billing"]}
     assert applicability.payload.inferred.labels == [:SAFE, :LOCAL]
 
-    assert {:ok, skills} = Canonical.fetch_component(canonical, :skills)
+    assert {:ok, activity_mounts} = Canonical.fetch_component(canonical, :activity_mounts)
 
-    assert [%{id: :search, definition_ref: "sha256:" <> skill_digest} = mount] =
-             skills.payload.mounts
+    assert [%{id: :search, definition_ref: "sha256:" <> activity_mount_digest} = mount] =
+             activity_mounts.payload.mounts
 
-    assert byte_size(skill_digest) == 64
-    assert mount.definition["kind"] == :skill
+    assert byte_size(activity_mount_digest) == 64
+    assert mount.definition["kind"] == :activity_mount
     assert mount.bindings == %{search: :search}
 
     assert {:ok, runtime} = Canonical.fetch_component(canonical, :compiled_runtime)
@@ -393,34 +373,6 @@ defmodule SpectreDefinitionCanonicalTest do
                source: %{},
                trust: :data
              })
-  end
-
-  test "Audit projection is exact and generator identity participates in its digest" do
-    canonical = Canonical.lower!(Agent)
-
-    assert {:ok, audit} = Projection.generate(canonical)
-    assert audit.content == Canonical.to_data(canonical)
-    assert audit.generator_id == Audit.id()
-    assert audit.generator_version == Audit.version()
-    assert audit.definition_ref == Canonical.ref(canonical)
-    assert :ok = Projection.verify(audit, canonical)
-
-    assert {:ok, with_evidence} = Projection.generate(canonical, Audit, evidence: %{case: 1})
-    assert with_evidence.input_evidence_digest
-    refute with_evidence.digest == audit.digest
-
-    assert {:ok, changed_generator} = Projection.generate(canonical, AuditV2)
-    assert changed_generator.content == audit.content
-    refute changed_generator.digest == audit.digest
-
-    tampered = %{audit | digest: String.duplicate("0", 64)}
-    assert {:error, :projection_digest_mismatch} = Projection.verify(tampered, canonical)
-
-    assert {:error, {:invalid_projection_generator_id, InvalidProjection, :invalid}} =
-             Projection.generate(canonical, InvalidProjection)
-
-    assert {:error, {:invalid_projection_generator, String}} =
-             Projection.generate(canonical, String)
   end
 
   defp contains_runtime_value?(value)

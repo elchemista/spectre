@@ -3,13 +3,8 @@ defmodule SpectreRunValueDeterminismTest do
 
   alias Spectre.Run.Value
 
-  @instance_fixture Path.expand(
-                      "fixtures/compatibility/0.3.0/instance-v2.json",
-                      __DIR__
-                    )
   @state_fixture Path.expand("fixtures/compatibility/0.1.6/state-v5.json", __DIR__)
 
-  @instance_digest "530073ac9229e8a393a34a8d86010a3d2e928da5e37960e1538c70090b188a9f"
   @state_digest "de63f859b1814a815a7e7a83baa20a1990cb73cbaab784b85d2b8afb85602b6c"
 
   @child_script ~S"""
@@ -39,10 +34,10 @@ defmodule SpectreRunValueDeterminismTest do
     end
   end
 
-  [order, instance_path, state_path] = System.argv()
+  [order, state_path] = System.argv()
 
   spectre_module_names = [
-    "Elixir.Spectre.Foundation.Conformance",
+    "Elixir.Spectre.Canonical.Value",
     "Elixir.Spectre.Run.Value",
     "Elixir.Spectre.Stack.Value",
     "Elixir.Spectre.State.Codec"
@@ -53,11 +48,10 @@ defmodule SpectreRunValueDeterminismTest do
       do: raise("Spectre module loaded before child atom-order setup: #{module_name}")
   end)
 
-  instance_checkpoint = File.read!(instance_path)
   state_checkpoint = File.read!(state_path)
 
   fixture_atom_names =
-    [instance_checkpoint, state_checkpoint]
+    [state_checkpoint]
     |> Enum.flat_map(fn checkpoint ->
       checkpoint
       |> Spectre.JSON.decode!()
@@ -80,25 +74,88 @@ defmodule SpectreRunValueDeterminismTest do
       {String.to_existing_atom(name), %{"name" => name}}
     end)
 
-  [foundation, _run_value, stack_value, _state_codec] =
+  [canonical_value, _run_value, stack_value, state_codec] =
     Enum.map(spectre_module_names, &String.to_atom/1)
 
-  {:ok, instance_report} =
-    apply(foundation, String.to_atom("verify_instance_checkpoint"), [
-      instance_checkpoint,
-      "instance-v2:fixture"
-    ])
-
-  {:ok, state_report} =
-    apply(foundation, String.to_atom("verify_state"), [state_checkpoint])
+  {:ok, state} = apply(state_codec, :decode, [state_checkpoint])
+  {:ok, encoded} = apply(state_codec, :encode, [state])
+  state_digest = apply(canonical_value, :digest!, [encoded])
 
   stack_digest = apply(stack_value, String.to_atom("digest"), [large_atom_map])
-  digest_key = String.to_existing_atom("digest")
 
-  result = [Map.fetch!(instance_report, digest_key), Map.fetch!(state_report, digest_key), stack_digest]
+  result = [state_digest, stack_digest]
   payload = result |> :erlang.term_to_binary([:deterministic]) |> Base.encode64()
   IO.puts("SPECTRE_RUN_VALUE_DETERMINISM=" <> payload)
   """
+
+  test "Run value encoding round-trips tagged atoms, tuples, maps, lists, and structs" do
+    value = %{
+      atom: :ok,
+      tuple: {:answer, 42},
+      list: [true, nil, %Spectre.Input{text: "hello"}],
+      nested: %{"locale" => "it"}
+    }
+
+    assert {:ok, encoded} = Spectre.Run.Value.encode(value)
+    assert :ok = Spectre.Run.Value.prepare(encoded)
+    assert {:ok, ^value} = Spectre.Run.Value.decode(encoded)
+
+    assert {:ok, %{"answer" => :ok}} =
+             Spectre.Run.Value.decode(%{
+               "answer" => %{"$spectre" => "atom", "value" => "ok"}
+             })
+
+    assert Spectre.Run.Value.logical_id(nil) == nil
+    assert Spectre.Run.Value.logical_id("logical-id") == "logical-id"
+    assert "logical:" <> _ = Spectre.Run.Value.logical_id({:logical, 1})
+    assert Spectre.Run.Value.logical_id(self()) == nil
+    assert {:ok, nil} = Spectre.Run.Value.opaque_id(nil)
+    assert {:error, {:nonportable_run_value, [], :pid}} = Spectre.Run.Value.opaque_id(self())
+  end
+
+  test "Run value codec rejects handles and malformed tagged values" do
+    port = Port.open({:spawn_executable, System.find_executable("cat")}, [:binary])
+    on_exit(fn -> if Port.info(port), do: Port.close(port) end)
+
+    rejected = [
+      {self(), :pid},
+      {port, :port},
+      {make_ref(), :reference},
+      {fn -> :ok end, :function}
+    ]
+
+    for {value, kind} <- rejected do
+      assert {:error, {:nonportable_run_value, [], ^kind}} = Spectre.Run.Value.validate(value)
+      assert {:error, {:unsupported_run_value, ^kind}} = Spectre.Run.Value.encode(value)
+      assert {:error, {:invalid_encoded_run_value, ^kind}} = Spectre.Run.Value.decode(value)
+    end
+
+    assert {:error, {:unknown_run_atom, "spectre_atom_that_must_not_exist_013"}} =
+             Spectre.Run.Value.decode(%{
+               "$spectre" => "atom",
+               "value" => "spectre_atom_that_must_not_exist_013"
+             })
+
+    assert {:error, {:unknown_run_value_tag, "future"}} =
+             Spectre.Run.Value.decode(%{"$spectre" => "future"})
+
+    assert {:error, :invalid_encoded_run_map_entry} =
+             Spectre.Run.Value.decode(%{"$spectre" => "map", "entries" => [:invalid]})
+
+    assert {:error, {:invalid_run_struct_fields, "Elixir.Spectre.Input"}} =
+             Spectre.Run.Value.decode(%{
+               "$spectre" => "struct",
+               "module" => "Elixir.Spectre.Input",
+               "fields" => 1
+             })
+
+    assert {:error, {:unknown_run_module, "Elixir.Spectre.DoesNotExist"}} =
+             Spectre.Run.Value.prepare(%{
+               "$spectre" => "struct",
+               "module" => "Elixir.Spectre.DoesNotExist",
+               "fields" => %{}
+             })
+  end
 
   test "map encoding orders entries by deterministic encoded-key bytes" do
     value = %{
@@ -124,7 +181,7 @@ defmodule SpectreRunValueDeterminismTest do
     reverse = run_in_fresh_beam!("reverse")
 
     assert forward == reverse
-    assert [@instance_digest, @state_digest, stack_digest] = forward
+    assert [@state_digest, stack_digest] = forward
     assert byte_size(stack_digest) == 64
   end
 
@@ -139,7 +196,6 @@ defmodule SpectreRunValueDeterminismTest do
           @child_script,
           "--",
           order,
-          @instance_fixture,
           @state_fixture
         ]
 
@@ -178,5 +234,32 @@ defmodule SpectreRunValueDeterminismTest do
     |> Enum.filter(fn path ->
       String.starts_with?(path, build_lib <> "/") and String.ends_with?(path, "/ebin")
     end)
+  end
+
+  test "nested wire values reject malformed tags before returning a partially decoded map" do
+    tag = "$spectre"
+    binary = %{tag => "binary", "value" => Base.encode64(<<0, 255>>)}
+    invalid = %{tag => "binary", "value" => "*"}
+    assert {:ok, %{"nested" => [<<0, 255>>]}} = Value.decode(%{"nested" => [binary]})
+
+    assert {:ok, :ready} =
+             Value.decode(%{tag => "atom_binary", "value" => Base.encode64("ready")})
+
+    assert {:error, {:invalid_encoded_run_binary, "*"}} = Value.decode(%{"nested" => invalid})
+
+    assert {:error, {:invalid_encoded_run_binary, "*"}} =
+             Value.decode(%{tag => "map", "entries" => [["a", invalid]]})
+
+    assert {:error, :invalid_encoded_run_map_entry} =
+             Value.decode(%{tag => "map", "entries" => [[]]})
+
+    assert {:error, {:unknown_run_value_tag, "new"}} = Value.decode(%{tag => "new"})
+
+    assert {:error, {:invalid_run_struct_fields, "Elixir.Spectre.Input"}} =
+             Value.decode(%{tag => "struct", "module" => "Elixir.Spectre.Input", "fields" => []})
+
+    assert {:error, {:invalid_encoded_run_value, _}} = Value.decode(self())
+    assert {:ok, nil} = Value.opaque_id(nil)
+    assert nil == Value.logical_id(nil)
   end
 end

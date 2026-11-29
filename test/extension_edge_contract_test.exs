@@ -260,7 +260,7 @@ defmodule SpectreExtensionEdgeContractTest do
       compile_module("WrongOwner", """
       Module.register_attribute(__MODULE__, :spectre_extensions, accumulate: true)
       Module.register_attribute(__MODULE__, :spectre_kind, persist: true)
-      @spectre_kind :skill
+      @spectre_kind :activity
       Spectre.Extension.register!(__MODULE__, #{inspect(NoCallbacks)})
       """)
     end
@@ -330,5 +330,45 @@ defmodule SpectreExtensionEdgeContractTest do
       #{body}
     end
     """)
+  end
+
+  defmodule HandlerAlias do
+    @behaviour Spectre.Extension
+    def id, do: :second_handler
+    def expand_handler(handler, caller, opts), do: Callbacks.expand_handler(handler, caller, opts)
+  end
+
+  test "package-local verbs have exactly one owner and preserve the ordinary reply AST" do
+    builder = fn mounts ->
+      declarations =
+        Enum.map_join(mounts, "\n", fn {extension, mode} ->
+          "Spectre.Extension.register!(__MODULE__, #{inspect(extension)}, expand: #{inspect(mode)})"
+        end)
+
+      [{agent, _bytecode}] =
+        compile_agent(
+          "HandlerOwner#{System.unique_integer([:positive])}",
+          declarations <>
+            """
+
+            @expanded Spectre.Extension.expand_handler(__MODULE__, quote(do: review()), __ENV__)
+            def expansion, do: @expanded
+            """
+        )
+
+      agent
+    end
+
+    agent = builder.([{Callbacks, :ignore}, {HandlerAlias, :ok}])
+    assert {:ok, {:reply, _, [:expanded]}} = agent.expansion()
+    assert builder.([{Callbacks, :ignore}]).expansion() == :ignore
+
+    assert_raise ArgumentError, ~r/multiple Spectre extensions claimed handler/, fn ->
+      builder.([{Callbacks, :ok}, {HandlerAlias, :ok}])
+    end
+
+    for mode <- [:error, :invalid] do
+      assert_raise ArgumentError, ~r/expand_handler/, fn -> builder.([{Callbacks, mode}]) end
+    end
   end
 end

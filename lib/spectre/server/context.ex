@@ -11,7 +11,7 @@ defmodule Spectre.Server.Context do
     consumer events. Both can be absent in native OTP callbacks. `routing`
     carries the selected route and metadata including named captures under
     `:params`, when present.
-  - `skill` and `activity` identify the current mounted Skill or Activity.
+  - `activity_mount` and `activity` identify the current mounted Activity or Activity.
     An Activity Context carries its execution reference, key and revision.
   - `memory` contains the retrieval result attached to the turn. `pending`
     is the focused wait. `Spectre.Server.get_pending/2` reads any known wait.
@@ -26,7 +26,7 @@ defmodule Spectre.Server.Context do
             private: %{},
             identity: %{},
             session: nil,
-            skill: nil,
+            activity_mount: nil,
             activity: nil,
             interaction: nil,
             input: nil,
@@ -44,7 +44,7 @@ defmodule Spectre.Server.Context do
           private: map(),
           identity: map(),
           session: binary() | nil,
-          skill: map() | nil,
+          activity_mount: map() | nil,
           activity: %{ref: binary(), key: atom() | nil, revision: non_neg_integer()} | nil,
           interaction: binary() | nil,
           input: Spectre.Input.t() | nil,

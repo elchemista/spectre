@@ -250,11 +250,11 @@ defmodule Spectre.Server.Diagnostics do
   end
 
   @spec route(term()) :: list() | nil
-  defp route({{{:skill, skill}, flow}, intent}) do
-    with id when not is_nil(id) <- label(skill),
+  defp route({{{:activity_mount, activity_mount}, flow}, intent}) do
+    with id when not is_nil(id) <- label(activity_mount),
          path when not is_nil(path) <- flow_path(flow),
          name when not is_nil(name) <- label(intent),
-         do: [[[:skill, id], path], name]
+         do: [[[:activity_mount, id], path], name]
   end
 
   defp route({flow, intent}) do

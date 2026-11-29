@@ -4,7 +4,7 @@ defmodule Spectre.Turn.Handler.Reply do
 
   The value intentionally contains no Spectre state, route, capability effect,
   or awaitable. Spectre remains authoritative for those fields when it builds
-  the final `Spectre.Result` and, at the host boundary, `Spectre.Turn`.
+  the `Spectre.Result` returned by the pre-route pipeline.
   """
 
   @type t :: %__MODULE__{

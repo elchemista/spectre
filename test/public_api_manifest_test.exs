@@ -29,6 +29,16 @@ defmodule SpectrePublicApiManifestTest do
     end)
   end
 
+  test "the root exposes only the AgentServer lifecycle and version" do
+    assert Spectre.__info__(:functions) == [dismiss: 2, summon: 1, summon: 3, version: 0]
+
+    modules = Application.spec(:spectre, :modules)
+
+    for retired <- [Spectre.Instance, Spectre.Run, Spectre.Session, Spectre.Work, Spectre.Vigil] do
+      refute retired in modules
+    end
+  end
+
   test "the documented inference modules agree with the normative manifest" do
     manifest_modules =
       @manifest_path |> File.read!() |> parse_manifest() |> elem(0) |> MapSet.new()
@@ -44,14 +54,6 @@ defmodule SpectrePublicApiManifestTest do
 
     refute MapSet.member?(documented_modules, inspect(Spectre.Inference.IncrementalSanitizer))
     refute MapSet.member?(documented_modules, inspect(Spectre.Inference.Failure))
-  end
-
-  test "internal receipt transport modules stay out of the public surface" do
-    assert {:docs_v1, _, _, _, :hidden, _, _} =
-             Code.fetch_docs(Spectre.Invocation.WorkerReceipt)
-
-    assert {:docs_v1, _, _, _, :hidden, _, _} =
-             Code.fetch_docs(Spectre.Receipt.OutboxEntry)
   end
 
   test "HexDocs excludes internal architecture decision records" do

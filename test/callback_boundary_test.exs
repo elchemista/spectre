@@ -152,127 +152,11 @@ end
 defmodule SpectreCallbackBoundaryTest do
   use ExUnit.Case, async: false
 
-  alias Spectre.Context
-  alias Spectre.Effect
   alias Spectre.Input
   alias Spectre.Input.Pipeline, as: InputPipeline
   alias Spectre.Provider.Failure
-  alias Spectre.Result
-  alias Spectre.State
-  alias SpectreCallbackBoundaryTest.SlowRouter
-
-  @callbacks SpectreCallbackBoundaryTest.Callbacks
   @input_plug SpectreCallbackBoundaryTest.InputPlug
   @agent SpectreCallbackBoundaryTest.Agent
-
-  test "run handlers support both arities and preserve declared errors" do
-    input = Input.new("hello")
-    ctx = context(input, assigns: %{marker: :ctx})
-
-    assert {:ok, %Result{reply_text: "one:hello"}} =
-             Spectre.Runner.run_function(:run_one, input, ctx)
-
-    assert {:ok, %Result{reply_text: "two:hello:ctx"}} =
-             Spectre.Runner.run_function(:run_two, input, ctx)
-
-    assert {:error, :declared_run_error} =
-             Spectre.Runner.run_function(:run_error, input, ctx)
-  end
-
-  test "run handlers sanitize every execution failure and malformed replies" do
-    input = Input.new("private input")
-    ctx = context(input)
-
-    assert_failure(Spectre.Runner.run_function(:run_raise, input, ctx), :run, :exception)
-    assert_failure(Spectre.Runner.run_function(:run_exit, input, ctx), :run, :exit)
-    assert_failure(Spectre.Runner.run_function(:run_throw, input, ctx), :run, :throw)
-    assert_failure(Spectre.Runner.run_function(:run_crash, input, ctx), :run, :crash)
-    assert_failure(Spectre.Runner.run_function(:run_malformed, input, ctx), :run, :invalid_reply)
-  end
-
-  test "a timed-out run worker is terminated, not retried, and the Session recovers" do
-    session = start_supervised!({Spectre.Session, agent: @agent})
-
-    assert {:error, %Failure{provider: :run, kind: :timeout, timeout: 10}} =
-             Spectre.ask(session, "run-timeout", run_timeout: 10, test_pid: self())
-
-    assert_receive {:run_worker, worker}
-    monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, _reason}
-    refute_receive :late_run_result, 300
-    refute_receive {:run_worker, _retried_worker}, 20
-    assert Process.alive?(session)
-
-    assert {:ok, %Result{reply_text: "healthy"}} = Spectre.ask(session, "healthy")
-  end
-
-  test "reply renderers support arities one through three" do
-    input = Input.new("hello")
-    ctx = context(input)
-
-    assert_reply("one:hello", input, ctx, {@callbacks, :render_one})
-    assert_reply("two:prompt:hello", input, ctx, {@callbacks, :render_two})
-    assert_reply("three:prompt:hello", input, ctx, {@callbacks, :render_three})
-  end
-
-  test "reply renderers preserve errors and sanitize failures without retaining private data" do
-    input = Input.new("private input")
-    ctx = context(input)
-
-    assert {:error, :declared_renderer_error} =
-             render(input, ctx, {@callbacks, :render_error})
-
-    assert_failure(render(input, ctx, {@callbacks, :render_raise}), :renderer, :exception)
-    assert_failure(render(input, ctx, {@callbacks, :render_exit}), :renderer, :exit)
-    assert_failure(render(input, ctx, {@callbacks, :render_throw}), :renderer, :throw)
-    assert_failure(render(input, ctx, {@callbacks, :render_crash}), :renderer, :crash)
-
-    assert_failure(
-      render(input, ctx, {@callbacks, :render_malformed}),
-      :renderer,
-      :invalid_reply
-    )
-  end
-
-  test "a timed-out renderer worker is terminated and not retried" do
-    input = Input.new("hello")
-    ctx = context(input, opts: [test_pid: self()])
-
-    assert {:error, %Failure{provider: :renderer, kind: :timeout}} =
-             render(input, ctx, {@callbacks, :render_timeout}, renderer_timeout: 10)
-
-    assert_receive {:renderer_worker, worker}
-    monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, _reason}
-    refute_receive :late_renderer_result, 300
-    refute_receive {:renderer_worker, _retried_worker}, 20
-  end
-
-  test "action hooks support arities zero through three" do
-    for function <- [:hook_zero, :hook_one, :hook_two, :hook_three] do
-      assert :ok = run_hook({@callbacks, function})
-    end
-  end
-
-  test "action hooks aggregate declared errors and sanitize all other failures" do
-    assert {:error, [:declared_hook_error]} = run_hook({@callbacks, :hook_error})
-    assert_hook_failure(:hook_raise, :exception)
-    assert_hook_failure(:hook_exit, :exit)
-    assert_hook_failure(:hook_throw, :throw)
-    assert_hook_failure(:hook_crash, :crash)
-    assert_hook_failure(:hook_malformed, :invalid_reply)
-  end
-
-  test "a timed-out hook worker is terminated and not retried" do
-    assert {:error, [%Failure{provider: :hook, kind: :timeout}]} =
-             run_hook({@callbacks, :hook_timeout}, hook_timeout: 10, test_pid: self())
-
-    assert_receive {:hook_worker, worker}
-    monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, _reason}
-    refute_receive :late_hook_result, 300
-    refute_receive {:hook_worker, _retried_worker}, 20
-  end
 
   test "input plug init and call callbacks use the protected contract" do
     input = Input.new("hello")
@@ -294,51 +178,6 @@ defmodule SpectreCallbackBoundaryTest do
 
       refute inspect(failure) =~ "SENSITIVE"
     end
-  end
-
-  test "input init and call timeouts terminate workers and a Session remains healthy" do
-    assert {:error, %Failure{provider: :input, kind: :timeout}} =
-             InputPipeline.init_specs(
-               [{@input_plug, [init_mode: :timeout, test_pid: self()]}],
-               input_timeout: 10
-             )
-
-    assert_receive {:input_init_worker, init_worker}
-    refute Process.alive?(init_worker)
-
-    session = start_supervised!({Spectre.Session, agent: @agent})
-
-    assert {:error, {@input_plug, %Failure{provider: :input, kind: :timeout}}} =
-             Spectre.ask(session, "healthy",
-               input_pipeline: [{@input_plug, [mode: :timeout, test_pid: self()]}],
-               input_timeout: 10
-             )
-
-    assert_receive {:input_worker, worker}
-    monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, _reason}
-    refute_receive :late_input_result, 300
-    refute_receive {:input_worker, _retried_worker}, 20
-    assert Process.alive?(session)
-    assert {:ok, %Result{reply_text: "healthy"}} = Spectre.ask(session, "healthy")
-  end
-
-  test "a custom router pipeline times out without killing a later healthy turn" do
-    session = start_supervised!({Spectre.Session, agent: @agent})
-
-    assert {:error, %Failure{provider: :router, kind: :timeout}} =
-             Spectre.ask(session, "healthy",
-               pipeline: SlowRouter,
-               router_timeout: 10,
-               test_pid: self()
-             )
-
-    assert_receive {:router_worker, worker}
-    monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, _reason}
-    refute_receive :late_router_result, 300
-    assert Process.alive?(session)
-    assert {:ok, %Result{reply_text: "healthy"}} = Spectre.ask(session, "healthy")
   end
 
   test "monitor callbacks use the same cancellable boundary" do
@@ -365,55 +204,9 @@ defmodule SpectreCallbackBoundaryTest do
     refute_receive {:monitor_worker, _retried_worker}, 20
   end
 
-  defp context(input, opts \\ []) do
-    %Context{
-      agent: @callbacks,
-      input: input,
-      state: %State{},
-      assigns: Keyword.get(opts, :assigns, %{}),
-      opts: Keyword.get(opts, :opts, [])
-    }
-  end
-
-  defp render(input, ctx, renderer, opts \\ []) do
-    Spectre.Runner.reply(:prompt, input, ctx, Keyword.put(opts, :renderer, renderer))
-  end
-
-  defp assert_reply(expected, input, ctx, renderer) do
-    assert {:ok, %Result{reply_text: ^expected}} = render(input, ctx, renderer)
-  end
-
-  defp run_hook(callback, opts \\ []) do
-    hook = %{action: :callback, on: :delivered, run: callback, opts: []}
-
-    effect =
-      %{name: :callback, payload: %{hooks: [hook]}}
-      |> Effect.stage()
-      |> Effect.complete(:delivered)
-
-    input = Input.new("")
-    result = %Result{input: input, state: %State{}, effects: [effect]}
-    ctx = %Context{agent: @agent, input: input, state: %State{}, opts: []}
-
-    Spectre.ActionHooks.run(@agent, :delivered, result, ctx, opts)
-  end
-
-  defp assert_hook_failure(function, kind) do
-    assert {:error, [%Failure{provider: :hook, kind: ^kind} = failure]} =
-             run_hook({@callbacks, function})
-
-    refute inspect(failure) =~ "SENSITIVE"
-  end
-
   defp run_input(input, plug_opts) do
     InputPipeline.run(input, %{agent: @agent, opts: []}, [
       {@input_plug, plug_opts}
     ])
-  end
-
-  defp assert_failure({:error, %Failure{} = failure}, provider, kind) do
-    assert failure.provider == provider
-    assert failure.kind == kind
-    refute inspect(failure) =~ "SENSITIVE"
   end
 end

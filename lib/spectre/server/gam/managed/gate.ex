@@ -2,14 +2,14 @@ defmodule Spectre.Server.GAM.Managed.Gate do
   @moduledoc false
   use GenServer
   alias Spectre.Server.GAM.Managed.Approval
-  alias Spectre.GAM.Canonical.Value
+  alias ExGAM.Canonical.Value
 
   @doc false
-  def prepare_external(server, presentation, approver, deadline, revision, skill),
+  def prepare_external(server, presentation, approver, deadline, revision, activity_mount),
     do:
       GenServer.call(
         server,
-        {:prepare_external, presentation, approver, deadline, revision, skill}
+        {:prepare_external, presentation, approver, deadline, revision, activity_mount}
       )
 
   @doc false
@@ -177,7 +177,7 @@ defmodule Spectre.Server.GAM.Managed.Gate do
   end
 
   def handle_call(
-        {:prepare_external, presentation, approver, deadline, revision, skill},
+        {:prepare_external, presentation, approver, deadline, revision, activity_mount},
         _,
         state
       ) do
@@ -188,7 +188,7 @@ defmodule Spectre.Server.GAM.Managed.Gate do
         approver: approver,
         deadline: deadline,
         revision: revision,
-        skill: if(skill, do: skill.id),
+        activity_mount: if(activity_mount, do: activity_mount.id),
         expires_at: deadline
       }
 
@@ -228,7 +228,7 @@ defmodule Spectre.Server.GAM.Managed.Gate do
           )
           |> Map.put("domain_ref", state.domain_ref)
 
-        Map.merge(show, %{request: request, skill: prepared.skill})
+        Map.merge(show, %{request: request, activity_mount: prepared.activity_mount})
       else
         show
       end
@@ -482,7 +482,7 @@ defmodule Spectre.Server.GAM.Managed.Gate do
 
     case Enum.find(state.proofs, fn {_, proof} -> proof.ref == ref end) do
       {proof, %{response: ^response}} ->
-        {:reply, {:decision, show.skill, ref, decision, proof}, state}
+        {:reply, {:decision, show.activity_mount, ref, decision, proof}, state}
 
       nil ->
         {:reply, {:ok, proof}, updated} =
@@ -495,7 +495,7 @@ defmodule Spectre.Server.GAM.Managed.Gate do
             request: show.request
           })
 
-        {:reply, {:decision, show.skill, ref, decision, proof}, updated}
+        {:reply, {:decision, show.activity_mount, ref, decision, proof}, updated}
 
       _ ->
         {:reply, {:error, :approval_already_decided}, state}

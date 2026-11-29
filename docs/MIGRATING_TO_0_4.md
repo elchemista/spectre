@@ -1,25 +1,61 @@
-# Migrating from 0.3 to 0.4 AgentServer
+# Migrating to Spectre 0.5.0
 
-AgentServer manages GAM automatically. For startup, application callbacks and
-the boundary between application policy and kernel invariants, see
-[Automatic GAM](MANAGED_GAM.md).
+## Upgrade an existing AgentServer
 
-Spectre 0.4 introduces substantial changes to the authoring DSL, runtime
-ownership and installed-tool integration. Follow this guide to move an existing
-0.3 application to the new model. The [installation guide](INSTALLATION.md)
-covers dependencies and source pins.
+The dependency constraint `~> 0.4.1` stays within the 0.4 series. Change it to
+`~> 0.5.0` when your application and companion packages are ready for the new
+API. Pin `{:spectre, "== 0.4.1"}` to keep running that exact release.
 
-If your application already uses a 0.4.0 AgentServer, start with the
-[durable upgrade steps](#upgrade-a-durable-checkpoint) below.
+In 0.5.0, AgentServer owns the conversation. An Activity can be mounted when the
+Agent starts or created on demand with a goal and an execution reference. Port
+these public names in the application and its installed packages.
 
-The goal is to keep 0.3's useful recognition, training and Stack capabilities
-while making execution explicit: **Stack → Agent → Server, with GAM governing
-the host's declared consequences**. The kernel follows the
-[GAM manifesto](https://spectre.guide/en/governed-act-model).
+| In 0.4.1 | In 0.5.0 |
+| --- | --- |
+| `use Spectre.Skill, server: MyApp.Server` | `use Spectre.Activity, server: MyApp.Server` for a process-backed mount. Use `use Spectre.Activity, routes: true` for reusable routes handled in the Root. |
+| `skill Billing, as: :billing` | `activity Billing, as: :billing` on the Agent. Keep its operation restrictions. |
+| `Server.skill_server(root, :billing)` | `Server.activity_server(root, :billing)` for the mounted PID. |
+| `skill_options:`, `ctx.skill`, `{:skill, key}` | `activity_mount_options:`, `ctx.activity_mount`, `{:activity_mount, key}`. Update scoped route keys and any patterns in callbacks. |
+| `Server.input(root, text, skill: :billing)` | `Server.input(root, text, activity: :billing)`. For a specific wait include `pending: {id, revision}`. |
+| `handle_skill/3` and skill consumer events | `handle_activity(identity, event, ctx)` and `{Spectre.Server, root, {:activity, identity, event}}`. Match `identity.key` for a mount and `identity.ref` for one execution. Mounted responses appear as `{:output, event}`. |
+| Built-in Morph or Instance/Run/Work/Vigil | Move conversational state into Server callbacks. Implement independently running work as Activities. Keep the previous dependency lock for applications that need the retired runtimes. |
+
+An existing on-demand Activity can keep its `handle_start/2` implementation.
+To opt in to human-directed recovery, start it with `restartable: true`, report
+`{:failed, reason}` in `handle_activity/3` and call `restart_activity(ctx, ref)`
+when a retry is requested. Storage integrations use `Spectre.Server.Store` and
+the `Spectre.GAM.History`, `Spectre.GAM.Projection` and `Spectre.GAM.Value`
+facades. [Activity lifecycle](ACTIVITY_MOUNTS.md#lifecycle-and-recovery) ·
+[Storage configuration](DOMAIN_STORAGE.md).
+
+### Opening existing data
+
+Stop the previous writer and try the upgrade against a copy. A compatible
+Root checkpoint still goes through the normal application fingerprint check.
+A reviewed `checkpoint_migrator:` handles compatible application changes.
+GAM historical reads and resuming a pending operation are separate operations.
+
+| Data encountered | Result in 0.5.0 |
+| --- | --- |
+| A current mount checkpoint exists | Spectre loads the current key first and checks the checkpoint normally. |
+| Only the 0.4.1 checkpoint exists for that mount | Startup reports `:incompatible_0_4_1_mount_checkpoint` and preserves the saved data. |
+| Recovery encounters an incompatible mounted GAM journal entry | `:incompatible_0_4_1_mount_journal` |
+| Execution encounters an incompatible frozen mount context | `:incompatible_0_4_1_mount_execution` |
+
+For an incompatible mount, keep the original store and dependency lock. Use the
+0.4.1 pin above to continue running that application. Start a fresh 0.5.0 session
+under a new storage identity. Reading canonical history alone
+never authorizes repeating an effect. [Root checkpoint migration](#upgrade-a-durable-checkpoint).
+
+## Port a legacy application
+
+For projects moving from 0.3, Spectre separates the Stack, Agent and Server. GAM governs the
+consequences declared by the host. The following steps cover route recognition,
+conversation ownership, asynchronous work and stores. [Automatic GAM](MANAGED_GAM.md).
 
 ## What changes
 
-| 0.3 application pattern | 0.4 AgentServer pattern |
+| 0.3 application pattern | 0.5.0 AgentServer pattern |
 | --- | --- |
 | Agent DSL mixes route selection and route-body execution | Agent declares routes; Server implements `handle_flow({flow, intent}, input, ctx)` |
 | `Instance` owns the legacy conversational lifecycle | `Spectre.Server.Runtime` owns Server context, workers, continuations and pending intentions |
@@ -32,9 +68,7 @@ the host's declared consequences**. The kernel follows the
 | Direct package or legacy planner integration | Declare scoped tools with `Spectre.Integration`. Use package descriptor helpers where the package supplies them. |
 | Instance checkpoint/Run continuation | Server checkpoint + command outbox and GAM journal; no automatic format conversion |
 
-These are authoring changes, not a claim that all older modules were removed.
-Existing Instance/Run APIs remain for compatibility. An application still using
-them has not automatically moved to the Server/GAM loop.
+The current source removes the Instance and Run execution APIs. Port each caller before updating its Spectre dependency. Keep legacy checkpoints with the release that wrote them until the application has migrated its data.
 
 ## What remains
 
@@ -154,7 +188,7 @@ to the supervised runtime name when installed operations require resources.
 For explicit model AL interpretation, call `kinetic(ctx, response, ...)` from
 `handle_result` after generation. Alternatively use `planning: true` and its
 planner continuation; do not run both paths for the same response. See
-[Stack tools](STACK_TOOLS.md) and each satellite's 0.4 migration guide.
+[Stack tools](STACK_TOOLS.md) and each companion package's migration guide.
 
 ## 5. Migrate consent and recovery deliberately
 
@@ -171,11 +205,13 @@ in-flight external effects, and start the Server with deliberately translated
 application state. Never translate an old pending policy into approved GAM
 Evidence simply because the UI once showed a confirmation.
 
-Server snapshots pin application/tool compatibility fingerprints. Updating a
-Stack descriptor or adapter can require an explicit checkpoint migrator; do not
-remove fingerprints to force replay. Unsafe/nonrepeatable work with unknown
-results stays unknown until reconciled. For Ledger format/recovery constraints,
-read the companion branch's ServerStore documentation.
+Server snapshots pin application and tool compatibility fingerprints. Changing
+an installed package's Spectre requirement changes its binding identity, even
+if its implementation stays the same. After an explicit checkpoint migration,
+safe cognitive requests against a changed binding complete with
+`:tool_contract_changed`. Governed and nonrepeatable work with an uncertain
+outcome stays subject to reconciliation. Keep the original fingerprints and see
+the companion branch's ServerStore documentation for Ledger recovery.
 
 Custom databases can now implement the single `Spectre.Server.Store` behaviour
 with `ledger_*` and optional `projection_*` groups, selected through
@@ -203,27 +239,27 @@ credentials or the host's production authorization policy.
 The [old tutorial](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/GETTING_STARTED_0_3.md) and
 [old architecture](https://github.com/elchemista/spectre/blob/0.4.0/docs/legacy/ARCHITECTURE_0_3.md) remain available for comparison.
 
-## Skills
+## Mounted Activities
 
-Add `server:` to reusable Skill declarations and move route bodies into that
+Add `server:` to reusable Activity declarations and move route bodies into that
 Server's `handle_flow` callbacks. Mount with `governed:` operation references
 (or existing logical `bind:` targets). Configure the root AgentServer's allowed
 GAM operations once; Spectre automatically passes its existing Domain and
-execution boundary to every Skill and records invocation provenance. Do not
+execution boundary to every Activity and records invocation provenance. Do not
 create another Domain, copy the authority ledger or extend ingress manually.
 
 Each child has its own GenServer, assigns, workers, streams, pending intentions
 and checkpoint key. They can work concurrently under the same GAM laws. Address
-text replies with `skill:`; UI decisions use the originating mount and exact
-presentation through `Server.decide/4`. Approval in one Skill does not authorize
+text replies with `activity_mount:`; UI decisions use the originating mount and exact
+presentation through `Server.decide/4`. Approval in one Activity does not authorize
 another. Timers record lifecycle changes in the shared ledger without erasing
-Duties. Legacy Instance Skill snapshots are not automatically converted. See
-[the full Skill example and ownership table](SKILLS.md).
+Duties. Legacy Instance Activity snapshots are not automatically converted. See
+[the full Activity example and ownership table](ACTIVITY_MOUNTS.md).
 
 ## Upgrade a durable checkpoint
 
-The AgentServer checkpoint format is supported. Recompiling the AgentServer
-with 0.4.1 can change its definition fingerprint. For durable deployments,
+A compatible Root checkpoint can still carry a different definition fingerprint
+after recompilation. For durable deployments,
 drain work, back up and rehearse recovery against a copy of the old store.
 
 1. Preserve the Agent identity, storage namespace, authority configuration and
@@ -274,5 +310,4 @@ Governed proposals from new Activities use the same Domain.
 default. This prevents an approximate cache/classifier hit from replacing a
 command such as “mappa memoria”. Route `strength:`/`regex_strength:` declarations
 can explicitly weaken a rule; `router regex_strength: :weak` keeps the old
-normal-rule precedence for the new Server. The legacy 0.3 routing entry point
-keeps its previous defaults.
+normal-rule precedence for the Server.

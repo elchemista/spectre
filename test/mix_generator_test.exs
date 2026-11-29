@@ -6,7 +6,6 @@ defmodule SpectreMixGeneratorTest do
   @generators [
     {Mix.Tasks.Spectre.Gen.Agent, "SpectreGenerated.Agent", []},
     {Mix.Tasks.Spectre.Gen.Installable, "SpectreGenerated.Installable", []},
-    {Mix.Tasks.Spectre.Gen.CheckpointStore, "SpectreGenerated.CheckpointStore", []},
     {Mix.Tasks.Spectre.Gen.Agent, "SpectreGenerated.SupportAgent", ["--server"]}
   ]
 

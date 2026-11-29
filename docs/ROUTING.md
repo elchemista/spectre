@@ -230,7 +230,7 @@ end
 
 Interrupt rules are prioritized, then current-flow/current-scope rules, then
 remaining routes. Current flow prioritization does not hide other topics.
-Nested flows and mounted Skills keep their complete callback path and scope.
+Nested flows and mounted Activities keep their complete callback path and scope.
 Label-only providers exclude ambiguous duplicate labels; native adapters can
 identify rules by scoped refs. No provider can create an undeclared handler.
 
@@ -390,11 +390,73 @@ and metadata as application data when logging. Test deterministic fixtures with
 `Spectre.Router.Adapter.Conformance.run(adapter, request)`; see the
 [native adapter reference](https://github.com/elchemista/spectre/blob/109684e/docs/legacy/ROUTING_0_3.md#native-router-adapters).
 
+### Implement a decision graph in your application
+
+Suppose the parcel desk wants to try a decision graph alongside its existing
+regex for `status`. Write the questions and edges in ordinary Elixir. In this
+acyclic example each question has two successors. Following them produces a leaf
+such as `:damage_case`. Spectre supplies the Adapter contract and the visible
+rules. The application supplies the graph and its traversal.
+
+```elixir
+defmodule ParcelSupport.Triage do
+  use Spectre.Router.Adapter, id: :triage, strength: :strong
+
+  @questions %{
+    parcel: {"parcel", :damaged, :unknown},
+    damaged: {"damaged", :damage_case, :late},
+    late: {"late", :delivery_case, :unknown}
+  }
+
+  @impl true
+  def evaluate(%{text: text, rules: rules}) do
+    leaf = walk(:parcel, String.downcase(text))
+
+    case Enum.find(rules, &(&1.label == leaf)) do
+      nil -> :skip
+      rule -> {:ok, result(rule, 1.0)}
+    end
+  end
+
+  defp walk(node, text) do
+    case Map.fetch(@questions, node) do
+      {:ok, {word, yes, no}} ->
+        next = if String.contains?(text, word), do: yes, else: no
+        walk(next, text)
+
+      :error ->
+        node
+    end
+  end
+end
+```
+
+Wire the adapter into the Agent. The two `triage: true` declarations make
+those routes visible to it.
+
+```elixir
+router(strategies: [:regex, ParcelSupport.Triage])
+
+flow :support do
+  on(:status, regex: ~r/^status$/i)
+  on(:damage_case, triage: true)
+  on(:delivery_case, triage: true)
+end
+```
+
+“My parcel is late” visits `:parcel → :damaged → :late → :delivery_case`.
+The adapter returns evidence for that route. The arbitrator selects the route
+and the Server starts work in `handle_flow/3`. For “status” the graph has no
+matching leaf and the regex supplies the evidence. To change how conflicting
+scores are resolved, implement the `decide/2` callback of `Spectre.Router.Arbitrator`. To change
+the stages that collect evidence, implement the `call/2` callback of `Spectre.Router.Plug` and
+configure a pipeline. All three extensions leave the Activity implementation
+intact. [Run the parcel example](EXAMPLES.md#two-parcel-cases-in-one-conversation).
+
 ### Router plugs and custom pipelines
 
 A plug implements `Spectre.Router.Plug`: `init(keyword)` returns its state;
-`call(context, state)` returns `{:cont, context}`, `{:halt, context}`,
-`{:inference, prepared}` or `{:error, reason}`. Plugs work with the full router
+`call(context, state)` returns `{:cont, context}`, `{:halt, context}` or `{:error, reason}`. Plugs work with the full router
 context and are trusted application code. Use a native adapter for the narrower
 read-only evidence contract.
 
@@ -416,8 +478,7 @@ router pipeline: MyApp.SupportPipeline
 ```
 
 An explicit `pipeline:` owns the complete ordering; generated stages are not
-appended. It accepts a pipeline module with `call/1` returning `{:ok, context}`,
-`{:inference, prepared}` or `{:error, reason}`, or a list of plug modules and
+appended. It accepts a pipeline module with `call/1` returning `{:ok, context}` or `{:error, reason}`, or a list of plug modules and
 `{module, opts}` specs. Include the arbitration/terminalization stages you need.
 For a native adapter in a custom pipeline, register it with `strategies:` and
 call `Spectre.Router.Adapter.run(context, :commands)` from a plug.
@@ -434,7 +495,7 @@ Return `{:ok, route}`, `{:llm, arbitration}`, `{:clarify, text}` or
 arbitration.labels)` to convert a chosen candidate. The same arbitrator runs
 again after LLM evidence is added, so it must handle that second decision and
 empty candidate lists. The [detailed arbitration reference](https://github.com/elchemista/spectre/blob/109684e/docs/legacy/ROUTING_0_3.md#custom-arbitrator)
-contains further examples; its older handler bodies use the compatibility runtime.
+contains further examples; its older handler bodies require the historical runtime.
 
 ## Evaluate without running a handler
 

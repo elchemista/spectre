@@ -16,19 +16,13 @@ defmodule SpectreDoctorTelemetryCoverageTest.InvalidManifestAgent do
   end
 end
 
-defmodule SpectreDoctorTelemetryCoverageTest.LoadOnlyStore do
-  @moduledoc false
-
-  def load(_ref, _opts), do: raise("private checkpoint must not be loaded")
-end
-
 defmodule SpectreDoctorTelemetryCoverageTest.Package do
   @moduledoc false
 
   use Spectre.Stack.Installable,
     id: :doctor_telemetry_package,
     version: "1.0.0",
-    spectre: ">= 0.3.0 and < 0.5.0",
+    spectre: ">= 0.3.0 and < 0.6.0",
     provides: [{:contract, :doctor_telemetry_probe}]
 end
 
@@ -47,11 +41,7 @@ defmodule SpectreDoctorTelemetryCoverageTest do
   alias Mix.Tasks.Spectre.Doctor, as: DoctorTask
   alias Spectre.Doctor
   alias Spectre.Doctor.Report
-  alias Spectre.Instance.State, as: InstanceState
-  alias Spectre.Instance.Telemetry, as: InstanceTelemetry
-
   @missing_agent SpectreDoctorTelemetryCoverageTest.MissingAgent
-  @missing_store SpectreDoctorTelemetryCoverageTest.MissingStore
 
   setup do
     shell = Mix.shell()
@@ -106,51 +96,6 @@ defmodule SpectreDoctorTelemetryCoverageTest do
 
     assert {:ok, empty_packages} = Doctor.run(packages: [])
     assert_check(empty_packages, "packages.compatibility", :error, :packages_empty)
-  end
-
-  test "Doctor validates checkpoint adapter shape and callbacks without invoking them" do
-    assert {:ok, invalid_config} = Doctor.run(checkpoint_store: 42)
-
-    assert_check(
-      invalid_config,
-      "checkpoint_store.config",
-      :error,
-      :checkpoint_store_config_invalid
-    )
-
-    assert {:ok, invalid_options} =
-             Doctor.run(
-               checkpoint_store:
-                 {SpectreDoctorTelemetryCoverageTest.LoadOnlyStore, [:not_a_keyword]}
-             )
-
-    assert_check(
-      invalid_options,
-      "checkpoint_store.config",
-      :error,
-      :checkpoint_store_options_invalid
-    )
-
-    assert {:ok, unavailable} = Doctor.run(checkpoint_store: @missing_store)
-
-    assert_check(
-      unavailable,
-      "checkpoint_store.config",
-      :error,
-      :checkpoint_store_not_loaded
-    )
-
-    assert {:ok, missing_cas} =
-             Doctor.run(checkpoint_store: SpectreDoctorTelemetryCoverageTest.LoadOnlyStore)
-
-    assert_check(
-      missing_cas,
-      "checkpoint_store.config",
-      :error,
-      :checkpoint_store_cas_missing
-    )
-
-    refute Report.format(missing_cas, :json) =~ "private checkpoint"
   end
 
   test "Report text and maps recursively redact unsafe keys and values" do
@@ -236,39 +181,6 @@ defmodule SpectreDoctorTelemetryCoverageTest do
     assert_raise Mix.Error, ~r/\[spectre_doctor_invalid_agent\]/, fn ->
       DoctorTask.run(["--agent", fresh_alias])
     end
-  end
-
-  test "Instance telemetry emits only opaque identity and stable reason classes" do
-    test_pid = self()
-
-    handler = fn event, measurements, metadata ->
-      send(test_pid, {:instance_coverage_telemetry, event, measurements, metadata})
-    end
-
-    data = %InstanceState{
-      agent: __MODULE__,
-      ref: nil,
-      generation: "generation-coverage",
-      base_opts: [telemetry_handler: handler]
-    }
-
-    assert :ok = InstanceTelemetry.emit(:coverage, data, %{count: 1})
-
-    assert_receive {:instance_coverage_telemetry, [:spectre, :instance, :coverage], %{count: 1},
-                    metadata}
-
-    assert metadata == %{
-             agent: __MODULE__,
-             instance_id: "unavailable",
-             generation: "generation-coverage"
-           }
-
-    assert InstanceTelemetry.id_digest(self()) == "unavailable"
-    assert InstanceTelemetry.reason_class(%{kind: :timeout}) == :timeout
-    assert InstanceTelemetry.reason_class({:adapter_failed, "private-reason"}) == :adapter_failed
-    assert InstanceTelemetry.reason_class({123, "private-reason"}) == :error
-    assert InstanceTelemetry.reason_class(:closed) == :closed
-    assert InstanceTelemetry.reason_class(%{kind: "private-kind"}) == :error
   end
 
   defp assert_check(report, id, status, code) do

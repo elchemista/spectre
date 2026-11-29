@@ -116,62 +116,6 @@ defmodule SpectreOperationDefinitionContractTest.RaisingRegistryAgent do
   def __spectre_config__, do: raise("registry failed")
 end
 
-defmodule SpectreOperationDefinitionContractTest.Work do
-  @moduledoc false
-
-  use Spectre.Work, id: :definition_work, version: 1, imports: [:configured_shared]
-
-  operation(:keyword_operation,
-    executor: {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    input: :map
-  )
-
-  operation(
-    :explicit_operation,
-    {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    output: :map
-  )
-
-  uses_operation(:shared)
-
-  @impl true
-  def init(input, _context), do: {:ok, input}
-
-  @impl true
-  def next(_state, _context), do: complete(:done)
-
-  @impl true
-  def apply_result(state, _request, _result, _context), do: {:ok, state}
-
-  @impl true
-  def complete(_state, _context), do: complete(:done)
-end
-
-defmodule SpectreOperationDefinitionContractTest.Vigil do
-  @moduledoc false
-
-  use Spectre.Vigil, id: :definition_vigil, version: 1, imports: [:configured_shared]
-
-  operation(:keyword_observation,
-    executor: {SpectreOperationDefinitionContractTest.Callbacks, :execute}
-  )
-
-  operation(:explicit_observation, {SpectreOperationDefinitionContractTest.Callbacks, :execute},
-    output: :map
-  )
-
-  uses_operation(:shared)
-
-  @impl true
-  def init(input, _context), do: {:ok, input}
-
-  @impl true
-  def next(_state, context), do: wait_for(5, context)
-
-  @impl true
-  def apply_result(state, _request, _result, _context), do: {:ok, state}
-end
-
 defmodule SpectreOperationDefinitionContractTest do
   use ExUnit.Case, async: true
 
@@ -506,42 +450,77 @@ defmodule SpectreOperationDefinitionContractTest do
              )
   end
 
-  test "Work and Vigil expose every declaration and helper form" do
-    work = SpectreOperationDefinitionContractTest.Work.__spectre_loop_definition__()
-    vigil = SpectreOperationDefinitionContractTest.Vigil.__spectre_loop_definition__()
+  defmodule Predicates do
+    def __spectre_config__ do
+      [
+        operations: [
+          [id: :ready, executor: {__MODULE__, :ready?}, output: :boolean],
+          [id: :copy, executor: {__MODULE__, :ambiguous?}, output: :boolean],
+          [id: :original, executor: {__MODULE__, :ambiguous?}, output: :boolean],
+          [id: :classify, kind: :cognitive, executor: :inference, domain: [:accept, :reject]]
+        ]
+      ]
+    end
 
-    assert Map.keys(work.operations) |> Enum.sort() == [:explicit_operation, :keyword_operation]
-    assert work.imports == [:shared, :configured_shared]
+    def ready?(value), do: value == :ready
+    def ambiguous?(value), do: value == :ambiguous
+  end
 
-    assert Map.keys(vigil.operations) |> Enum.sort() == [
-             :explicit_observation,
-             :keyword_observation
-           ]
+  test "build manifests collect operation modules and resolve only uniquely registered predicates" do
+    assert {:ok, [Predicates]} = Registry.code_modules(Predicates)
+    assert {:error, {:operation_agent_not_loaded, nil}} = Registry.code_modules(nil)
+    assert {:ok, :ready} = Registry.predicate_id_for_executor(Predicates, {Predicates, :ready?})
 
-    assert vigil.imports == [:shared, :configured_shared]
+    assert {:error, {:ambiguous_prompt_predicate, ids}} =
+             Registry.predicate_id_for_executor(Predicates, {Predicates, :ambiguous?})
 
-    assert {:run, %{operation: :one}} = Spectre.Work.run(:one, %{})
-    assert {:wait, %{kind: :external}} = Spectre.Work.wait(:external)
-    assert {:blocked, :approval} = Spectre.Work.blocked(:approval)
-    assert {:complete, :done} = Spectre.Work.complete(:done)
-    assert {:error, :failed} = Spectre.Work.fail(:failed)
+    assert Enum.sort(ids) == [:copy, :original]
 
-    assert {:run, %{operation: :observe}} = Spectre.Vigil.observe(:observe, %{})
-    assert {:wait, %{kind: :external}} = Spectre.Vigil.wait(:external)
-    assert {:wait, %{kind: :timer, due_at: 15}} = Spectre.Vigil.wait_for(5, %{now: 10})
-    assert {:complete, :done} = Spectre.Vigil.complete(:done)
-    assert {:error, :failed} = Spectre.Vigil.fail(:failed)
+    assert {:error, {:prompt_predicate_not_registered, Predicates, :missing}} =
+             Registry.predicate_id_for_executor(Predicates, {Predicates, :missing})
 
-    assert :continue = SpectreOperationDefinitionContractTest.Vigil.complete(%{}, %{})
+    assert {:error, {:invalid_prompt_predicate_executor, :invalid}} =
+             Registry.predicate_id_for_executor(Predicates, :invalid)
 
-    assert {:error, :vigil_updates_not_supported} =
-             SpectreOperationDefinitionContractTest.Vigil.apply_update(%{}, %{}, %{}, %{})
+    assert {:error, {:operation_not_registered, :ready}} = Registry.resolve_spec(%{}, :ready)
+  end
 
-    assert {:ok, %{kept: true}} =
-             SpectreOperationDefinitionContractTest.Vigil.handle_trigger(
-               %{kept: true},
-               :ignored,
-               %{}
-             )
+  defmodule TypedController do
+    def __spectre_loop_definition__ do
+      Definition.new(
+        id: :order,
+        kind: :directive,
+        update_fields: ["notes"],
+        operations: %{ready: [executor: {Predicates, :ready?}, output: :boolean]}
+      )
+    end
+  end
+
+  test "controllers reload typed declarations and validate edited operation catalogs" do
+    assert {:ok, definition} = Definition.load(TypedController)
+    assert definition.operations.ready.id == :ready
+    assert definition.update_fields == ["notes"]
+    assert Definition.new(definition) == definition
+
+    assert Definition.new(%{
+             id: :copy,
+             kind: :directive,
+             operations: %{ready: definition.operations.ready}
+           }).operations == definition.operations
+
+    assert {:error, :invalid_loop_definition_imports} =
+             Definition.validate(%{definition | imports: :all})
+
+    assert {:error, :invalid_loop_definition_update_fields} =
+             Definition.validate(%{definition | update_fields: %{}})
+
+    assert {:error, :invalid_loop_definition_start_capabilities} =
+             Definition.validate(%{definition | can_start: %{}})
+
+    assert {:error, {:invalid_operation_kind, :missing}} =
+             Definition.validate(%{
+               definition
+               | operations: %{ready: %{definition.operations.ready | kind: :missing}}
+             })
   end
 end

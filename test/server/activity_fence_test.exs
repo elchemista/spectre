@@ -1,7 +1,7 @@
 defmodule Spectre.Server.ActivityFenceTest do
   use ExUnit.Case, async: false
 
-  alias Spectre.GAM.Ledger.Store, as: Ledger
+  alias ExGAM.Ledger.Store, as: Ledger
   alias Spectre.Server.Activities
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Store.Port, as: Store
@@ -17,7 +17,7 @@ defmodule Spectre.Server.ActivityFenceTest do
   end
 
   defmodule Package do
-    use Spectre.Stack.Installable, id: :activity_fence_test, version: "0.1.0", spectre: "~> 0.4.0"
+    use Spectre.Stack.Installable, id: :activity_fence_test, version: "0.1.0", spectre: "~> 0.5.0"
 
     @impl true
     def effects(_) do
@@ -371,6 +371,17 @@ defmodule Spectre.Server.ActivityFenceTest do
 
     assert_receive {:signal, 1, :nudge}
     refute_received {:signal, _, {:revise, :new_work}}
+  end
+
+  test "a stopped managed owner cannot fence an activity or close its presentation" do
+    {owner, control, _opts} = start_managed(:memory, nil)
+    Spectre.Test.Processes.stop(owner)
+
+    assert {:error, :activity_fence_unavailable} =
+             Managed.register_activity(owner, control, "stopped-activity")
+
+    assert {:error, :activity_gate_unavailable} =
+             Managed.close_activity_show(owner, control, "stopped-presentation")
   end
 
   test "missing, unavailable or corrupt fence records cannot authorize an effect" do

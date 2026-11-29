@@ -5,12 +5,9 @@ defmodule Mix.Tasks.Spectre.Classifier.Dataset do
   Dataset rows must provide `text` and `label`/`intent`. The export keeps only
   labels that exist on the agent's route and policy declarations:
 
-      on :GREETING, regex: ~r/^hi$/i do
-        reply :greeting
-      end
-
-      on :SPAM, via: [:classifier] do
-        reply :spam
+      flow :inbox do
+        on :GREETING, regex: ~r/^hi$/i
+        on :SPAM, match_with: [:local_classifier]
       end
 
   ## Usage

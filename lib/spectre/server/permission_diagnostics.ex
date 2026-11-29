@@ -14,8 +14,8 @@ defmodule Spectre.Server.PermissionDiagnostics do
     Code.ensure_loaded!(agent)
 
     mounts =
-      if function_exported?(agent, :__spectre_skills__, 0),
-        do: agent.__spectre_skills__(),
+      if function_exported?(agent, :__spectre_activity_mounts__, 0),
+        do: agent.__spectre_activity_mounts__(),
         else: []
 
     Enum.flat_map(mounts, fn mount ->
@@ -41,7 +41,7 @@ defmodule Spectre.Server.PermissionDiagnostics do
     strict = Keyword.get(opts, :strict_permissions, false)
     unless is_boolean(strict), do: raise(ArgumentError, "strict_permissions must be boolean")
 
-    if strict and is_list(Keyword.get(opts, :gam)) and not Keyword.has_key?(opts, :skill) do
+    if strict and is_list(Keyword.get(opts, :gam)) and not Keyword.has_key?(opts, :activity_mount) do
       operations = Keyword.get(opts[:gam], :operations, %{})
 
       validate_operations!(agent, operations)
@@ -56,7 +56,7 @@ defmodule Spectre.Server.PermissionDiagnostics do
         :ok
 
       issues ->
-        raise ArgumentError, "incompatible Skill operation permissions: #{inspect(issues)}"
+        raise ArgumentError, "incompatible Activity operation permissions: #{inspect(issues)}"
     end
   end
 

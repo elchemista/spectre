@@ -1,10 +1,7 @@
 defmodule Spectre.Subject do
   @moduledoc """
-  Canonical person or entity identity owned by an Agent Instance.
-
-  A Subject is deliberately distinct from a channel sender, chat, phone
-  number, or conversation id. External identities reach a Subject only through
-  explicit `Spectre.SubjectLink` records.
+  Canonical subject used to address an AgentServer. The application maps
+  authenticated channel identities to the subject.
   """
 
   alias Spectre.Run.Value
@@ -31,7 +28,7 @@ defmodule Spectre.Subject do
   end
 
   @doc """
-  Returns an opaque key for Instance and Subject Registry indexes.
+  Returns an opaque key for the AgentServer registry.
   """
   @spec key(t()) :: String.t()
   def key(%__MODULE__{} = subject) do

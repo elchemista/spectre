@@ -4,7 +4,7 @@ defmodule Spectre.Server.Runtime do
 
   Applications start through `Spectre.Server.start_link/1`, which owns the
   automatic GAM configuration boundary. Direct runtime construction exists for
-  supervised Skill wiring and isolated protocol tests, not application setup.
+  supervised Activity wiring and isolated protocol tests, not application setup.
 
   Application callbacks run in this process. Routing, cognitive services,
   actor calls and the internal GAM adapter run in monitored workers. Each result
@@ -30,7 +30,7 @@ defmodule Spectre.Server.Runtime do
     PendingLifecycle,
     Reset,
     Session,
-    Skills,
+    ActivityMounts,
     Tool
   }
 
@@ -72,15 +72,27 @@ defmodule Spectre.Server.Runtime do
 
   def init(opts) do
     Process.flag(:trap_exit, true)
+    Spectre.Server.Registry.register_identity(opts)
 
     state =
       opts
-      |> Skills.refresh_checkpoint()
+      |> ActivityMounts.refresh_checkpoint()
       |> initial_state()
       |> Checkpoint.load()
       |> Tool.validate_persisted!()
 
-    if state.activity, do: {:ok, state}, else: init_root(state)
+    cond do
+      state.activity && state.opts[:activity_mount] ->
+        send(self(), {__MODULE__, state.control, :recover})
+        register_activity_mount(state)
+        init_application(state)
+
+      state.activity ->
+        {:ok, state}
+
+      true ->
+        init_root(state)
+    end
   catch
     {:managed_gam_start_failed, reason} -> {:stop, reason}
   end
@@ -89,34 +101,37 @@ defmodule Spectre.Server.Runtime do
     send(self(), {__MODULE__, state.control, :recover})
     state = ActivityBinding.connect(state, :existing)
 
-    case start_skills(state) do
+    case start_activity_mounts(state) do
       {:ok, state} ->
-        register_skill(state)
+        register_activity_mount(state)
         init_application(state)
 
       {:error, reason} ->
-        {:stop, {:skills_start_failed, reason}}
+        {:stop, {:activity_mounts_start_failed, reason}}
     end
   end
 
-  @spec start_skills(map()) :: {:ok, map()} | {:error, term()}
-  defp start_skills(state) do
-    if Keyword.has_key?(state.opts, :skill) or Skills.mounts(state.agent) == [] do
+  @spec start_activity_mounts(map()) :: {:ok, map()} | {:error, term()}
+  defp start_activity_mounts(state) do
+    if Keyword.has_key?(state.opts, :activity_mount) or ActivityMounts.mounts(state.agent) == [] do
       {:ok, state}
     else
       with {:ok, gam} <- Spectre.Server.GAM.pin_domain(state.gam, service_context(state, nil)),
-           state = %{state | gam: gam},
-           {:ok, supervisor} <- Skills.start_link(state) do
-        {:ok, %{state | skill_supervisor: supervisor}}
+           state = ActivityBinding.connect(%{state | gam: gam}, :start),
+           {:ok, supervisor} <- ActivityMounts.start_link(state) do
+        {:ok, %{state | activity_mount_supervisor: supervisor}}
       end
     end
   end
 
-  @spec register_skill(map()) :: :ok
-  defp register_skill(state) do
-    case Keyword.get(state.opts, :skill_parent) do
+  @spec register_activity_mount(map()) :: :ok
+  defp register_activity_mount(state) do
+    case Keyword.get(state.opts, :activity_mount_parent) do
       {parent, token} ->
-        send(parent, {__MODULE__, token, :skill_started, state.opts[:skill].id, self()})
+        send(
+          parent,
+          {__MODULE__, token, :activity_mount_started, state.opts[:activity_mount].id, self()}
+        )
 
       nil ->
         :ok
@@ -253,8 +268,8 @@ defmodule Spectre.Server.Runtime do
     do: state
 
   defp rebind_checkpoint(state, %{previous_domain: previous} = recovery) do
-    Enum.each(state.skill_current, fn {_skill, pid} ->
-      send(pid, {__MODULE__, :skill_storage_recovered, self(), state.control, recovery})
+    Enum.each(state.activity_mount_current, fn {_activity_mount, pid} ->
+      send(pid, {__MODULE__, :activity_mount_storage_recovered, self(), state.control, recovery})
     end)
 
     pending =
@@ -299,9 +314,9 @@ defmodule Spectre.Server.Runtime do
         _ -> []
       end
 
-    case Spectre.GAM.Domain.Recovery.Policy.normalize(config[:recovery_policy]) do
+    case ExGAM.Domain.Recovery.Policy.normalize(config[:recovery_policy]) do
       {:ok, policy} ->
-        Spectre.GAM.Domain.Recovery.Policy.recover(
+        ExGAM.Domain.Recovery.Policy.recover(
           policy,
           %{domain_ref: config[:domain], phase: phase, reason: reason, last_verified: nil},
           Keyword.get(config, :recovery_timeout, 5_000)
@@ -324,7 +339,7 @@ defmodule Spectre.Server.Runtime do
     with {owner, previous} <- state.opts[:checkpoint_domain],
          {:ok, domain, checkpoint} <- Managed.checkpoint_binding(owner),
          true <- domain != previous do
-      checkpoint = skill_checkpoint(state.opts[:skill], checkpoint)
+      checkpoint = activity_mount_checkpoint(state.opts[:activity_mount], checkpoint)
       {:ok, %{previous_domain: previous, domain: domain, checkpoint: checkpoint}}
     else
       _ -> :unchanged
@@ -333,8 +348,10 @@ defmodule Spectre.Server.Runtime do
     :exit, _ -> :unchanged
   end
 
-  defp skill_checkpoint(nil, checkpoint), do: checkpoint
-  defp skill_checkpoint(skill, checkpoint), do: Skills.checkpoint(checkpoint, skill.id)
+  defp activity_mount_checkpoint(nil, checkpoint), do: checkpoint
+
+  defp activity_mount_checkpoint(activity_mount, checkpoint),
+    do: ActivityMounts.checkpoint(checkpoint, activity_mount.id)
 
   defp checkpoint_unavailable(state, reason) do
     if state.managed_owner && storage_decision(state, :runtime, {:checkpoint, reason}) == :memory do
@@ -369,10 +386,11 @@ defmodule Spectre.Server.Runtime do
       services: Map.new(Keyword.get(opts, :services, [])),
       consumer: Keyword.get(opts, :consumer),
       gam: Keyword.get(opts, :gam),
-      skill_supervisor: nil,
-      skill_pids: %{},
-      skill_current: %{},
-      skill_pid_order: [],
+      activity_mount_supervisor: nil,
+      activity_mount_pids: %{},
+      activity_mount_monitors: %{},
+      activity_mount_current: %{},
+      activity_mount_pid_order: [],
       workers: %{},
       pending: %{},
       pending_timers: %{},
@@ -497,17 +515,18 @@ defmodule Spectre.Server.Runtime do
     do: request_activity_control(state, caller, target, :cancel, opts)
 
   def handle_call({__MODULE__, :freeze_reset, control}, _from, state) do
-    with {_parent, ^control} <- state.opts[:skill_parent],
+    with {_parent, ^control} <- state.opts[:activity_mount_parent],
          nil <- state.reset_request,
          :ok <- Reset.available(state, &governed?/1) do
-      {:reply, :ok, %{state | reset_request: %{kind: :skill, control: control, deferred: []}}}
+      {:reply, :ok,
+       %{state | reset_request: %{kind: :activity_mount, control: control, deferred: []}}}
     else
       _ -> {:reply, {:error, :reset_busy}, state}
     end
   end
 
   def handle_call({__MODULE__, :reset, opts}, {caller, _} = from, state) do
-    with false <- Keyword.has_key?(state.opts, :skill),
+    with false <- Keyword.has_key?(state.opts, :activity_mount),
          true <- caller == state.consumer,
          nil <- state.reset_request,
          {:ok, opts} <- Reset.options(opts),
@@ -547,7 +566,7 @@ defmodule Spectre.Server.Runtime do
 
   def handle_call({__MODULE__, :gam_inspect, opts}, {caller, _}, state) do
     result =
-      if caller == state.consumer and not Keyword.has_key?(state.opts, :skill),
+      if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount),
         do: diagnostic_managed_call(state, :diagnostics, [opts, caller]),
         else: {:error, :untrusted_audit_transport}
 
@@ -566,12 +585,12 @@ defmodule Spectre.Server.Runtime do
   def handle_call({__MODULE__, :diagnostics_subscribe}, {caller, _}, state) do
     if caller == state.consumer do
       result =
-        if Keyword.has_key?(state.opts, :skill),
+        if Keyword.has_key?(state.opts, :activity_mount),
           do: :ok,
           else: diagnostic_managed_call(state, :subscribe, [caller])
 
       if result == :ok do
-        Enum.each(Map.values(state.skill_current), &subscribe_diagnostics(state, &1))
+        Enum.each(Map.values(state.activity_mount_current), &subscribe_diagnostics(state, &1))
         {:reply, :ok, %{state | opts: Keyword.put(state.opts, :diagnostics_notifications, true)}}
       else
         {:reply, result, state}
@@ -582,13 +601,13 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_call({__MODULE__, :revoke}, {caller, _}, state) do
-    if caller == state.consumer and not Keyword.has_key?(state.opts, :skill),
+    if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount),
       do: {:reply, managed_call(state, :revoke, []), state},
       else: {:reply, {:error, :untrusted_governance_transport}, state}
   end
 
   def handle_call({__MODULE__, :resolve_duty, ref, kind, opts}, {caller, _}, state) do
-    if Keyword.has_key?(state.opts, :skill),
+    if Keyword.has_key?(state.opts, :activity_mount),
       do: {:reply, {:error, :review_through_root_agent}, state},
       else: {:reply, managed_call(state, :dispose, [ref, kind, opts, caller]), state}
   end
@@ -618,13 +637,13 @@ defmodule Spectre.Server.Runtime do
 
   def handle_call({__MODULE__, :approval_message, message}, from, state) do
     case managed_call(state, :approval_message, [message]) do
-      {:decision, skill, ref, decision, proof} when skill in [nil, :agent] ->
+      {:decision, activity_mount, ref, decision, proof} when activity_mount in [nil, :agent] ->
         if valid_decision_target?(Map.get(state.pending, state.foreground), ref),
           do: accept_decision(state, ref, decision, proof),
           else: relay_activity_decision(state, ref, decision, proof, from, :ok)
 
-      {:decision, skill, ref, decision, proof} ->
-        case Skills.lookup(state.skill_supervisor, skill) do
+      {:decision, activity_mount, ref, decision, proof} ->
+        case ActivityMounts.lookup(state.activity_mount_supervisor, activity_mount) do
           {:ok, child} ->
             relay_request(state, child, from, {:decision, ref, decision, proof})
             {:noreply, state}
@@ -638,14 +657,14 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  def handle_call({__MODULE__, :decide, skill, ref, decision}, {caller, _} = from, state) do
+  def handle_call({__MODULE__, :decide, activity_mount, ref, decision}, {caller, _} = from, state) do
     if caller == state.consumer and decision in [:confirm, :reject],
-      do: dispatch_decision(state, skill, ref, decision, from),
+      do: dispatch_decision(state, activity_mount, ref, decision, from),
       else: {:reply, {:error, :untrusted_consent_transport}, state}
   end
 
-  def handle_call({__MODULE__, :transport_input, skill, value, opts}, from, state) do
-    case Skills.lookup(state.skill_supervisor, skill) do
+  def handle_call({__MODULE__, :transport_input, activity_mount, value, opts}, from, state) do
+    case ActivityMounts.lookup(state.activity_mount_supervisor, activity_mount) do
       {:ok, child} ->
         start_transport_query(state, child, from, value, opts)
         {:noreply, state}
@@ -656,7 +675,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_call({__MODULE__, :relay, token, {:decision, ref, decision, proof}}, _from, state) do
-    case Keyword.get(state.opts, :skill_parent) do
+    case Keyword.get(state.opts, :activity_mount_parent) do
       {_parent, ^token} -> accept_decision(state, ref, decision, proof)
       _ -> {:reply, {:error, :untrusted_consent_transport}, state}
     end
@@ -673,31 +692,31 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_call({__MODULE__, :relay, token, {:input, value, opts, proof}}, _from, state) do
-    case Keyword.get(state.opts, :skill_parent) do
+    case Keyword.get(state.opts, :activity_mount_parent) do
       {_parent, ^token} -> accept_relay_input(state, value, opts, proof)
       _ -> {:reply, {:error, :untrusted_consent_transport}, state}
     end
   end
 
-  def handle_call({__MODULE__, :skill_server, id}, _from, state) do
+  def handle_call({__MODULE__, :activity_server, id}, _from, state) do
     result =
-      case Map.get(state.skill_current, id) do
-        nil -> {:error, :unknown_skill}
-        pid -> if Process.alive?(pid), do: {:ok, pid}, else: {:error, :skill_restarting}
+      case Map.get(state.activity_mount_current, id) do
+        nil -> {:error, :unknown_activity_mount}
+        pid -> if Process.alive?(pid), do: {:ok, pid}, else: {:error, :activity_mount_restarting}
       end
 
     {:reply, result, state}
   end
 
-  def handle_call({__MODULE__, :skill_input, id, input, dispatch}, _from, state) do
-    if Keyword.has_key?(state.opts, :skill) do
-      if Map.has_key?(state.seen_events, "skill:" <> id) do
+  def handle_call({__MODULE__, :activity_mount_input, id, input, dispatch}, _from, state) do
+    if Keyword.has_key?(state.opts, :activity_mount) do
+      if Map.has_key?(state.seen_events, "activity_mount:" <> id) do
         {:reply, {:ok, id}, state}
       else
         accept_input(state, Spectre.Input.new(input), dispatch, id, nil)
       end
     else
-      {:reply, {:error, :not_a_skill_runtime}, state}
+      {:reply, {:error, :not_a_activity_mount_runtime}, state}
     end
   end
 
@@ -745,6 +764,14 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
+  def handle_call({__MODULE__, :identity}, {caller, _}, state) do
+    ref =
+      if subject = state.opts[:subject],
+        do: Spectre.Server.Ref.new(state.agent, subject, state.opts)
+
+    {:reply, %{agent: state.agent, ref: ref, consumer?: caller == state.consumer}, state}
+  end
+
   def handle_call({__MODULE__, :status}, _from, state) do
     {:reply,
      %{
@@ -760,6 +787,12 @@ defmodule Spectre.Server.Runtime do
        resetting: not is_nil(state.reset_request)
      }, state}
   end
+
+  def handle_call({__MODULE__, :cancel, id}, from, %{current: %{id: id}} = state),
+    do: handle_call({__MODULE__, :cancel}, from, state)
+
+  def handle_call({__MODULE__, :cancel, _id}, _from, state),
+    do: {:reply, {:error, :not_current}, state}
 
   def handle_call({__MODULE__, :cancel}, _from, state) do
     state = cancel_current(state)
@@ -785,7 +818,7 @@ defmodule Spectre.Server.Runtime do
 
   defp activity_caller?(state, caller),
     do:
-      is_nil(state.activity) and not Keyword.has_key?(state.opts, :skill) and
+      is_nil(state.activity) and not Keyword.has_key?(state.opts, :activity_mount) and
         (caller == state.consumer or caller in Keyword.get(state.opts, :submitters, []))
 
   defp activity_controls_available(%{reset_request: nil}), do: :ok
@@ -838,7 +871,7 @@ defmodule Spectre.Server.Runtime do
   @spec authorize_submission(map(), pid()) :: :ok | {:error, atom()}
   defp authorize_submission(state, caller) do
     cond do
-      Keyword.has_key?(state.opts, :skill) ->
+      Keyword.has_key?(state.opts, :activity_mount) ->
         {:error, :submit_through_root_agent}
 
       caller != state.consumer and caller not in Keyword.get(state.opts, :submitters, []) ->
@@ -875,7 +908,7 @@ defmodule Spectre.Server.Runtime do
     key = Keyword.get(opts, :key)
 
     fingerprint =
-      Spectre.GAM.Canonical.Value.digest!({operation, arguments, Keyword.delete(opts, :key)})
+      ExGAM.Canonical.Value.digest!({operation, arguments, Keyword.delete(opts, :key)})
 
     case Map.get(state.external_submissions, key) do
       %{id: id, fingerprint: ^fingerprint} ->
@@ -914,8 +947,7 @@ defmodule Spectre.Server.Runtime do
 
     provenance = %{
       source: :external_actor,
-      submitter_ref:
-        Spectre.GAM.Canonical.Value.digest!({state.submission_epoch, inspect(caller)})
+      submitter_ref: ExGAM.Canonical.Value.digest!({state.submission_epoch, inspect(caller)})
     }
 
     opts =
@@ -953,7 +985,7 @@ defmodule Spectre.Server.Runtime do
   @impl true
   def handle_cast(
         {__MODULE__, :resume_reset, control},
-        %{reset_request: %{kind: :skill, control: control}} = state
+        %{reset_request: %{kind: :activity_mount, control: control}} = state
       ),
       do: {:noreply, resume_reset_messages(state)}
 
@@ -1069,8 +1101,8 @@ defmodule Spectre.Server.Runtime do
   def handle_info({:EXIT, owner, reason}, %{managed_owner: owner} = state),
     do: {:stop, {:managed_owner_stopped, reason}, state}
 
-  def handle_info({:EXIT, owner, reason}, %{skill_supervisor: owner} = state),
-    do: {:stop, {:skill_supervisor_stopped, reason}, state}
+  def handle_info({:EXIT, owner, reason}, %{activity_mount_supervisor: owner} = state),
+    do: {:stop, {:activity_mount_supervisor_stopped, reason}, state}
 
   def handle_info({:EXIT, _pid, :normal}, state), do: {:noreply, state}
   def handle_info({:EXIT, _pid, reason}, state), do: {:stop, reason, state}
@@ -1086,7 +1118,7 @@ defmodule Spectre.Server.Runtime do
         %{control: control, activity_connection: {owner, _generation}} = state
       ) do
     notify(state, {:activities_unavailable, :coordinator_stopped})
-    {:noreply, %{state | activity_connection: nil}}
+    {:noreply, ActivityBinding.connect(state, :existing)}
   end
 
   def handle_info(
@@ -1111,11 +1143,12 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  def handle_info({__MODULE__, :skill_storage_recovered, parent, token, recovery}, state) do
-    if state.opts[:skill_parent] == {parent, token} do
+  def handle_info({__MODULE__, :activity_mount_storage_recovered, parent, token, recovery}, state) do
+    if state.opts[:activity_mount_parent] == {parent, token} do
       recovery = %{
         recovery
-        | checkpoint: Skills.checkpoint(recovery.checkpoint, state.opts[:skill].id)
+        | checkpoint:
+            ActivityMounts.checkpoint(recovery.checkpoint, state.opts[:activity_mount].id)
       }
 
       {:noreply, storage_recovered(state, recovery)}
@@ -1161,7 +1194,7 @@ defmodule Spectre.Server.Runtime do
         {__MODULE__, token, :decision_ready, from, _child, _ref, _decision, {:error, reason}},
         %{control: token} = state
       ) do
-    GenServer.reply(from, {:error, {:skill_unavailable, reason}})
+    GenServer.reply(from, {:error, {:activity_mount_unavailable, reason}})
     {:noreply, state}
   end
 
@@ -1185,7 +1218,7 @@ defmodule Spectre.Server.Runtime do
         {__MODULE__, token, :transport_ready, from, _child, _value, _opts, {:error, reason}},
         %{control: token} = state
       ) do
-    GenServer.reply(from, {:error, {:skill_unavailable, reason}})
+    GenServer.reply(from, {:error, {:activity_mount_unavailable, reason}})
     {:noreply, state}
   end
 
@@ -1223,8 +1256,17 @@ defmodule Spectre.Server.Runtime do
         {Activities, control, :lifecycle, coordinator, id, identity, {:output, _} = event},
         %{control: control} = state
       ) do
-    if activity_output_consumer_ready?(state.consumer),
-      do: notify(state, {:activity, identity, event})
+    state =
+      case {identity, event} do
+        {%{type: {:mount, _}}, {:output, output}} ->
+          mount_output(state, identity, output)
+
+        _ ->
+          if activity_output_consumer_ready?(state.consumer),
+            do: notify(state, {:activity, identity, event})
+
+          state
+      end
 
     Activities.acknowledge(coordinator, control, id)
     {:noreply, state}
@@ -1255,7 +1297,10 @@ defmodule Spectre.Server.Runtime do
         %{activity: %{token: token, ref: ref, ready: false} = activity} = state
       ) do
     state = %{state | activity: %{activity | ready: true}}
-    {:noreply, conversation(state, :handle_start, [activity.args], nil) |> finish()}
+
+    if function_exported?(state.server, :handle_start, 2),
+      do: {:noreply, conversation(state, :handle_start, [activity.args], nil) |> finish()},
+      else: {:noreply, state}
   end
 
   def handle_info(
@@ -1264,13 +1309,23 @@ defmodule Spectre.Server.Runtime do
       ),
       do: {:noreply, %{state | activity: %{activity | paused: true}}}
 
+  # A recovered coordinator can replay a committed revision fence.
+  def handle_info(
+        {Activities, token, :signal, revision, {:revise, _}},
+        %{activity: %{token: token, revision: revision, paused: false}} = state
+      ),
+      do: {:noreply, state}
+
   def handle_info(
         {Activities, token, :signal, revision, signal},
         %{activity: %{token: token, ready: true, revision: current}} = state
       )
       when revision >= current do
     state = resume_activity(state, revision)
-    {:noreply, conversation(state, :handle_signal, [signal], nil) |> finish()}
+
+    if function_exported?(state.server, :handle_signal, 2),
+      do: {:noreply, conversation(state, :handle_signal, [signal], nil) |> finish()},
+      else: {:noreply, state}
   end
 
   def handle_info(
@@ -1304,6 +1359,37 @@ defmodule Spectre.Server.Runtime do
     case InputWait.find(state.pending, target) do
       %{id: id} -> {:noreply, resolve_input_wait(state, id, input, nil) |> finish()}
       nil -> {:noreply, state}
+    end
+  end
+
+  def handle_info(
+        {Activities, token, :rebind, ref, owner},
+        %{activity: %{ref: ref, token: token} = activity} = state
+      ) do
+    state = %{state | activity: %{activity | owner: owner}}
+
+    for %{input_wait: wait} <- Map.values(state.pending) do
+      ActivityBinding.report(state, {:waiting_input, activity.revision, wait})
+    end
+
+    {:noreply, state}
+  end
+
+  def handle_info(
+        {Activities, old, :storage_generation, ref, token},
+        %{activity: %{ref: ref, token: old} = activity} = state
+      ) do
+    case Managed.register_activity(activity.managed, token, ref) do
+      :ok ->
+        {:noreply,
+         %{
+           state
+           | activity: %{activity | token: token},
+             gam: {Managed, [server: activity.managed, control: token]}
+         }}
+
+      {:error, reason} ->
+        {:stop, reason, state}
     end
   end
 
@@ -1355,6 +1441,27 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
+  def handle_info(
+        {:DOWN, monitor, :process, _pid, reason},
+        %{activity_mount_monitors: monitors} = state
+      )
+      when is_map_key(monitors, monitor) do
+    {identity, monitors} = Map.pop(monitors, monitor)
+    state = %{state | activity_mount_monitors: monitors}
+
+    event =
+      case reason do
+        :normal -> {:completed, nil}
+        :killed -> {:failed, :killed}
+        :shutdown -> {:failed, :shutdown}
+        _ -> {:failed, :activity_crashed}
+      end
+
+    identity = Map.put(identity, :status, elem(event, 0))
+    notify(state, {:activity, identity, event})
+    {:noreply, conversation(state, :handle_activity, [identity, event], nil) |> finish()}
+  end
+
   def handle_info({:DOWN, monitor, :process, _pid, reason} = message, state) do
     case Enum.find(state.workers, fn {_ref, worker} -> worker.monitor == monitor end) do
       nil ->
@@ -1376,20 +1483,49 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  def handle_info({__MODULE__, token, :skill_started, id, pid}, %{control: token} = state) do
+  def handle_info(
+        {__MODULE__, token, :activity_mount_started, id, pid},
+        %{control: token} = state
+      ) do
     if Keyword.get(state.opts, :diagnostics_notifications, false),
       do: subscribe_diagnostics(state, pid)
 
-    current = Map.put(state.skill_current, id, pid)
-    order = Enum.take([pid | state.skill_pid_order], 256)
+    current = Map.put(state.activity_mount_current, id, pid)
+    order = Enum.take([pid | state.activity_mount_pid_order], 256)
     retained = Enum.uniq(Map.values(current) ++ order)
-    pids = state.skill_pids |> Map.put(pid, id) |> Map.take(retained)
-    {:noreply, %{state | skill_current: current, skill_pids: pids, skill_pid_order: order}}
+
+    identity = %{
+      type: {:mount, id},
+      key: id,
+      ref: nil,
+      revision: 0,
+      parent: nil,
+      status: :running
+    }
+
+    {identity, monitors} =
+      if is_nil(state.managed_owner) do
+        identity = %{identity | ref: Spectre.Identity.uuid7()}
+        {identity, Map.put(state.activity_mount_monitors, Process.monitor(pid), identity)}
+      else
+        {identity, state.activity_mount_monitors}
+      end
+
+    pids = state.activity_mount_pids |> Map.put(pid, identity) |> Map.take(retained)
+
+    {:noreply,
+     %{
+       state
+       | activity_mount_current: current,
+         activity_mount_pids: pids,
+         activity_mount_monitors: monitors,
+         activity_mount_pid_order: order
+     }}
   end
 
   def handle_info({__MODULE__, :diagnostics_subscribe, parent, token}, state) do
-    if Keyword.get(state.opts, :skill_parent) == {parent, token} do
-      Enum.each(Map.values(state.skill_current), &subscribe_diagnostics(state, &1))
+    if Keyword.get(state.opts, :activity_mount_parent) == {parent, token} do
+      Enum.each(Map.values(state.activity_mount_current), &subscribe_diagnostics(state, &1))
       state = %{state | opts: Keyword.put(state.opts, :diagnostics_notifications, true)}
       Spectre.Server.Diagnostics.changed(state, state.checkpoint_revision)
       {:noreply, state}
@@ -1399,13 +1535,15 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_info({Spectre.Server, child, event} = message, state) do
-    case Map.fetch(state.skill_pids, child) do
-      {:ok, id} ->
-        notify(state, {:skill, id, event})
+    case Map.fetch(state.activity_mount_pids, child) do
+      {:ok, %{key: id} = registered} ->
+        {identity, output} =
+          case event do
+            {:activity_output, %{key: ^id} = identity, output} -> {identity, output}
+            _ -> {registered, event}
+          end
 
-        if Skills.preview?(event) or match?({:diagnostics_changed, _}, event),
-          do: {:noreply, state},
-          else: {:noreply, conversation(state, :handle_skill, [id, event], nil) |> finish()}
+        {:noreply, mount_output(state, identity, output)}
 
       :error ->
         if state.session_required and is_pid(child) and node(child) == node() and
@@ -1416,7 +1554,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_info(
-        {__MODULE__, session, :skill_event, child, event},
+        {__MODULE__, session, :activity_mount_event, child, event},
         %{submission_epoch: session} = state
       ),
       do: handle_info({Spectre.Server, child, event}, state)
@@ -1522,7 +1660,7 @@ defmodule Spectre.Server.Runtime do
 
     result =
       Failure.capture(fn ->
-        with {:ok, fresh} <- start_skills(fresh), do: init_application(fresh)
+        with {:ok, fresh} <- start_activity_mounts(fresh), do: init_application(fresh)
       end)
 
     case result do
@@ -1560,7 +1698,7 @@ defmodule Spectre.Server.Runtime do
 
   @impl true
   def terminate(reason, state) do
-    Skills.stop(state.skill_supervisor)
+    ActivityMounts.stop(state.activity_mount_supervisor)
 
     Enum.each(state.pending_timers, fn {_ref, entry} -> cancel_timer(entry.timer) end)
     Enum.each(state.close_timers, fn {_ref, entry} -> cancel_timer(entry.timer) end)
@@ -1708,7 +1846,9 @@ defmodule Spectre.Server.Runtime do
     case bind_consent_event(state, event) do
       :ok ->
         state = %{state | sequence: state.sequence + 1}
-        state = if invocation, do: Inbox.mark_seen(state, "skill:" <> invocation), else: state
+
+        state =
+          if invocation, do: Inbox.mark_seen(state, "activity_mount:" <> invocation), else: state
 
         state =
           if waiting?,
@@ -1756,7 +1896,7 @@ defmodule Spectre.Server.Runtime do
   @spec diagnostic_read(map(), term(), term()) :: {:ok, map()} | {:error, term()}
   defp diagnostic_read(state, mode, opts) do
     with true <- is_list(opts) and Keyword.keyword?(opts),
-         true <- Enum.all?(Keyword.keys(opts), &(&1 in [:skill, :limit, :cursor])),
+         true <- Enum.all?(Keyword.keys(opts), &(&1 in [:activity_mount, :limit, :cursor])),
          true <- mode != :operational or not Keyword.has_key?(opts, :cursor),
          true <- length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))),
          {:ok, snapshot} <- diagnostic_snapshot(state, mode, opts) do
@@ -1773,12 +1913,12 @@ defmodule Spectre.Server.Runtime do
   defp diagnostic_snapshot(state, mode, opts) do
     local_opts = Keyword.take(opts, [:limit])
 
-    case Keyword.get(opts, :skill) do
+    case Keyword.get(opts, :activity_mount) do
       nil ->
         diagnostic_local(state, mode, local_opts)
 
-      skill ->
-        with {:ok, pid} <- Skills.lookup(state.skill_supervisor, skill),
+      activity_mount ->
+        with {:ok, pid} <- ActivityMounts.lookup(state.activity_mount_supervisor, activity_mount),
              do: GenServer.call(pid, {__MODULE__, :diagnostics, mode, local_opts})
     end
   end
@@ -1794,7 +1934,7 @@ defmodule Spectre.Server.Runtime do
 
   @spec diagnostic_correlate(map(), term(), keyword(), map()) :: {:ok, map()} | {:error, term()}
   defp diagnostic_correlate(state, {:trace, interaction}, opts, snapshot) do
-    if Keyword.has_key?(state.opts, :skill) do
+    if Keyword.has_key?(state.opts, :activity_mount) do
       {:ok, snapshot}
     else
       gam_opts = opts |> Keyword.take([:limit, :cursor]) |> Keyword.put(:interaction, interaction)
@@ -1864,8 +2004,8 @@ defmodule Spectre.Server.Runtime do
   end
 
   @spec dispatch_decision(map(), term(), binary(), atom(), GenServer.from()) :: tuple()
-  defp dispatch_decision(state, skill, ref, decision, {caller, _} = from)
-       when skill in [nil, :agent] do
+  defp dispatch_decision(state, activity_mount, ref, decision, {caller, _} = from)
+       when activity_mount in [nil, :agent] do
     with true <- valid_decision_target?(Map.get(state.pending, state.foreground), ref),
          {:ok, proof} <- managed_call(state, :authorize_decision, [ref, decision, caller]) do
       accept_decision(state, ref, decision, proof)
@@ -1875,8 +2015,8 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  defp dispatch_decision(state, skill, ref, decision, from) do
-    case Skills.lookup(state.skill_supervisor, skill) do
+  defp dispatch_decision(state, activity_mount, ref, decision, from) do
+    case ActivityMounts.lookup(state.activity_mount_supervisor, activity_mount) do
       {:ok, child} ->
         start_decision_query(state, child, from, ref, decision)
         {:noreply, state}
@@ -1938,7 +2078,7 @@ defmodule Spectre.Server.Runtime do
     token = state.control
 
     Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
-      result = Failure.capture(fn -> foreground_skill_pending(child) end)
+      result = Failure.capture(fn -> foreground_activity_mount_pending(child) end)
       send(owner, {__MODULE__, token, :decision_ready, from, child, ref, decision, result})
     end)
   end
@@ -1958,13 +2098,13 @@ defmodule Spectre.Server.Runtime do
     token = state.control
 
     Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
-      result = Failure.capture(fn -> foreground_skill_pending(child) end)
+      result = Failure.capture(fn -> foreground_activity_mount_pending(child) end)
       send(owner, {__MODULE__, token, :transport_ready, from, child, value, opts, result})
     end)
   end
 
-  @spec foreground_skill_pending(pid()) :: map() | nil
-  defp foreground_skill_pending(child) do
+  @spec foreground_activity_mount_pending(pid()) :: map() | nil
+  defp foreground_activity_mount_pending(child) do
     status = GenServer.call(child, {__MODULE__, :status}, 1_500)
     Enum.find(status.pending, &(Map.get(&1, :status) == :foreground))
   end
@@ -1975,20 +2115,20 @@ defmodule Spectre.Server.Runtime do
 
     Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
       reply =
-        case call_skill(child, token, request) do
+        case call_activity_mount(child, token, request) do
           {:ok, reply} -> reply
-          {:error, reason} -> {:error, {:skill_unavailable, reason}}
+          {:error, reason} -> {:error, {:activity_mount_unavailable, reason}}
         end
 
       GenServer.reply(from, reply)
     end)
   end
 
-  defp call_skill(child, token, request) do
-    Failure.capture(fn -> skill_reply(child, token, request) end)
+  defp call_activity_mount(child, token, request) do
+    Failure.capture(fn -> activity_mount_reply(child, token, request) end)
   end
 
-  defp skill_reply(child, token, request) do
+  defp activity_mount_reply(child, token, request) do
     GenServer.call(child, {__MODULE__, :relay, token, request}, 2_000)
   catch
     :exit, {:timeout, _} when elem(request, 0) == :decision ->
@@ -2026,7 +2166,7 @@ defmodule Spectre.Server.Runtime do
       if is_map(dispatch),
         do:
           event
-          |> Map.put(:skill_dispatch, dispatch.key)
+          |> Map.put(:activity_mount_dispatch, dispatch.key)
           |> Map.put(:routing, dispatch.routing)
           |> Map.put(:memory, Map.get(dispatch, :memory))
           |> Map.put(:received_at, Map.get(dispatch, :received_at, event.received_at)),
@@ -2085,12 +2225,12 @@ defmodule Spectre.Server.Runtime do
 
     state = %{state | current: event, history: history}
 
-    if Map.has_key?(event, :skill_dispatch),
+    if Map.has_key?(event, :activity_mount_dispatch),
       do: prepared_input(state, event),
       else: start_input_preparation(state, event)
   end
 
-  defp prepared_input(state, %{skill_dispatch: key} = event) do
+  defp prepared_input(state, %{activity_mount_dispatch: key} = event) do
     apply_worker_result(state, %{kind: :route, event: event}, {:ok, key, event.routing})
   end
 
@@ -2175,6 +2315,8 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
+  defp relay_activity_input(%{activity: %{}}, nil, _input), do: :unmatched
+
   defp relay_activity_input(state, target, input) do
     case ActivityBinding.owner(state, :existing) do
       {:ok, {owner, _}} -> Activities.input(owner, target, input)
@@ -2247,7 +2389,12 @@ defmodule Spectre.Server.Runtime do
 
   defp route(state, event) do
     worker(state, :pre_route, nil, event, [], fn ->
-      Spectre.Server.PreRoute.handle(state.agent, event.input, service_context(state, event))
+      context = service_context(state, event)
+
+      case Spectre.Activity.Chat.interpret(state, event, context) do
+        :cont -> Spectre.Server.PreRoute.handle(state.agent, event.input, context)
+        action -> {:activity_chat, action}
+      end
     end)
   end
 
@@ -2281,6 +2428,9 @@ defmodule Spectre.Server.Runtime do
       apply_worker_result(state, %{kind: :route, event: event}, {:ok, key, metadata})
     end
   end
+
+  defp apply_worker_result(state, %{kind: :pre_route, event: event}, {:activity_chat, decision}),
+    do: conversation(state, :activity_chat, [decision], event)
 
   defp apply_worker_result(state, %{kind: :pre_route, event: event}, :cont) do
     event = Map.put(event, :pre_route_done, true)
@@ -2417,11 +2567,7 @@ defmodule Spectre.Server.Runtime do
 
     state = %{state | pending: Map.put(state.pending, id, pending), foreground: foreground}
 
-    if state.activity && pending.status == :foreground do
-      ActivityBinding.report(state, {:pending, pending.presentation.ref, activity_show_ref(data)})
-    end
-
-    unless state.activity, do: notify(state, {:pending, event_id(event), id})
+    notify_consent_pending(state, pending, event)
 
     state
     |> arm_pending_timer(pending)
@@ -2470,10 +2616,26 @@ defmodule Spectre.Server.Runtime do
 
   defp apply_deferred_approval(state, _pending), do: state
 
+  defp notify_consent_pending(state, pending, event) do
+    cond do
+      is_nil(state.activity) or state.opts[:activity_mount] != nil ->
+        notify(state, {:pending, event_id(event), pending.id})
+
+      pending.status == :foreground ->
+        ActivityBinding.report(
+          state,
+          {:pending, pending.presentation.ref, activity_show_ref(pending)}
+        )
+
+      true ->
+        :ok
+    end
+  end
+
   @spec dispatch_flow(map(), term(), map()) :: map()
-  defp dispatch_flow(state, {{{:skill, id}, _flow}, _label} = key, event)
-       when not is_nil(state.skill_supervisor) do
-    if Enum.any?(Skills.mounts(state.agent), &(&1.id == id)) do
+  defp dispatch_flow(state, {{{:activity_mount, id}, _flow}, _label} = key, event)
+       when not is_nil(state.activity_mount_supervisor) do
+    if Enum.any?(ActivityMounts.mounts(state.agent), &(&1.id == id)) do
       command = %Command{kind: :delegate_route, args: [id], opts: [on_result: :delegate]}
       event = %{event | phase: :commands}
       state = state |> acquire_result() |> update_current(event)
@@ -2487,12 +2649,17 @@ defmodule Spectre.Server.Runtime do
     scope = Keyword.get(state.opts, :runtime_scope)
 
     if is_nil(scope) or event.routing[:scope] == scope do
-      conversation(state, :handle_flow, [Skills.local_key(key, state.opts), event.input], event)
+      conversation(
+        state,
+        :handle_flow,
+        [ActivityMounts.local_key(key, state.opts), event.input],
+        event
+      )
     else
       conversation(
         state,
         :handle_result,
-        [:delegate, {:error, :skill_route_scope_mismatch}],
+        [:delegate, {:error, :activity_mount_route_scope_mismatch}],
         event
       )
     end
@@ -2575,7 +2742,11 @@ defmodule Spectre.Server.Runtime do
        do: finish_activity(state, {:failed, :step_limit})
 
   defp conversation(state, callback, args, event) do
-    state = if state.activity, do: update_in(state.activity.steps, &(&1 + 1)), else: state
+    state =
+      if state.activity && !state.opts[:activity_mount],
+        do: update_in(state.activity.steps, &(&1 + 1)),
+        else: state
+
     event = if event, do: %{event | steps: event.steps + 1}, else: nil
     state = update_current(state, event)
     {ctx, dispatch} = context(state, event)
@@ -2621,6 +2792,9 @@ defmodule Spectre.Server.Runtime do
       _pending -> returned
     end
   end
+
+  defp call_conversation(_state, :activity_chat, [decision], _event, ctx),
+    do: Spectre.Activity.Chat.acquire(decision, ctx)
 
   defp call_conversation(state, :handle_flow, args, event, ctx) do
     route = flow_route(event)
@@ -2828,11 +3002,11 @@ defmodule Spectre.Server.Runtime do
       assigns: state.assigns,
       private: state.private,
       identity: state.identity,
-      skill: Keyword.get(state.opts, :skill),
+      activity_mount: Keyword.get(state.opts, :activity_mount),
       activity: ActivityBinding.public(state),
       interaction: if(event, do: event.id),
       input: if(event, do: event.input),
-      routing: Skills.routing(state, event),
+      routing: ActivityMounts.routing(state, event),
       memory: if(event, do: Map.get(event, :memory)),
       pending: Map.get(state.pending, state.foreground),
       pending_by_id: state.pending,
@@ -2895,8 +3069,8 @@ defmodule Spectre.Server.Runtime do
 
   defp prepare_acquisition_commands(state, returned, dispatch, extra) do
     tool_event =
-      if Keyword.has_key?(state.opts, :skill),
-        do: %{routing: Skills.routing(state, dispatch.event)},
+      if Keyword.has_key?(state.opts, :activity_mount),
+        do: %{routing: ActivityMounts.routing(state, dispatch.event)},
         else: dispatch.event
 
     normalized =
@@ -2908,7 +3082,7 @@ defmodule Spectre.Server.Runtime do
         |> then(fn {normalized, origin} ->
           {ActivityBinding.resolve(state, normalized), origin}
         end)
-        |> Skills.authorize(state)
+        |> ActivityMounts.authorize(state)
         |> action_policy(state, returned)
       end)
 
@@ -3193,6 +3367,15 @@ defmodule Spectre.Server.Runtime do
     end)
   end
 
+  defp execute(
+         %{activity: %{revision: rev}} = state,
+         %Command{kind: :message_parent, args: [payload]},
+         _event
+       ) do
+    ActivityBinding.report(state, {:message, rev, state.active_command, payload})
+    state
+  end
+
   defp execute(state, %Command{kind: :start_activity, args: [type, args], opts: opts}, event) do
     state = ActivityBinding.connect(state, :start)
 
@@ -3354,7 +3537,14 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp run_command(state, :delegate, [id, input], _opts, _event),
-    do: Skills.dispatch(state.skill_supervisor, id, state.active_command, input, nil)
+    do:
+      ActivityMounts.dispatch(
+        state.activity_mount_supervisor,
+        id,
+        state.active_command,
+        input,
+        nil
+      )
 
   defp run_command(state, :delegate_route, [id], _opts, event) do
     dispatch = %{
@@ -3364,7 +3554,13 @@ defmodule Spectre.Server.Runtime do
       received_at: event.received_at
     }
 
-    Skills.dispatch(state.skill_supervisor, id, state.active_command, event.input, dispatch)
+    ActivityMounts.dispatch(
+      state.activity_mount_supervisor,
+      id,
+      state.active_command,
+      event.input,
+      dispatch
+    )
   end
 
   defp run_command(_state, :call_actor, [actor, request], opts, _event) do
@@ -3450,7 +3646,7 @@ defmodule Spectre.Server.Runtime do
       runtime: state.runtime_pid,
       session: state.submission_epoch,
       identity: state.identity,
-      skill: Keyword.get(state.opts, :skill),
+      activity_mount: Keyword.get(state.opts, :activity_mount),
       activity: ActivityBinding.public(state),
       activity_output: ActivityBinding.output_sink(state),
       assigns: state.assigns,
@@ -3458,7 +3654,7 @@ defmodule Spectre.Server.Runtime do
       interaction: event_id(event),
       received_at: if(event, do: Map.get(event, :received_at)),
       event_sequence: if(event, do: Map.get(event, :sequence)),
-      routing: Skills.routing(state, event),
+      routing: ActivityMounts.routing(state, event),
       history: state.history,
       memory: if(event, do: Map.get(event, :memory)),
       current_flow: state.current_flow,
@@ -3468,8 +3664,8 @@ defmodule Spectre.Server.Runtime do
         Keyword.drop(state.opts, [
           :agent,
           :server,
-          :skill_parent,
-          :skill_options,
+          :activity_mount_parent,
+          :activity_mount_options,
           :identity,
           :assigns,
           :gam,
@@ -3563,6 +3759,7 @@ defmodule Spectre.Server.Runtime do
     if busy do
       state
     else
+      if state.opts[:notify_turn_completion], do: notify(state, {:turn_finished, id})
       send(self(), {__MODULE__, state.control, :pump})
 
       state
@@ -3781,7 +3978,7 @@ defmodule Spectre.Server.Runtime do
         pending_id: pending.id
       }
 
-      event_id = "consent-expired:" <> Spectre.GAM.Canonical.Value.digest!({pending.id, revision})
+      event_id = "consent-expired:" <> ExGAM.Canonical.Value.digest!({pending.id, revision})
       receive_result(state, worker, {:consent, :expired}, event_id)
     end
   end
@@ -4343,7 +4540,7 @@ defmodule Spectre.Server.Runtime do
     do: Tool.unknown(identity, worker.command_id, reason)
 
   defp tool_failure(%{kind: kind} = worker, reason) when kind in [:delegate, :delegate_route],
-    do: {:skill_unknown, %{command_id: Map.get(worker, :command_id), reason: reason}}
+    do: {:activity_mount_unknown, %{command_id: Map.get(worker, :command_id), reason: reason}}
 
   defp tool_failure(%{kind: :await_reply, input_wait: true}, :timeout), do: {:error, :expired}
 
@@ -4616,7 +4813,11 @@ defmodule Spectre.Server.Runtime do
           command_id: id
         }
 
-        receive_result(state, worker, {:skill_unknown, %{command_id: id, reason: :interrupted}})
+        receive_result(
+          state,
+          worker,
+          {:activity_mount_unknown, %{command_id: id, reason: :interrupted}}
+        )
 
       Tool.never?(entry.command) ->
         [identity, _args] = entry.command.args
@@ -4737,7 +4938,7 @@ defmodule Spectre.Server.Runtime do
   defp recover_idle_current(state, :commands), do: finish(state)
   defp recover_idle_current(state, _phase), do: start_input_preparation(state, state.current)
 
-  defp start_input_preparation(state, %{skill_dispatch: _} = event),
+  defp start_input_preparation(state, %{activity_mount_dispatch: _} = event),
     do: prepared_input(state, event)
 
   defp start_input_preparation(state, %{target_activity: _} = event),
@@ -5016,7 +5217,7 @@ defmodule Spectre.Server.Runtime do
   @spec notify_consumer(pid() | nil, pid(), term(), binary() | nil) :: term()
   def notify_consumer(consumer, runtime, event, session) when is_pid(consumer) do
     if session,
-      do: send(consumer, {__MODULE__, session, :skill_event, runtime, event}),
+      do: send(consumer, {__MODULE__, session, :activity_mount_event, runtime, event}),
       else: send(consumer, {Spectre.Server, runtime, event})
   end
 
@@ -5035,11 +5236,24 @@ defmodule Spectre.Server.Runtime do
         context.consumer,
         context[:runtime],
         event,
-        if(context[:skill], do: context[:session])
+        if(context[:activity_mount], do: context[:session])
       )
 
-  defp notify(%{activity: %{}, consumer: pid} = state, event) when is_pid(pid) do
-    if sink = ActivityBinding.output_sink(state), do: Activities.output(sink, event)
+  defp mount_output(state, identity, event) do
+    notify(state, {:activity, identity, {:output, event}})
+
+    if ActivityMounts.preview?(event) or match?({:diagnostics_changed, _}, event),
+      do: state,
+      else: conversation(state, :handle_activity, [identity, {:output, event}], nil) |> finish()
+  end
+
+  defp notify(%{opts: opts, activity: %{}, consumer: pid} = state, event) when is_pid(pid) do
+    if opts[:activity_mount] do
+      identity = Map.put(ActivityBinding.public(state), :type, {:mount, opts[:activity_mount].id})
+      notify_consumer(pid, self(), {:activity_output, identity, event}, state.submission_epoch)
+    else
+      notify_activity(state, event)
+    end
   end
 
   defp notify(%{consumer: pid} = state, event) when is_pid(pid),
@@ -5048,10 +5262,14 @@ defmodule Spectre.Server.Runtime do
         pid,
         self(),
         event,
-        if(Keyword.has_key?(state.opts, :skill), do: state.submission_epoch)
+        if(Keyword.has_key?(state.opts, :activity_mount), do: state.submission_epoch)
       )
 
   defp notify(_, _), do: :ok
+
+  defp notify_activity(state, event) do
+    if sink = ActivityBinding.output_sink(state), do: Activities.output(sink, event)
+  end
 
   # The consumer does not ACK the public API. Shed lossy Activity output when
   # a local consumer is behind, independently of Root lifecycle delivery.

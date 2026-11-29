@@ -1,7 +1,7 @@
 # AgentServer examples
 
-These examples use the 0.4 architecture. Recognition lives in an Agent;
-application behavior lives in a Server; installed capabilities live in a Stack.
+These examples use the 0.5.0 Core. Recognition lives in an Agent. Application
+behavior lives in a Server and installed capabilities live in a Stack.
 The complete nine-package, GAM-backed workflow is in
 [`integration/stack_tools`](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md).
 
@@ -13,9 +13,37 @@ returns a fixed reply. The script starts the process, sends one input and
 reads the response using its interaction ID.
 [Source walkthrough](../README.md#build-a-deterministic-agent).
 
+## Two parcel cases in one conversation
+
+```sh
+mix run docs/examples/parcel_support.exs
+```
+
+The script starts a single AgentServer. Its regex handles `status`, and a
+custom Router Adapter recognizes two kinds of parcel claim. Each claim starts
+the same Activity module with different arguments. Its `handle_start/2`
+stores the issue and uses `message_parent/2` to report that the case is open.
+The caller waits for both opening events before asking the Root for its status.
+
+Expected application output, with fresh execution references on each run:
+
+```text
+Opened damage_case (<ref A>)
+Opened delivery_case (<ref B>)
+Support is online.
+Damage case closed: Photo received
+Delivery case cancelled
+```
+
+The caller sends `{:resolve, "Photo received"}` to ref A and cancels ref B.
+The script checks the ref on each terminal event. Try changing a question in
+`ParcelSupport.Triage`: the routing decision changes while the Server and case
+module keep their contracts. [Graph and Agent declaration](ROUTING.md#implement-a-decision-graph-in-your-application)
+· [Complete script](examples/parcel_support.exs).
+
 ## Chat and reusable Documents flow
 
-From a Spectre source checkout, run the 0.4.1 examples.
+Run the model-backed chat and reusable Flow examples from the Spectre checkout.
 
 ```sh
 mix run docs/examples/core_agents/run.exs
@@ -33,14 +61,15 @@ Place the prompt under `priv/prompts` and point your Server's `prompt_root` ther
 
 ## Open chat and parallel Directive missions
 
-Run the example from a Directive 0.2.0 checkout alongside the Core checkout.
-`SPECTRE_PATH` points its Mix project at the local Core 0.4.1 source.
+Use the Directive example branch and the matching Core revision from the
+[demo manifest](https://github.com/elchemista/demo_spectre/blob/0.4.2/spectre.lock.exs).
+Set `SPECTRE_PATH` to that Core checkout.
 
 ```sh
 SPECTRE_PATH=../spectre mix run examples/agent_server_activity.exs
 ```
 
-[Directive repository](https://github.com/elchemista/spectre_directive).
+[Directive example source](https://github.com/elchemista/spectre_directive/blob/0.4.2/examples/agent_server_activity.exs).
 
 The script starts one Root and classifies natural-language requests as chat
 or mission. It remembers the project mentioned in chat, starts two missions with
@@ -203,12 +232,12 @@ automatically creates the Domain, Scope, ingress and execution protocol; no
 application Host is required. The external providers are deterministic fixtures,
 not validation of live transport credentials.
 
-The integration also runs the workflow in a dedicated Skill Server with the
+The integration also runs the workflow in a dedicated Activity Server with the
 same GAM Domain and authority ledger as the root. It verifies the email/save
-Acts and Skill invocation Evidence through the root consumer. Each child keeps
+Acts and Activity invocation Evidence through the root consumer. Each child keeps
 its own state, pending intentions and checkpoint; mount restrictions and exact
 presentation correlation isolate permissions and consent. The [LiveView demo](DEMO.md)
-adds two concurrent Skills so these boundaries can be exercised interactively.
+adds two concurrent mounted Activities so these boundaries can be exercised interactively.
 
 ## Two agents with external human consent
 

@@ -62,9 +62,7 @@ defmodule Spectre.State do
   @doc """
   Returns true when the specified Run owns an open policy response.
 
-  This scoped form is used by `Spectre.Instance`. Omitting the Run id retains
-  the conversation-wide compatibility behavior used by stateless calls and
-  `Spectre.Session`.
+  Pass a run ID to restrict the lookup to the associated state records.
   """
   @spec awaiting_policy?(t(), String.t() | nil) :: boolean()
   def awaiting_policy?(%__MODULE__{} = state, nil), do: awaiting_policy?(state)
@@ -126,9 +124,6 @@ defmodule Spectre.State do
   @doc """
   Returns the next effect in the execution queue, or `nil` when it is empty.
 
-  Hosts normally use `Spectre.Result.pending_effect/1` on the value returned by
-  `Spectre.ask/3` or `Spectre.turn/3`. This state-level helper is useful for
-  adapters restoring persisted state.
   """
   @spec pending_effect(t()) :: Spectre.Effect.t() | nil
   def pending_effect(%__MODULE__{pending_effects: [effect | _]}), do: effect
@@ -252,9 +247,7 @@ defmodule Spectre.State do
   Completes the next pending effect and returns `{state, completed_effect}`.
 
   If the queue is empty, the effect is `nil`. If the lifecycle rejects the
-  transition, the original state and `nil` are returned. Runtime integrations
-  should normally call `Spectre.execute/3`, which also enforces authorization,
-  persistence, idempotency, and action execution boundaries.
+  transition, the original state and `nil` are returned.
   """
   @spec complete_pending_effect(t(), term()) :: {t(), Spectre.Effect.t() | nil}
   def complete_pending_effect(%__MODULE__{} = state, result) do
