@@ -89,13 +89,12 @@ defmodule Spectre.Server.GAM.Managed.Limits do
 
   @spec charge(keyword(), map(), map()) :: {:ok, map(), non_neg_integer()} | {:error, atom()}
   def charge(settings, args, context) do
-    with true <-
-           Enum.all?(Keyword.get(settings, :require_fields, %{}), fn {key, expected} ->
-             field(args, key) === {:ok, expected}
-           end) do
+    required = Keyword.get(settings, :require_fields, %{})
+
+    if Enum.all?(required, fn {key, expected} -> field(args, key) === {:ok, expected} end) do
       requests(settings, args, context)
     else
-      false -> {:error, :managed_condition_unsatisfied}
+      {:error, :managed_condition_unsatisfied}
     end
   end
 

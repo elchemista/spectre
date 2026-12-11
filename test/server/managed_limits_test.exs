@@ -163,6 +163,8 @@ defmodule Spectre.Server.ManagedLimitsTest do
 
   test "a full key ledger still permits exact retries" do
     {:ok, server} = Server.start_link([submission_capacity: 1] ++ options([]))
+    assert {:error, :invalid_attempt_ref} = GAM.reconcile(server, "")
+    assert {:error, :unknown_attempt} = GAM.reconcile(server, "absent")
     assert {:ok, %{used: 0, remaining: 1, status: :ok}} = GAM.submission_capacity(server)
     args = %{cents: 25, currency: "EUR"}
     assert {:ok, id} = GAM.submit(server, :charge, args, key: "one")
@@ -229,5 +231,17 @@ defmodule Spectre.Server.ManagedLimitsTest do
              Limits.charge(rule, put_in(args, ["input", :cents], 5), %{})
 
     GenServer.stop(server)
+  end
+
+  test "a smaller capacity never invalidates retained keys and warning starts at 80 percent" do
+    alias Spectre.Server.Submission
+    state = %{external_submissions: Map.new(1..4, &{&1, :stored}), opts: [submission_capacity: 5]}
+    assert %{status: :warning, remaining: 1} = Submission.capacity(state)
+
+    assert %{status: :full, remaining: 0, used: 4} =
+             Submission.capacity(%{state | opts: [submission_capacity: 3]})
+
+    for invalid <- [1.5, 0, -1, nil],
+        do: refute(Submission.valid_limit?(submission_capacity: invalid))
   end
 end
