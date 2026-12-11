@@ -31,8 +31,8 @@ defmodule Spectre.GAM do
   A `:key` is a nonempty string of at most 256 bytes. Retrying the same key and
   request returns the original command ID; changing the request returns a
   conflict. Keys are acquired atomically with the command checkpoint and are
-  retained across recovery. Each Server retains up to 4096 keys and refuses new
-  keyed submissions when full; it never evicts keys and silently reexecutes.
+  retained across recovery. Set `:submission_capacity` at startup (default 4096).
+  A full Server refuses fresh keys and continues to recognize retained keys.
   The guarantee follows the configured storage lifetime, not external delivery.
   """
   @spec submit(GenServer.server(), atom() | binary() | tuple(), map(), keyword()) ::
@@ -40,6 +40,15 @@ defmodule Spectre.GAM do
   def submit(server, operation, arguments, opts \\ []) do
     GenServer.call(server, {Spectre.Server.Runtime, :submit, operation, arguments, opts})
   end
+
+  @doc """
+  Asks the registered observer for a late receipt for this exact Attempt.
+  Only the Root consumer may request it. Repeated calls return the definitive
+  Outcome. Review and disposition of an open Duty remain independent.
+  """
+  @spec reconcile(GenServer.server(), binary()) :: {:ok, ExGAM.Outcome.t()} | {:error, term()}
+  def reconcile(server, attempt_ref),
+    do: GenServer.call(server, {Spectre.Server.Runtime, :reconcile, attempt_ref}, 20_000)
 
   @doc """
   Revokes an AgentServer's application mandate through the existing GAM kernel.
@@ -69,4 +78,9 @@ defmodule Spectre.GAM do
   def resolve_duty(server, duty_ref, kind, opts \\ []) do
     GenServer.call(server, {Spectre.Server.Runtime, :resolve_duty, duty_ref, kind, opts})
   end
+
+  @doc "Counts retained external submission keys. At 80% the status changes to :warning."
+  @spec submission_capacity(GenServer.server()) :: {:ok, map()} | {:error, atom()}
+  def submission_capacity(server),
+    do: GenServer.call(server, {Spectre.Server.Runtime, :submission_capacity})
 end

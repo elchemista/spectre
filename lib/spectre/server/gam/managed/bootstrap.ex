@@ -20,6 +20,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
     Gate,
     Ingress,
     LedgerStorage,
+    Limits,
     Mind,
     Reviewer,
     StorageLock
@@ -46,6 +47,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
          :ok <- coherent_storage(opts),
          operations when is_map(operations) <- Keyword.get(opts, :operations, %{}),
          {:ok, effects} <- effects(opts[:agent], operations),
+         {:ok, opts} <- Limits.configure(opts, effects),
          :ok <- validate_approvers(opts, effects),
          :ok <- Binding.validate_overrides(effects, Keyword.get(opts, :bindings, %{})),
          {:ok, storage} <- storage(opts, effects) do
@@ -216,7 +218,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
 
   @spec validate_settings(term()) :: :ok | {:error, atom()}
   defp validate_settings(settings) when is_list(settings) do
-    allowed = [:confirm, :class, :message, :expires_in, :approver]
+    allowed = [:confirm, :class, :message, :expires_in, :approver] ++ Limits.keys()
 
     if Keyword.keyword?(settings) and
          length(Keyword.keys(settings)) == length(Enum.uniq(Keyword.keys(settings))) and
@@ -279,6 +281,11 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
         nil -> authority_profile
         approval -> Map.put(authority_profile, :approval_authority, approval)
       end
+
+    authority_profile =
+      if opts[:meters] == %{},
+        do: authority_profile,
+        else: Map.put(authority_profile, :meters, opts[:meters])
 
     digest = Value.digest!(authority_profile)
 
@@ -476,18 +483,22 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
            GAM.Surface.new(%{
              revision: 1,
              declarations:
-               Map.merge(Map.new(classes, &{&1, row}), %{
-                 "presentation.show" => GAM.Presentation.show_row(),
-                 "mandate.revoke" => revoke_row,
-                 "duty.dispose" => dispose_row
-               }),
+               Map.merge(
+                 Map.new(effects, fn {_, e} -> {e.class, Limits.row(row, e.settings)} end),
+                 %{
+                   "presentation.show" => GAM.Presentation.show_row(),
+                   "mandate.revoke" => revoke_row,
+                   "duty.dispose" => dispose_row
+                 }
+               ),
              presentation_required_classes:
                for(
                  {_op, %{class: class, settings: settings}} <- effects,
                  Keyword.get(settings, :confirm, false),
                  do: class
                ),
-             consequence_contracts: Map.new(classes, &{&1, contract})
+             consequence_contracts:
+               Map.new(effects, fn {_, e} -> {e.class, Limits.contract(contract, e.settings)} end)
            }),
          {:ok, profile} <-
            GAM.HostProfile.new(%{
@@ -526,13 +537,13 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
                subject_refs: [refs.subject],
                target_refs: [refs.target, actor.ref],
                classes: classes ++ ["presentation.show"],
-               ceiling: %{row | present: true},
+               ceiling: %{row | present: true, spend: map_size(opts[:meters]) > 0},
                purpose_ref: refs.purpose,
                purpose_params: %{"managed_contract_digest" => storage.digest},
                conditions: [],
                not_before: storage.issued_at - 1000,
                expires_at: Keyword.get(opts, :expires_at, @authorization_end),
-               meters: %{},
+               meters: opts[:meters],
                delegation: %{"allowed" => false, "max_depth" => 0},
                revocation: %{
                  "mode" => :retained_controller,
@@ -654,6 +665,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
          policy: opts[:recovery_policy],
          timeout: Keyword.get(opts, :recovery_timeout, 5_000)},
       ingress: Ingress,
+      late_observer: Managed.Reconciliation,
       mind: Mind,
       executors: [
         {Executor,

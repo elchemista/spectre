@@ -178,28 +178,45 @@ defmodule Spectre.Server.GAM.Effect do
     end
   end
 
+  @doc false
+  @spec observe(t(), map(), map()) :: {:ok, atom(), term()} | {:error, atom()}
+  def observe(effect, args, context) do
+    with :ok <- identity_available(effect.partition, context),
+         true <- function_exported?(effect.adapter, :observe_effect, 3),
+         {:ok, status, receipt} when status in [:succeeded, :failed, :definitive_no_effect] <-
+           effect.adapter.observe_effect(effect.operation, args, adapter_context(effect, context)),
+         :ok <- CanonicalValue.validate(receipt) do
+      {:ok, status, receipt}
+    else
+      _ -> {:error, :observation_unavailable}
+    end
+  end
+
+  defp adapter_context(effect, context) do
+    context
+    |> Map.take([
+      :agent,
+      :identity,
+      :command_id,
+      :activity_mount,
+      :activity,
+      :input,
+      :current_flow
+    ])
+    |> Map.put(
+      :options,
+      Keyword.take(Map.get(context, :options, []), [:stack_runtime, :namespace])
+    )
+    |> Map.put(:installation, effect.installation)
+    |> Map.put(:effect_config, effect.config)
+    |> Map.put(:effect_schema_hash, effect.schema_hash)
+  end
+
   @spec invoke(t(), map(), map()) :: result()
   defp invoke(effect, args, context) do
-    adapter_context =
-      context
-      |> Map.take([
-        :agent,
-        :identity,
-        :command_id,
-        :activity_mount,
-        :activity,
-        :input,
-        :current_flow
-      ])
-      |> Map.put(
-        :options,
-        Keyword.take(Map.get(context, :options, []), [:stack_runtime, :namespace])
-      )
-      |> Map.put(:installation, effect.installation)
-      |> Map.put(:effect_config, effect.config)
-      |> Map.put(:effect_schema_hash, effect.schema_hash)
-
-    normalize_result(effect.adapter.execute_effect(effect.operation, args, adapter_context))
+    normalize_result(
+      effect.adapter.execute_effect(effect.operation, args, adapter_context(effect, context))
+    )
   rescue
     _ -> {:error, :ambiguous, :effect_adapter_exception}
   catch

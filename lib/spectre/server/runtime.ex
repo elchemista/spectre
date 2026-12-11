@@ -28,6 +28,7 @@ defmodule Spectre.Server.Runtime do
     InputWait,
     Operations,
     PendingLifecycle,
+    Submission,
     Reset,
     Session,
     ActivityMounts,
@@ -424,6 +425,7 @@ defmodule Spectre.Server.Runtime do
 
   defp validate_initial_state!(state) do
     unless is_map(state.identity) and is_map(state.assigns) and
+             Submission.valid_limit?(state.opts) and
              is_integer(state.queue_limit) and state.queue_limit >= 0 and
              is_integer(state.max_steps) and state.max_steps > 0 do
       raise ArgumentError, "invalid Server identity, assigns or limits"
@@ -600,6 +602,17 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
+  def handle_call({__MODULE__, :reconcile, ref}, {caller, _} = from, state) do
+    if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount) do
+      case managed_call(state, :reconcile, [ref, from]) do
+        :started -> {:noreply, state}
+        error -> {:reply, error, state}
+      end
+    else
+      {:reply, {:error, :untrusted_governance_transport}, state}
+    end
+  end
+
   def handle_call({__MODULE__, :revoke}, {caller, _}, state) do
     if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount),
       do: {:reply, managed_call(state, :revoke, []), state},
@@ -613,12 +626,22 @@ defmodule Spectre.Server.Runtime do
   end
 
   def handle_call({__MODULE__, :submit, operation, arguments, opts}, {caller, _}, state) do
-    with :ok <- authorize_submission(state, caller),
-         :ok <- validate_submission(operation, arguments, opts) do
-      acquire_submission(state, caller, operation, arguments, opts)
-    else
-      {:error, reason} -> {:reply, {:error, reason}, state}
+    case Submission.acquire(state, caller, operation, arguments, opts) do
+      {:ok, key, fingerprint} ->
+        commit_submission(state, caller, operation, arguments, opts, key, fingerprint)
+
+      {:existing, id} ->
+        {:reply, {:ok, id}, state}
+
+      {:error, _} = error ->
+        {:reply, error, state}
     end
+  end
+
+  def handle_call({__MODULE__, :submission_capacity}, {caller, _}, state) do
+    if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount),
+      do: {:reply, {:ok, Submission.capacity(state)}, state},
+      else: {:reply, {:error, :untrusted_governance_transport}, state}
   end
 
   def handle_call({__MODULE__, :presented, ref}, {caller, _}, state) do
@@ -865,78 +888,6 @@ defmodule Spectre.Server.Runtime do
         Activities.submit(owner, ref, id, action, Keyword.put_new(opts, :if_revision, revision))
 
       {:ok, id}
-    end
-  end
-
-  @spec authorize_submission(map(), pid()) :: :ok | {:error, atom()}
-  defp authorize_submission(state, caller) do
-    cond do
-      Keyword.has_key?(state.opts, :activity_mount) ->
-        {:error, :submit_through_root_agent}
-
-      caller != state.consumer and caller not in Keyword.get(state.opts, :submitters, []) ->
-        {:error, :untrusted_submitter}
-
-      true ->
-        :ok
-    end
-  end
-
-  @spec validate_submission(term(), term(), term()) :: :ok | {:error, term()}
-  defp validate_submission(operation, arguments, opts) when is_list(opts) do
-    if Keyword.keyword?(opts) and Keyword.keys(opts) -- [:on_result, :confirmation, :key] == [] and
-         length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))) do
-      command = %Command{kind: :propose, args: [operation, arguments], opts: opts}
-
-      with :ok <- submission_key(Keyword.get(opts, :key)),
-           :ok <- Command.validate(command),
-           do: Checkpoint.validate_value({operation, arguments, opts})
-    else
-      {:error, :invalid_submission_options}
-    end
-  end
-
-  defp validate_submission(_, _, _), do: {:error, :invalid_submission_options}
-
-  @spec submission_key(term()) :: :ok | {:error, :invalid_submission_key}
-  defp submission_key(nil), do: :ok
-  defp submission_key(key) when is_binary(key) and byte_size(key) in 1..256, do: :ok
-  defp submission_key(_), do: {:error, :invalid_submission_key}
-
-  @spec acquire_submission(map(), pid(), term(), map(), keyword()) :: tuple()
-  defp acquire_submission(state, caller, operation, arguments, opts) do
-    key = Keyword.get(opts, :key)
-
-    fingerprint =
-      ExGAM.Canonical.Value.digest!({operation, arguments, Keyword.delete(opts, :key)})
-
-    case Map.get(state.external_submissions, key) do
-      %{id: id, fingerprint: ^fingerprint} ->
-        {:reply, {:ok, id}, state}
-
-      %{} ->
-        {:reply, {:error, :submission_key_conflict}, state}
-
-      nil ->
-        prepare_submission(state, caller, operation, arguments, opts, key, fingerprint)
-    end
-  end
-
-  @spec prepare_submission(map(), pid(), term(), map(), keyword(), binary() | nil, binary()) ::
-          tuple()
-  defp prepare_submission(state, caller, operation, arguments, opts, key, fingerprint) do
-    cond do
-      not is_nil(state.current) ->
-        {:reply, {:error, :busy}, state}
-
-      map_size(state.outbox) >= max(1, state.queue_limit) ->
-        {:reply, {:error, :busy}, state}
-
-      not is_nil(key) and map_size(state.external_submissions) >= 4096 ->
-        {:reply, {:error, :submission_key_capacity_reached}, state}
-
-      true ->
-        commit_submission(state, caller, operation, arguments, opts, key, fingerprint)
     end
   end
 

@@ -227,12 +227,66 @@ Allowed options are `on_result`, `confirmation` and `key`. Acquisition returns a
 command ID; the Server receives the eventual `handle_result/3`. A busy Server
 rejects before acquisition. Submitters cannot approve on behalf of the user.
 
-An optional nonempty key of at most 256 bytes deduplicates acquisition. The same
-request returns its original ID; changed material returns
-`:submission_key_conflict`. Keys are checkpointed atomically, with at most 4,096
-retained keys per Server. Exhaustion refuses new keyed submissions rather than
-forgetting protection. This is acquisition deduplication within the storage
-lifetime, not exactly-once external delivery.
+An optional nonempty key of at most 256 bytes deduplicates acquisition.
+The same request returns its original ID. Changed material returns
+`:submission_key_conflict`. Keys are checkpointed atomically. Set the positive
+Server option `:submission_capacity` to change the default of 4,096.
+The root consumer can poll `Spectre.GAM.submission_capacity(server)` for
+`used`, `remaining`, `limit` and `status`. At 80% status changes to `:warning`.
+At capacity new keys fail with `:submission_key_capacity_reached`. Retained
+keys still work, even after lowering the limit. Keep the checkpoint and raise
+the limit before exhaustion. Acquiring one command does not guarantee
+exactly-once delivery at an external provider.
+
+## Shared refund budget
+
+For an installed `:refund` effect, this example uses integer EUR cents.
+The budget belongs to one Managed domain and survives restarts with its
+durable store. A calendar reset or a cross-domain pool requires separate
+application policy.
+
+```elixir
+gam = [
+  meters: %{refunds: 10_000},
+  operations: %{
+    refund: [
+      confirm: true,
+      meter: :refunds,
+      amount: {:field, "cents"},
+      require_fields: %{currency: "EUR"},
+      max_amount: 8_000,
+      activity_max_amount: 4_000,
+      risk: "Refund to the original payment method",
+      reversible: false,
+      observation_window_ms: 30_000
+    ]
+  }
+]
+```
+
+A positive constant amount is also supported. Field names refer to top-level
+arguments. Missing, ambiguous or noninteger amounts and unmet conditions stop
+the proposal before execution. The consent material includes the amount,
+meter, risk and reversibility. Activities use the same balance as the root
+and can only narrow the per-action cap. This does not issue a transferable
+child mandate. The durable authority fingerprint includes meter limits.
+Changing a budget requires an explicit authority migration.
+
+## Recovery after a lost reply
+
+An effect adapter may implement `observe_effect/3`. It receives the frozen
+arguments, execution identity and installation configuration. Look up the
+original provider reference. Return `{:ok, :succeeded, receipt}`,
+`{:ok, :failed, receipt}` or `{:ok, :definitive_no_effect, receipt}` only when
+the provider establishes that fact. Use `{:error, reason}` when still unsure.
+Timeout alone is insufficient to release a reservation.
+
+The root consumer reads the Attempt reference from `Spectre.Server.gam_view/1`
+and calls `Spectre.GAM.reconcile(server, attempt_ref)`. The observer receives
+no execution capability. A definitive receipt becomes ExGAM Evidence and
+an Outcome on the same Attempt. Repeating the lookup returns the known
+Outcome. Keep any open Duty for the independently authenticated reviewer.
+Use `Spectre.GAM.resolve_duty/4` with the supporting record references.
 
 ## External human approval
 

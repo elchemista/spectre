@@ -965,7 +965,7 @@ defmodule Spectre.Server.Checkpoint do
   defp validate(_, _), do: {:error, :unsupported_checkpoint_version}
 
   @spec valid_submission_keys?(term()) :: boolean()
-  defp valid_submission_keys?(entries) when is_map(entries) and map_size(entries) <= 4096 do
+  defp valid_submission_keys?(entries) when is_map(entries) do
     Enum.all?(entries, fn
       {key, %{id: id, fingerprint: fingerprint}} ->
         is_binary(key) and byte_size(key) in 1..256 and is_binary(id) and id != "" and

@@ -93,7 +93,8 @@ defmodule Spectre.Server.GAM.Managed.Executor do
   end
 
   @spec prepare_effect(GAM.Act.t(), keyword()) :: {:ok, Effect.t(), map()} | {:error, term()}
-  defp prepare_effect(act, opts) do
+  @doc false
+  def prepare_effect(act, opts) do
     with {:ok, effect, context} <- Managed.execution(opts[:managed], act),
          {:ok, current} <- Effect.resolve(context.agent, effect.host_operation, %{}, context),
          true <- current.contract_ref == act.consequence["effect_contract_ref"] do

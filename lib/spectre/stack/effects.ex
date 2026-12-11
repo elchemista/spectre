@@ -90,8 +90,11 @@ defmodule Spectre.Stack.Effects do
 
   @spec validate_partition!(term()) :: :ok
   defp validate_partition!(partition) when is_list(partition) do
-    if Enum.any?(partition, &(&1 not in [:subject, :conversation, :task, :flow])),
-      do: invalid!("invalid identity partition")
+    if Enum.any?(
+         partition,
+         &(&1 not in [:subject, :tenant, :organization, :org, :conversation, :task, :flow])
+       ),
+       do: invalid!("invalid identity partition")
 
     :ok
   end

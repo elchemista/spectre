@@ -66,6 +66,9 @@ defmodule Spectre.Server.GAM.Managed do
   end
 
   @doc false
+  def reconcile(server, ref, from), do: GenServer.call(server, {:reconcile, ref, from})
+
+  @doc false
   @spec revoke(pid()) :: {:ok, GAM.Proposal.Result.t()} | {:error, term()}
   def revoke(server), do: GenServer.call(server, :revoke, :infinity)
 
@@ -471,6 +474,30 @@ defmodule Spectre.Server.GAM.Managed do
     if activity_control?(state, control) and is_pid(state.gate),
       do: {:reply, {:ok, state.gate}, state},
       else: {:reply, {:error, :untrusted_activity_transport}, state}
+  end
+
+  def handle_call({:reconcile, ref, {caller, _} = from}, {runtime, _}, state) do
+    reads = Map.get(state, :diagnostic_reads, %{})
+
+    cond do
+      runtime != state.options[:runtime] or caller != state.options[:consumer] ->
+        {:reply, {:error, :untrusted_governance_transport}, state}
+
+      state.closing or map_size(reads) >= 4 or
+          Enum.any?(reads, fn {_, read} -> Map.get(read, :attempt) == ref end) ->
+        {:reply, {:error, :busy}, state}
+
+      true ->
+        opts = [
+          managed: self(),
+          domain_ref: state.refs.domain,
+          payload_store: state.options[:payload_store]
+        ]
+
+        scope = state.scope
+        work = fn -> __MODULE__.Reconciliation.run(scope, ref, opts) end
+        {:reply, :started, start_read(state, from, work, 15_000, %{attempt: ref})}
+    end
   end
 
   def handle_call(:revoke, {caller, _}, state) do
@@ -1342,27 +1369,33 @@ defmodule Spectre.Server.GAM.Managed do
         {:reply, {:error, :diagnostic_source_unavailable}, state}
       end
     else
-      owner = self()
-      token = make_ref()
       domain = state.scope.domain.server
       query = if request == :head, do: :head, else: {:query, state.scope, request}
-
-      {pid, monitor} =
-        spawn_monitor(fn ->
-          result =
-            try do
-              GenServer.call(domain, query, 3_500)
-            catch
-              :exit, _ -> {:error, :diagnostic_source_unavailable}
-            end
-
-          send(owner, {:diagnostic_read, token, result})
-        end)
-
-      timer = Process.send_after(self(), {:diagnostic_read_timeout, token}, 4_000)
-      read = %{pid: pid, monitor: monitor, timer: timer, from: from}
-      {:noreply, Map.put(state, :diagnostic_reads, Map.put(reads, token, read))}
+      work = fn -> GenServer.call(domain, query, 3_500) end
+      {:noreply, start_read(state, from, work, 4_000, %{})}
     end
+  end
+
+  defp start_read(state, from, work, timeout, metadata) do
+    owner = self()
+    token = make_ref()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        result =
+          try do
+            work.()
+          catch
+            :exit, _ -> {:error, :diagnostic_source_unavailable}
+          end
+
+        send(owner, {:diagnostic_read, token, result})
+      end)
+
+    timer = Process.send_after(self(), {:diagnostic_read_timeout, token}, timeout)
+    read = Map.merge(metadata, %{pid: pid, monitor: monitor, timer: timer, from: from})
+    reads = Map.get(state, :diagnostic_reads, %{})
+    Map.put(state, :diagnostic_reads, Map.put(reads, token, read))
   end
 
   @spec finish_diagnostic_read(map(), reference(), term()) :: map()
@@ -1382,6 +1415,9 @@ defmodule Spectre.Server.GAM.Managed do
 
           {:refresh, _} ->
             :ok
+
+          {from, {:error, :diagnostic_source_unavailable}} when is_map_key(read, :attempt) ->
+            GenServer.reply(from, {:error, :observation_unavailable})
 
           {from, result} ->
             GenServer.reply(from, result)
