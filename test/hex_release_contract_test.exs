@@ -112,7 +112,14 @@ defmodule SpectreHexReleaseContractTest do
     assert {:vettore, "~> 0.3.7"} =
              Enum.find(config[:deps], &match?({:vettore, _requirement}, &1))
 
-    assert {:ex_gam, "~> 0.1.1"} in config[:deps]
+    case System.get_env("SPECTRE_EX_GAM_PATH") do
+      nil ->
+        assert {:ex_gam, "~> 0.1.1"} in config[:deps]
+
+      path ->
+        assert {:ex_gam, path: Path.expand(path, Path.expand("..", __DIR__))} in config[:deps]
+    end
+
     assert :ex_gam in Application.spec(:spectre, :applications)
 
     refute Enum.any?(config[:deps], fn
