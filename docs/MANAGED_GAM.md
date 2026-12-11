@@ -264,8 +264,10 @@ gam = [
 ]
 ```
 
-A positive constant amount is also supported. Field names refer to top-level
-arguments. Missing, ambiguous or noninteger amounts and unmet conditions stop
+A positive constant amount is also supported. For a nested service request,
+`amount: {:field, ["input", "cents"]}` and
+`require_fields: %{["input", "currency"] => "EUR"}` select the exact fields
+inside the approved input. Each path segment traverses one map. Missing, ambiguous or noninteger amounts and unmet conditions stop
 the proposal before execution. The consent material includes the amount,
 meter, risk and reversibility. Activities use the same balance as the root
 and can only narrow the per-action cap. This does not issue a transferable

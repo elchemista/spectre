@@ -46,7 +46,7 @@ defmodule Spectre.Server.GAM.Managed.Limits do
     is_binary(risk) and risk != "" and
       is_boolean(Keyword.get(settings, :reversible, false)) and
       positive?(Keyword.get(settings, :observation_window_ms, 30_000)) and
-      is_map(fields) and not is_struct(fields) and Enum.all?(Map.keys(fields), &name?/1) and
+      is_map(fields) and not is_struct(fields) and Enum.all?(Map.keys(fields), &field_name?/1) and
       ExGAM.Canonical.Value.validate(fields) == :ok and valid_charge?(settings, meters)
   end
 
@@ -66,7 +66,10 @@ defmodule Spectre.Server.GAM.Managed.Limits do
     do: (is_atom(key) and key not in [nil, true, false]) or (is_binary(key) and key != "")
 
   defp positive?(n), do: is_integer(n) and n > 0
-  defp amount?({:field, key}), do: name?(key)
+  defp field_name?([_ | _] = keys), do: Enum.all?(keys, &name?/1)
+  defp field_name?(key), do: name?(key)
+
+  defp amount?({:field, key}), do: field_name?(key)
   defp amount?(n), do: positive?(n)
 
   @spec row(ExGAM.Row.t(), keyword()) :: ExGAM.Row.t()
@@ -97,12 +100,20 @@ defmodule Spectre.Server.GAM.Managed.Limits do
   end
 
   # Reject ambiguous atom/string spellings. Only application configuration names fields.
-  defp field(args, key) do
+  defp field(args, [key | tail]) do
+    with {:ok, child} <- field(args, key) do
+      if tail == [], do: {:ok, child}, else: field(child, tail)
+    end
+  end
+
+  defp field(args, key) when is_map(args) and not is_struct(args) do
     case for({k, value} <- args, name?(k), to_string(k) == to_string(key), do: value) do
       [value] -> {:ok, value}
       _ -> :error
     end
   end
+
+  defp field(_, _), do: :error
 
   defp requests(settings, args, context) do
     with {:ok, meter} <- Keyword.fetch(settings, :meter),

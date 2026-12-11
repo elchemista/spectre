@@ -210,4 +210,24 @@ defmodule Spectre.Server.ManagedLimitsTest do
     assert {:governed, %{outcome: %{status: :succeeded}}} = charge(server, 20)
     GenServer.stop(server)
   end
+
+  test "a nested service input binds currency and quantity to the signed request" do
+    rule = [
+      meter: :refunds,
+      amount: {:field, ["input", "cents"]},
+      require_fields: %{["input", "currency"] => "EUR"}
+    ]
+
+    {:ok, server} = Server.start_link(options(operations: %{charge: rule}))
+    args = %{"input" => %{"currency" => "EUR", "cents" => 25}, "cents" => 1}
+    assert {:ok, _} = GAM.submit(server, :charge, args)
+    assert_receive {:done, {:governed, %{act: act}}}, 5000
+    assert act.consequence["meter_requests"] == %{"refunds" => 25}
+    assert {:error, :managed_condition_unsatisfied} = Limits.charge(rule, %{"input" => []}, %{})
+
+    assert {:error, :invalid_meter_amount} =
+             Limits.charge(rule, put_in(args, ["input", :cents], 5), %{})
+
+    GenServer.stop(server)
+  end
 end
