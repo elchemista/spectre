@@ -954,7 +954,7 @@ defmodule Spectre.Server.Checkpoint do
       not is_integer(value.sequence) ->
         {:error, :invalid_checkpoint_sequence}
 
-      not valid_submission_keys?(Map.get(value, :external_submissions, %{})) ->
+      not Spectre.Server.SubmissionIndex.valid?(Map.get(value, :external_submissions, %{})) ->
         {:error, :invalid_checkpoint_submissions}
 
       true ->
@@ -963,18 +963,4 @@ defmodule Spectre.Server.Checkpoint do
   end
 
   defp validate(_, _), do: {:error, :unsupported_checkpoint_version}
-
-  @spec valid_submission_keys?(term()) :: boolean()
-  defp valid_submission_keys?(entries) when is_map(entries) and map_size(entries) <= 4096 do
-    Enum.all?(entries, fn
-      {key, %{id: id, fingerprint: fingerprint}} ->
-        is_binary(key) and byte_size(key) in 1..256 and is_binary(id) and id != "" and
-          is_binary(fingerprint) and byte_size(fingerprint) == 64
-
-      _ ->
-        false
-    end)
-  end
-
-  defp valid_submission_keys?(_), do: false
 end

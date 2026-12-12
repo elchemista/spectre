@@ -1,4 +1,4 @@
-# Spectre public API — 0.5.0
+# Spectre public API — 0.5.1
 
 This manifest lists the public AgentServer, Stack, routing, provider and managed GAM contracts. ExGAM documents the kernel and its record types. See [AgentServer](AGENT_SERVER.md), [Stack tools](STACK_TOOLS.md), [GAM](GAM.md) and the [migration guide](MIGRATING_TO_0_4.md).
 
@@ -334,7 +334,7 @@ Mix project version.
   - functions: `new/1`, `new/2`
 - `Spectre.Turn.Handler.Request`
 
-## AgentServer, Activities and GAM in 0.5.0
+## AgentServer, Activities and GAM in 0.5.1
 
 - `Spectre.Activity`
   - functions: `complete/2`, `fail/2`
@@ -391,7 +391,7 @@ Mix project version.
 - `Spectre.GAM.Value`
   - functions: `encode/1`, `encode/2`, `encode!/1`, `encode!/2`, `decode/1`, `decode/2`, `digest!/1`, `digest!/2`, `validate/1`, `validate/2`
 - `Spectre.GAM`
-  - functions: `engine_version/0`, `observe/2`, `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `submit/3`, `submit/4`
+  - functions: `balance/2`, `engine_version/0`, `observe/2`, `reconcile/2`, `recover/2`, `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `status/2`, `submission_capacity/1`, `submit/3`, `submit/4`
 
 - `Spectre.Server.PublicProjection`
   - callbacks: `init/1`, `push/2`, `finish/1`
@@ -412,7 +412,7 @@ Mix project version.
   - callbacks: `fetch/3`, `put/3`
 
 - `Spectre.Server.GAM.EffectAdapter`
-  - callbacks: `effect_schema/2`, `execute_effect/3`
+  - callbacks: `effect_schema/2`, `execute_effect/3`, `observe_effect/3`
 
 ## Application payload storage
 

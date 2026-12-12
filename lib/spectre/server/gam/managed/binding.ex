@@ -3,7 +3,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
   alias ExGAM, as: GAM
   alias ExGAM.Mind.Turn
   alias Spectre.Server.GAM.Effect
-  alias Spectre.Server.GAM.Managed.{Approval, Content, Executor, Gate, Ingress, Material}
+  alias Spectre.Server.GAM.Managed.{Approval, Content, Executor, Gate, Ingress, Limits, Material}
 
   @doc false
   @spec validate_overrides(map(), map()) :: :ok | {:error, term()}
@@ -108,6 +108,21 @@ defmodule Spectre.Server.GAM.Managed.Binding do
        else: {:error, :managed_candidate_envelope_changed}
   end
 
+  # Use runtime identity, never an alias or module supplied in the proposal.
+  defp authorize_activity(settings, context) do
+    if (context[:activity] || context[:activity_mount]) && Keyword.has_key?(settings, :activities) do
+      module =
+        case context do
+          %{activity_mount: %{module: module}} -> module
+          _ -> context[:server]
+        end
+
+      if module in settings[:activities], do: :ok, else: {:error, :activity_operation_not_allowed}
+    else
+      :ok
+    end
+  end
+
   @spec standard_candidate(map(), GAM.Mind.Turn.t(), map()) :: {:ok, map()} | {:error, term()}
   defp standard_candidate(args, turn, context) do
     host = context.managed
@@ -122,7 +137,9 @@ defmodule Spectre.Server.GAM.Managed.Binding do
              context
            ),
          true <- actual.contract_ref == effect.contract_ref,
-         true <- is_map(args) do
+         true <- is_map(args),
+         :ok <- authorize_activity(entry.settings, context),
+         {:ok, charges, cost} <- Limits.charge(entry.settings, args, context) do
       refs = host.refs
       policy = frozen_policy(entry, context)
 
@@ -143,7 +160,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
       with {:ok, consequence} <-
              Content.protect_consequence(
                host.options[:payload_store],
-               consequence,
+               Limits.bind(consequence, charges),
                host.refs.domain,
                context.command_id
              ) do
@@ -155,7 +172,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
            identity_key: "spectre:managed:" <> context.command_id,
            class: entry.class,
            consequence: consequence,
-           row: host.row,
+           row: Limits.row(host.row, entry.settings),
            requested_mandate_ref: host.mandate.ref,
            proposer_ref: refs.proposer,
            executor_ref: refs.executor,
@@ -171,18 +188,18 @@ defmodule Spectre.Server.GAM.Managed.Binding do
              source_evidence_refs: evidence,
              labels: []
            },
-           meter_requests: %{},
+           meter_requests: charges,
            executor_contract_ref: Executor.contract_ref(),
-           observation_window_ms: 30_000,
+           observation_window_ms: Keyword.get(entry.settings, :observation_window_ms, 30_000),
            consent: %{
              schema_version: 1,
              recipient_refs: recipient_refs(host, entry),
              data_digest: digest,
-             cost: 0,
+             cost: cost,
              purpose_ref: refs.purpose,
              purpose_params: host.mandate.purpose_params,
-             risk: "Application effect",
-             reversibility: false,
+             risk: Keyword.get(entry.settings, :risk, "Application effect"),
+             reversibility: Keyword.get(entry.settings, :reversible, false),
              alternatives: ["cancel"]
            }
          }}
@@ -261,14 +278,14 @@ defmodule Spectre.Server.GAM.Managed.Binding do
                recipient_refs: consent["recipient_refs"],
                approval_source_refs: [Ingress.ref()],
                data: candidate.consequence,
-               cost: 0,
+               cost: consent["cost"],
                purpose_ref: candidate.purpose_ref,
                purpose_params: candidate.purpose_params,
                risk: consent["risk"],
-               reversibility: false,
+               reversibility: consent["reversibility"],
                alternatives: consent["alternatives"],
                renderer_ref: "spectre:managed:consumer:v1",
-               rendered_payload: rendered,
+               rendered_payload: Limits.render(rendered, candidate),
                prepared_at: System.system_time(:millisecond)
              }) do
         {:ok, presentation,

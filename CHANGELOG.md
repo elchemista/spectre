@@ -6,6 +6,26 @@ minor releases may change public contracts. Patch releases ordinarily preserve t
 [0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
 constraint and opening existing stores.
 
+## 0.5.1
+
+- Require ExGAM 0.1.2 or a later 0.1.x release. Managed recovery reads
+  the original Attempt, Outcomes and Duties through `ExGAM.attempt_history/2`.
+- Inspect a managed command with `Spectre.GAM.status/2` and reconcile a single
+  uncertain Attempt with `recover/2`. Adapters can implement `observe_effect/3`
+  to read a receipt without repeating the effect. A renewed refusal remains
+  tied to the original command. A successful presentation cannot stand in for
+  the effect.
+- Configure optional operation identities across the Root and Activities.
+  Existing tasks require no meter. Applications retain their business rules
+  in `handle_action/2` and can narrow Activity access per operation.
+- Restore durable GAM state on a cold VM, compress local ledger records and
+  pack older submission keys into verified pages. Check retained capacity with
+  `Spectre.GAM.submission_capacity/1`. See [upgrade and rollback notes](docs/COMPATIBILITY.md#upgrading-existing-stores).
+- Separate input, consent, command execution and recovery from the Server's
+  OTP callbacks. Split Activity coordination, Managed GAM, Agent compilation
+  and Activity definitions into smaller internal modules. The public APIs
+  and process tree stay the same.
+
 ## 0.5.0
 
 - Use `Spectre.Activity` for route-only declarations, mounted Servers and

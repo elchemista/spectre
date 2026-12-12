@@ -1,4 +1,4 @@
-# Spectre 0.5.0 documentation
+# Spectre 0.5.1 documentation
 
 The application model is **Stack → Agent → Server**. GAM governs the operations
 the host declares consequential. For a first run, follow one of these paths:
@@ -11,7 +11,8 @@ the host declares consequential. For a first run, follow one of these paths:
 | Approval by a second agent | `mix run docs/examples/external_approval.exs` | A second AgentServer obtains a human decision for one exact request. |
 
 For a mission composed from a goal in chat, try the [Directive demo](DEMO.md#compose-and-control-a-mission-in-chat).
-Existing applications can start with the [0.4.1 upgrade notes](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver)
+For existing stores, check the [0.5.0 upgrade notes](COMPATIBILITY.md#upgrading-existing-stores),
+the [0.4.1 upgrade notes](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver)
 or the [0.3 migration](MIGRATING_TO_0_4.md#port-a-legacy-application).
 
 ## First steps

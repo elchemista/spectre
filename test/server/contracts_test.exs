@@ -66,7 +66,7 @@ defmodule Spectre.Server.ContractsTest do
 
     on_exit(fn -> Spectre.Test.Processes.stop(server) end)
     {:ok, id} = Server.input(server, "bad_state")
-    assert_receive {Server, ^server, {:callback_error, ^id, :handle_flow, reason}}
+    assert_receive {Server, ^server, {:callback_error, ^id, :handle_flow, reason}}, 5000
     assert reason.kind == :contract
     assert reason.contract == :assigns
     assert reason.path == [:count]
@@ -90,7 +90,8 @@ defmodule Spectre.Server.ContractsTest do
     {:ok, id} = Server.input(server, "bad_tag")
 
     assert_receive {Server, ^server,
-                    {:callback_error, ^id, :handle_flow, %{reason: :undeclared_tag, tag: :typo}}}
+                    {:callback_error, ^id, :handle_flow, %{reason: :undeclared_tag, tag: :typo}}},
+                   5000
 
     refute_receive :effect_invoked
   end

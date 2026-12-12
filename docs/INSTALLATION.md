@@ -22,17 +22,20 @@ Git, see [Install from Git](#install-from-git).
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.5.0"}
+    {:spectre, "~> 0.5.1"}
   ]
 end
 ```
 
 Add the companion packages your Stack installs. Check that each package's
-declared Spectre constraint includes `0.5.0`. Commit `mix.lock` to keep
+declared Spectre constraint includes `0.5.1`. Commit `mix.lock` to keep
 dependency versions reproducible.
 [Stack tools](STACK_TOOLS.md) and each package's installation guide cover configuration.
 
 ## Upgrading a durable AgentServer
+
+For 0.5.0, review [checkpoint and rollback compatibility](COMPATIBILITY.md#upgrading-existing-stores)
+before enabling field-based keys or archiving older submissions.
 
 Rehearse the upgrade on a copy of the coordination and GAM stores. The Root
 checks its definition fingerprint. A compatible application-level change can
@@ -43,8 +46,12 @@ the originating version before starting a fresh session. [Migration and recovery
 
 ## Upgrading GAM to ExGAM
 
-Spectre depends on `{:ex_gam, "~> 0.1.1"}` and manages the Domain for the
-AgentServer. Applications submit, revoke and resolve Duties through
+Spectre 0.5.1 requires `{:ex_gam, "~> 0.1.2"}` and manages the Domain for the
+AgentServer. If your application still locks ExGAM 0.1.1, run
+`mix deps.update spectre ex_gam` after updating your Spectre requirement.
+Recovery uses `ExGAM.attempt_history/2` to read a single Attempt in its Scope.
+
+Applications submit, revoke and resolve Duties through
 `Spectre.GAM`. A storage integration uses `Spectre.Server.Store` for the host
 contract, `Spectre.GAM.History` for canonical history, `Spectre.GAM.Projection`
 for stored rows and `Spectre.GAM.Value` for canonical encoding and digests.

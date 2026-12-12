@@ -354,6 +354,7 @@ defmodule Spectre.Server do
   defp valid_gam_options?(options) do
     allowed = [
       :operations,
+      :meters,
       :storage,
       :expires_at,
       :domain,

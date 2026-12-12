@@ -15,7 +15,7 @@ defmodule Spectre.Server.GAM.EffectAdapter do
   Runs one admitted operation with its frozen arguments and runtime context.
 
   The context includes the installation, effect configuration and schema hash.
-  It can also carry the Agent, identity, command ID, Activity, Activity, input
+  It can also carry the Agent, identity, command ID, Activity, mount, input
   and current flow. Return a portable success receipt or a classified error.
   Use `:definitive_no_effect` when you know no effect occurred and
   `:ambiguous` when the outcome requires reconciliation.
@@ -29,5 +29,12 @@ defmodule Spectre.Server.GAM.EffectAdapter do
   Return a nonempty binary hash or a registration error.
   """
   @callback effect_schema(atom() | binary(), map()) :: {:ok, binary()} | {:error, term()}
-  @optional_callbacks effect_schema: 2
+  @doc """
+  Looks up a definitive receipt for an uncertain execution without submitting it again.
+  The runtime supplies the original frozen arguments and execution identity.
+  Return an error if the provider cannot establish the outcome.
+  """
+  @callback observe_effect(atom() | binary(), map(), map()) ::
+              {:ok, :succeeded | :failed | :definitive_no_effect, term()} | {:error, term()}
+  @optional_callbacks effect_schema: 2, observe_effect: 3
 end

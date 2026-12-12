@@ -29,17 +29,65 @@ defmodule Spectre.GAM do
   Mounted Activities receive work through their parent rather than this API.
 
   A `:key` is a nonempty string of at most 256 bytes. Retrying the same key and
-  request returns the original command ID; changing the request returns a
-  conflict. Keys are acquired atomically with the command checkpoint and are
-  retained across recovery. Each Server retains up to 4096 keys and refuses new
-  keyed submissions when full; it never evicts keys and silently reexecutes.
-  The guarantee follows the configured storage lifetime, not external delivery.
+  request returns the original command ID. Changing the request returns a
+  conflict. When an operation defines `idempotency_key: {:field, "request_id"}`,
+  supply that field in the arguments and omit `:key`.
+
+  Keys are acquired atomically with the command checkpoint. The Server retains
+  about `:submission_hot_keys` recent entries (default 1000) before packing older
+  ones. All keys count toward `:submission_capacity` (default 4096). At capacity
+  the Server still recognizes retries and accepts unkeyed work. The guarantee
+  lasts as long as the configured store. External delivery needs its own checks.
   """
   @spec submit(GenServer.server(), atom() | binary() | tuple(), map(), keyword()) ::
           {:ok, binary()} | {:error, term()}
   def submit(server, operation, arguments, opts \\ []) do
     GenServer.call(server, {Spectre.Server.Runtime, :submit, operation, arguments, opts})
   end
+
+  @doc """
+  Looks up a managed operation by the original command ID. Only the root
+  consumer can read it. The status describes the registered effect. A separate
+  business result, if any, belongs to the application's adapter.
+  """
+  @spec status(GenServer.server(), binary()) :: {:ok, map()} | {:error, term()}
+  def status(server, id) when is_binary(id) and byte_size(id) in 1..256,
+    do: GenServer.call(server, {Spectre.Server.Runtime, :managed_read, :status, id})
+
+  def status(_, _), do: {:error, :invalid_command_id}
+
+  @doc """
+  Observes a single uncertain Attempt by command ID. Returns the current status
+  for other states. Never proposes, re-executes, confirms or closes a Duty.
+  """
+  @spec recover(GenServer.server(), binary()) :: {:ok, map()} | {:error, term()}
+  def recover(server, id) do
+    case status(server, id) do
+      {:ok, %{status: :uncertain, attempt_ref: ref}} when is_binary(ref) ->
+        with {:ok, _} <- reconcile(server, ref), do: status(server, id)
+
+      other ->
+        other
+    end
+  end
+
+  @doc "Reads an explicitly configured meter. Ordinary operations need no meter."
+  @spec balance(GenServer.server(), atom() | binary()) :: {:ok, map()} | {:error, term()}
+  def balance(server, name)
+      when (is_atom(name) and name not in [nil, true, false]) or
+             (is_binary(name) and name != ""),
+      do: GenServer.call(server, {Spectre.Server.Runtime, :managed_read, :balance, name})
+
+  def balance(_, _), do: {:error, :invalid_meter}
+
+  @doc """
+  Asks the registered observer for a late receipt for this exact Attempt.
+  Only the Root consumer may request it. Repeated calls return the definitive
+  Outcome. Review and disposition of an open Duty remain independent.
+  """
+  @spec reconcile(GenServer.server(), binary()) :: {:ok, ExGAM.Outcome.t()} | {:error, term()}
+  def reconcile(server, attempt_ref),
+    do: GenServer.call(server, {Spectre.Server.Runtime, :reconcile, attempt_ref}, 20_000)
 
   @doc """
   Revokes an AgentServer's application mandate through the existing GAM kernel.
@@ -69,4 +117,9 @@ defmodule Spectre.GAM do
   def resolve_duty(server, duty_ref, kind, opts \\ []) do
     GenServer.call(server, {Spectre.Server.Runtime, :resolve_duty, duty_ref, kind, opts})
   end
+
+  @doc "Counts retained external submission keys. At 80% the status changes to :warning."
+  @spec submission_capacity(GenServer.server()) :: {:ok, map()} | {:error, atom()}
+  def submission_capacity(server),
+    do: GenServer.call(server, {Spectre.Server.Runtime, :submission_capacity})
 end

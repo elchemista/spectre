@@ -1,0 +1,438 @@
+defmodule Spectre.Server.ManagedOperationTest do
+  use ExUnit.Case, async: false
+  alias Spectre.{GAM, Server}
+
+  defmodule Effect do
+    @behaviour Spectre.Server.GAM.EffectAdapter
+    @impl true
+    def execute_effect(op, args, _) do
+      send(Spectre.Server.ManagedOperationTest, {:executed, op, args})
+      if args[:lost], do: {:error, :ambiguous, :timeout}, else: {:ok, :done}
+    end
+
+    @impl true
+    def observe_effect(op, _, _) do
+      send(Spectre.Server.ManagedOperationTest, {:observed, op})
+      {:ok, :succeeded, %{reference: "original"}}
+    end
+  end
+
+  defmodule Package do
+    use Spectre.Stack.Installable, id: :operations, version: "0.1.0", spectre: "~> 0.5.0"
+    @impl true
+    def effects(_) do
+      for op <- [:task, :publish], into: %{} do
+        {op,
+         %{
+           contract: 1,
+           adapter: Effect,
+           operation: op,
+           side_effect: :reconcilable,
+           material: :arguments,
+           partition: [:subject],
+           schema_hash: nil,
+           config: %{}
+         }}
+      end
+    end
+  end
+
+  defmodule Child do
+    use Spectre.Activity
+    def handle_start(args, ctx), do: propose(ctx, :task, args)
+    def handle_result(:propose, {:governed, _}, ctx), do: complete(ctx, :ok)
+    def handle_result(:propose, {:error, reason}, ctx), do: complete(ctx, reason)
+    def handle_result(tag, result, ctx), do: super(tag, result, ctx)
+  end
+
+  defmodule Stack do
+    use Spectre.Stack
+    install(Package)
+    activity(:child, Child)
+  end
+
+  defmodule App do
+    use Spectre.Server
+    def handle_action(%{args: %{mode: :invalid}}, _), do: :unsupported
+    def handle_action(%{args: %{mode: :volatile}}, _), do: {:reject, self()}
+    def handle_action(%{args: %{mode: :deny}}, _), do: {:reject, :application_policy}
+    def handle_action(%{args: %{mode: :ask}}, _), do: :confirm
+    def handle_action(_, _), do: :default
+
+    def handle_info(:resume_wait, ctx) do
+      [pending] = Map.values(ctx.pending_by_id)
+      {:noreply, resume_pending(ctx, pending.id)}
+    end
+
+    def handle_info(message, ctx), do: super(message, ctx)
+
+    def handle_call({:run, args}, _, ctx), do: {:reply, :ok, start_activity(ctx, :child, args)}
+    def handle_call(request, from, ctx), do: super(request, from, ctx)
+
+    def handle_result(:submission, result, ctx) do
+      send(Spectre.Server.ManagedOperationTest, {:result, result})
+      no_response(ctx)
+    end
+
+    def handle_result(tag, result, ctx), do: super(tag, result, ctx)
+  end
+
+  defmodule Agent do
+    use Spectre.Agent, stack: Stack, server: App
+  end
+
+  setup do
+    Process.register(self(), __MODULE__)
+    :ok
+  end
+
+  defp opts(gam, options \\ []) do
+    [
+      agent: Agent,
+      consumer: self(),
+      identity: %{subject: "user-#{inspect(self())}", tenant: "one"},
+      gam: gam
+    ] ++
+      options
+  end
+
+  defp accept(server) do
+    assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5000
+    ref = material["presentation_ref"]
+    :ok = Server.presented(server, ref)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5000
+    {:ok, _} = Server.decide(server, nil, ref, :confirm)
+  end
+
+  test "ordinary tasks have no counter, even when a separate optional meter is exhausted" do
+    server =
+      start_supervised!(
+        {Server,
+         opts(
+           [
+             meters: %{optional: 0},
+             operations: %{
+               task: [],
+               publish: [meter: :optional, amount: 1, confirm: true]
+             }
+           ],
+           submission_capacity: 1
+         )}
+      )
+
+    assert {:ok, %{available: 0}} = GAM.balance(server, :optional)
+    assert {:ok, blocked} = GAM.submit(server, :publish, %{})
+    assert_receive {:result, {:error, {:insufficient_meter_quantity, "optional"}}}, 5000
+    assert {:ok, %{status: :rejected, attempt_ref: nil}} = GAM.status(server, blocked)
+    refute_receive {Server.GAM.Managed, _, {:presentation, _}}
+    refute_receive {:executed, :publish, _}
+
+    for n <- 1..5 do
+      assert {:ok, id} = GAM.submit(server, :task, %{n: n})
+      assert_receive {:executed, :task, %{n: ^n}}, 5000
+      assert_receive {:result, {:governed, %{outcome: %{status: :succeeded}}}}, 5000
+      assert {:ok, %{command_id: ^id, status: :succeeded}} = GAM.status(server, id)
+    end
+
+    assert {:ok, %{used: 0}} = GAM.submission_capacity(server)
+  end
+
+  test "the application can deny, request confirmation or allow, without any meters" do
+    server = start_supervised!({Server, opts(operations: %{task: []})})
+    assert {:ok, rejected} = GAM.submit(server, :task, %{mode: :deny})
+    assert_receive {:result, {:error, {:action_rejected, :application_policy}}}, 5000
+    assert {:ok, %{status: :rejected, attempt_ref: nil}} = GAM.recover(server, rejected)
+    refute_receive {:executed, _, _}
+    assert {:ok, id} = GAM.submit(server, :task, %{mode: :ask})
+    assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5000
+    ref = material["presentation_ref"]
+    :ok = Server.presented(server, ref)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5000
+    assert {:ok, %{status: :awaiting_confirmation}} = GAM.recover(server, id)
+    assert {:error, :unknown_command} = GAM.status(server, "show:" <> id)
+    {:ok, _} = Server.decide(server, nil, ref, :confirm)
+    assert_receive {:executed, :task, _}, 5000
+    assert_receive {:result, {:governed, _}}, 5000
+    assert {:ok, %{status: :succeeded}} = GAM.status(server, id)
+    assert {:error, :unknown_meter} = GAM.balance(server, :absent)
+    assert {:error, :unknown_command} = GAM.status(server, "unknown")
+    assert {:error, :invalid_command_id} = GAM.recover(server, "")
+    assert {:error, :invalid_meter} = GAM.balance(server, nil)
+
+    assert {:error, :untrusted_audit_transport} =
+             Task.async(fn -> GAM.status(server, id) end) |> Task.await()
+
+    assert {:error, :untrusted_audit_transport} =
+             Task.async(fn -> GAM.balance(server, :absent) end) |> Task.await()
+  end
+
+  @tag :tmp_dir
+  test "a declined presentation stays rejected across a restart", %{tmp_dir: dir} do
+    options = opts(storage: {:disk, dir}, operations: %{task: [confirm: true]})
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, id} = GAM.submit(server, :task, %{})
+    assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5000
+    ref = material["presentation_ref"]
+    :ok = Server.presented(server, ref)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5000
+    {:ok, _} = Server.decide(server, nil, ref, :reject)
+    assert_receive {:result, {:consent, :rejected}}, 5000
+    GenServer.stop(server)
+    {:ok, server} = Server.start_link(options)
+
+    assert {:ok, %{status: :rejected, next_action: :none, attempt_ref: nil}} =
+             GAM.recover(server, id)
+
+    refute_receive {:executed, _, _}
+    refute_receive {:observed, _}
+    GenServer.stop(server)
+  end
+
+  @tag :tmp_dir
+  test "a renewed presentation reports the refusal on the original command", %{tmp_dir: dir} do
+    options = opts(storage: {:disk, dir}, operations: %{task: [confirm: true]})
+    {:ok, first} = Server.start_link(options)
+    assert {:ok, id} = GAM.submit(first, :task, %{})
+    assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5000
+    :ok = Server.presented(first, material["presentation_ref"])
+    assert_receive {Server, ^first, {:pending, _, _}}, 5000
+    GenServer.stop(first)
+
+    {:ok, second} = Server.start_link(options)
+    assert {:ok, %{status: :suspended, next_action: :resume}} = GAM.status(second, id)
+    send(second, :resume_wait)
+    assert_receive {Server.GAM.Managed, _, {:presentation, renewed}}, 5000
+    ref = renewed["presentation_ref"]
+    :ok = Server.presented(second, ref)
+    assert_receive {Server, ^second, {:pending, _, _}}, 5000
+    assert {:ok, %{status: :awaiting_confirmation}} = GAM.status(second, id)
+    {:ok, _} = Server.decide(second, nil, ref, :reject)
+    assert_receive {:result, {:consent, :rejected}}, 5000
+    GenServer.stop(second)
+
+    {:ok, third} = Server.start_link(options)
+    assert {:ok, %{status: :rejected, attempt_ref: nil}} = GAM.recover(third, id)
+    refute_receive {:executed, _, _}
+    refute_receive {:observed, _}
+    GenServer.stop(third)
+  end
+
+  @tag :tmp_dir
+  test "a field binds one command across confirmations and disk restart", %{tmp_dir: dir} do
+    args = %{document: %{id: "A"}, revision: 1}
+    task = [confirm: true, idempotency_key: {:field, ["document", "id"]}]
+    options = opts(storage: {:disk, dir}, operations: %{task: task})
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, id} = GAM.submit(server, :task, args)
+    accept(server)
+    assert_receive {:result, {:governed, _}}, 5000
+    assert_receive {:executed, :task, ^args}
+    GenServer.stop(server)
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, ^id} = GAM.submit(server, :task, args)
+    assert {:ok, %{status: :succeeded, requires_review: false}} = GAM.recover(server, id)
+    assert {:error, :submission_key_conflict} = GAM.submit(server, :task, %{args | revision: 2})
+
+    for invalid <- [
+          %{},
+          %{document: %{id: ""}},
+          %{document: %{id: nil}},
+          %{document: %{"id" => "x", id: "y"}}
+        ] do
+      assert {:error, :invalid_idempotency_key} = GAM.submit(server, :task, invalid)
+    end
+
+    assert {:error, :invalid_idempotency_key} = GAM.submit(server, :task, args, key: "bypass")
+    refute_receive {:executed, _, _}
+    refute_receive {Server.GAM.Managed, _, {:presentation, _}}
+    GenServer.stop(server)
+  end
+
+  @tag :tmp_dir
+  test "recovery by command id observes once and leaves independent review open", %{tmp_dir: dir} do
+    options = opts(storage: {:disk, dir}, operations: %{task: []})
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, id} = GAM.submit(server, :task, %{lost: true})
+    assert_receive {:executed, :task, _}, 5000
+    assert_receive {:result, {:governed, %{attempt: %{ref: ref}}}}, 5000
+    GenServer.stop(server)
+    {:ok, server} = Server.start_link(options)
+
+    assert {:ok, %{status: :uncertain, attempt_ref: ^ref, next_action: :reconcile}} =
+             GAM.status(server, id)
+
+    assert {:ok,
+            %{status: :succeeded, attempt_ref: ^ref, next_action: :review, requires_review: true} =
+              result} = GAM.recover(server, id)
+
+    assert_receive {:observed, :task}
+    assert {:ok, ^result} = GAM.recover(server, id)
+    refute_receive {:observed, :task}
+    refute_receive {:executed, _, _}
+    GenServer.stop(server)
+  end
+
+  test "reconciliation hides an attempt from another tenant with the same subject" do
+    first = opts(operations: %{task: []})
+    second = Keyword.update!(first, :identity, &%{&1 | tenant: "two"})
+    owner = start_supervised!({Server, first}, id: :owner)
+    other = start_supervised!({Server, second}, id: :other)
+
+    assert {:ok, _} = GAM.submit(owner, :task, %{lost: true})
+    assert_receive {:executed, :task, _}, 5000
+    assert_receive {:result, {:governed, %{attempt: %{ref: ref}}}}, 5000
+
+    assert {:error, :unknown_attempt} = GAM.reconcile(other, ref)
+    refute_receive {:observed, _}
+    assert {:ok, %{status: :succeeded, attempt_ref: ^ref}} = GAM.reconcile(owner, ref)
+    assert_receive {:observed, :task}
+    refute_receive {:executed, _, _}
+  end
+
+  test "concurrent activities share one operation identity" do
+    task = [idempotency_key: {:field, :id}, activities: [Child]]
+    server = start_supervised!({Server, opts(operations: %{task: task})})
+    for _ <- 1..2, do: assert(:ok == GenServer.call(server, {:run, %{id: "same"}}))
+    assert_receive {Server, ^server, {:activity, _, {:completed, :ok}}}, 5000
+
+    assert_receive {Server, ^server,
+                    {:activity, _, {:completed, {:duplicate_submission, original}}}},
+                   5000
+
+    assert {:ok, %{status: :succeeded}} = GAM.status(server, original)
+    assert_receive {:executed, :task, _}
+    refute_receive {:executed, _, _}
+  end
+
+  @tag :tmp_dir
+  test "an operation claim also protects a later Activity after a restart", %{tmp_dir: dir} do
+    task = [idempotency_key: {:field, "id"}]
+    options = opts(storage: {:disk, dir}, operations: %{task: task, publish: task})
+    {:ok, server} = Server.start_link(options)
+    args = %{id: 42, value: "A"}
+    assert {:ok, id} = GAM.submit(server, :task, args)
+    assert_receive {:executed, :task, ^args}, 5000
+    assert_receive {:result, {:governed, _}}, 5000
+    GenServer.stop(server)
+
+    {:ok, server} = Server.start_link(options)
+
+    for {input, result} <- [
+          {args, {:duplicate_submission, id}},
+          {%{args | value: "B"}, :submission_key_conflict},
+          {%{}, :invalid_idempotency_key}
+        ] do
+      :ok = GenServer.call(server, {:run, input})
+      assert_receive {Server, ^server, {:activity, _, {:completed, ^result}}}, 5000
+    end
+
+    refute_receive {:executed, :task, _}
+    assert {:ok, other} = GAM.submit(server, :publish, args)
+    refute other == id
+    assert_receive {:executed, :publish, ^args}, 5000
+    assert_receive {:result, {:governed, _}}, 5000
+    GenServer.stop(server)
+  end
+
+  test "a refused admission has a status and cannot be executed through recovery" do
+    gam = [meters: %{optional: 0}, operations: %{task: [meter: :optional, amount: 1]}]
+    server = start_supervised!({Server, opts(gam)})
+    assert {:ok, id} = GAM.submit(server, :task, %{})
+    assert_receive {:result, {:governed, %{act: nil, decision: %{outcome: reason}}}}, 5000
+
+    assert {:ok, %{status: ^reason, attempt_ref: nil, next_action: :none}} =
+             GAM.recover(server, id)
+
+    refute_receive {:executed, _, _}
+    refute_receive {:observed, _}
+  end
+
+  test "operation authority can be limited to the root independently of resource accounting" do
+    server = start_supervised!({Server, opts(operations: %{task: [activities: []]})})
+    :ok = GenServer.call(server, {:run, %{id: "private"}})
+
+    assert_receive {Server, ^server,
+                    {:activity, _, {:completed, :activity_operation_not_allowed}}},
+                   5000
+
+    refute_receive {:executed, _, _}
+    assert {:ok, _} = GAM.submit(server, :task, %{})
+    assert_receive {:executed, :task, _}, 5000
+  end
+
+  @tag :tmp_dir
+  test "old external keys remain idempotent on disk even at capacity", %{tmp_dir: dir} do
+    options =
+      opts([storage: {:disk, dir}, operations: %{task: []}],
+        submission_hot_keys: 1,
+        submission_capacity: 3
+      )
+
+    {:ok, server} = Server.start_link(options)
+
+    ids =
+      for i <- 1..3 do
+        assert {:ok, id} = GAM.submit(server, :task, %{i: i}, key: to_string(i))
+        assert_receive {:executed, :task, _}, 5000
+        assert_receive {:result, {:governed, _}}, 5000
+        id
+      end
+
+    GenServer.stop(server)
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, %{used: 3, status: :full}} = GAM.submission_capacity(server)
+
+    for {id, i} <- Enum.with_index(ids, 1) do
+      assert {:ok, ^id} = GAM.submit(server, :task, %{i: i}, key: to_string(i))
+    end
+
+    assert {:error, :submission_key_conflict} = GAM.submit(server, :task, %{}, key: "1")
+    assert {:error, :submission_key_capacity_reached} = GAM.submit(server, :task, %{}, key: "4")
+    refute_receive {:executed, _, _}
+    GenServer.stop(server)
+  end
+
+  test "invalid application policies reject acquisition without claiming the key" do
+    server = start_supervised!({Server, opts(operations: %{task: []})})
+
+    for mode <- [:invalid, :volatile] do
+      assert {:error, {:submission_rejected, _}} =
+               GAM.submit(server, :task, %{mode: mode}, key: "one")
+    end
+
+    assert {:ok, %{used: 0}} = GAM.submission_capacity(server)
+    assert {:ok, _} = GAM.submit(server, :task, %{}, key: "one")
+    assert_receive {:executed, :task, %{}}, 5000
+    assert_receive {:result, {:governed, _}}, 5000
+  end
+
+  test "invalid application bindings fail at startup" do
+    for bindings <- [[], %{task: []}, %{task: %{candidate: {App, :missing}}}] do
+      assert {:error, {:invalid_managed_bindings, _}} =
+               Server.start_link(opts(operations: %{task: []}, bindings: bindings))
+    end
+
+    assert {:error, {:invalid_managed_limits, %{path: [:gam, :meters]}}} =
+             Server.start_link(opts(operations: %{task: []}, meters: %{nil => 1}))
+  end
+
+  test "configuration errors identify the operation and invalid setting" do
+    for {key, settings} <- [
+          idempotency_key: [idempotency_key: :id],
+          idempotency_key: [idempotency_key: {:field, []}],
+          activities: [activities: "child"],
+          meter: [meter: :missing, amount: 1],
+          amount: [meter: :test],
+          amount: [meter: :test, amount: -1],
+          amount: [amount: 2],
+          max_amount: [meter: :test, amount: 1, max_amount: 0],
+          require_fields: [require_fields: false],
+          risk: [risk: 1],
+          reversible: [reversible: nil],
+          observation_window_ms: [observation_window_ms: 0]
+        ] do
+      assert {:error, {:invalid_managed_limits, %{path: [:gam, :operations, :task, ^key]}}} =
+               Server.start_link(opts(operations: %{task: settings}, meters: %{test: 5}))
+    end
+  end
+end

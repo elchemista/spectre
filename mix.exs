@@ -1,7 +1,7 @@
 defmodule Spectre.MixProject do
   use Mix.Project
 
-  @version "0.5.0"
+  @version "0.5.1"
   @source_url "https://github.com/elchemista/spectre"
   @homepage_url "https://spectre.guide"
   @example_files ~w(
@@ -121,7 +121,10 @@ defmodule Spectre.MixProject do
 
   defp deps do
     [
-      {:ex_gam, "~> 0.1.1"},
+      case System.get_env("SPECTRE_EX_GAM_PATH") do
+        nil -> {:ex_gam, "~> 0.1.2"}
+        path -> {:ex_gam, path: Path.expand(path, __DIR__)}
+      end,
       {:uuid_v7, "~> 0.6.0"},
       {:vettore, "~> 0.3.7"},
       {:ex_doc, "~> 0.40.3", only: :dev, runtime: false},

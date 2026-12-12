@@ -76,7 +76,7 @@ defmodule SpectreDefinitionCanonicalTest do
   alias SpectreDefinitionCanonicalTest.UnsafePromptAgent
 
   test "reports the running release version" do
-    assert Spectre.version() == "0.5.0"
+    assert Spectre.version() == "0.5.1"
   end
 
   test "compiled Agent and mounted Activity lower into one portable canonical envelope" do

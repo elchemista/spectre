@@ -1,4 +1,4 @@
-# Testing Spectre 0.5.0
+# Testing Spectre 0.5.1
 
 The CI workflow is the source of truth for release checks. It tests Elixir
 `1.19.x` / OTP `28.x` and Elixir `1.20.x` / OTP `29.x`. Use separate build
@@ -61,6 +61,10 @@ the changed package binding. The same suite checks that a compatible binding
 can replay a safe request with its original command ID.
 `test/server/checkpoint_route_migration_test.exs` covers invalid migrations and
 checks the stored values stay intact.
+
+For 0.5.1, `test/server/cold_vm_recovery_test.exs` verifies that a fresh VM can
+reopen archived keys. `test/server/managed_operation_test.exs` checks recovery
+by command ID, including a refusal after a presentation is renewed.
 
 For the 0.5.0 upgrade boundary, `test/server/checkpoint_routing_test.exs` covers
 legacy-only mounted keys. `test/server/gam_consent_boundaries_test.exs` and

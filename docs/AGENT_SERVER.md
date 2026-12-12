@@ -1,4 +1,4 @@
-# Agent, Server and Activities in 0.5.0
+# Agent, Server and Activities in 0.5.1
 
 AgentServer manages GAM automatically. For startup, application callbacks and
 the boundary between application policy and kernel invariants, see
@@ -665,7 +665,9 @@ already committed effect.
 ## Checkpoints and reconciliation
 
 For a 0.4.1 deployment, check for retired mounted checkpoint keys and frozen
-execution records before opening a production store with 0.5.0. [Upgrade errors](MIGRATING_TO_0_4.md#opening-existing-data).
+execution records before opening a production store with 0.5.1.
+[Upgrade errors](MIGRATING_TO_0_4.md#opening-existing-data). For a 0.5.0
+deployment, review the [submission index format](COMPATIBILITY.md#upgrading-existing-stores).
 
 The default runs entirely in RAM without a database or satellite package.
 For durable custom storage, one module can implement `Spectre.Server.Store`

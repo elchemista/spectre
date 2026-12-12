@@ -48,6 +48,22 @@ trusted consumer; a BEAM PID alone cannot prove that identity.
 | `storage: {:ledger, {Adapter, options}}` | Use a compatible application-supplied GAM adapter and coordination `store:`. |
 | `storage: {MyApp.Storage, reference}` | Use a custom unified Server Store. The same provider reference reaches the coordination, ledger and optional projection callbacks. |
 
+Managed GAM enables compression for the built-in ephemeral ledger and new
+frames of the local disk ledger. Existing disk frames remain readable.
+Compression preserves all logical Entries, including the original Attempt
+and its later observations. Long-running Domains still accumulate history.
+Use a projection-backed store to keep historical records off the hot path.
+
+The coordination store retains a one-use key for every checked-out execution.
+Once consumed, a compact marker prevents reuse across restarts. Deleting
+these keys can invalidate replay protection.
+
+On a cold restart, durable recovery loads the installed Spectre and ExGAM
+modules before decoding prior records. A fresh local disk store with its own
+empty journal skips that step. Shared providers load the modules after
+the session lookup and before opening the Domain. Applications
+that persist their own atoms should load their trusted definitions on startup.
+
 With PostgreSQL Ledger, the application starts its Repo and installs migrations
 before starting Servers. Startup creates neither databases nor tables. Its
 `gam_domain/1` integration supplies canonical history and the disposable
@@ -227,12 +243,114 @@ Allowed options are `on_result`, `confirmation` and `key`. Acquisition returns a
 command ID; the Server receives the eventual `handle_result/3`. A busy Server
 rejects before acquisition. Submitters cannot approve on behalf of the user.
 
-An optional nonempty key of at most 256 bytes deduplicates acquisition. The same
-request returns its original ID; changed material returns
-`:submission_key_conflict`. Keys are checkpointed atomically, with at most 4,096
-retained keys per Server. Exhaustion refuses new keyed submissions rather than
-forgetting protection. This is acquisition deduplication within the storage
-lifetime, not exactly-once external delivery.
+An optional nonempty key of at most 256 bytes deduplicates acquisition.
+The same request returns its original ID. Changed material returns
+`:submission_key_conflict`. Keys are checkpointed atomically. Set the positive
+Server option `:submission_capacity` to change the default of 4,096.
+The root consumer can poll `Spectre.GAM.submission_capacity(server)` for
+`used`, `remaining`, `limit` and `status`. At 80% status changes to `:warning`.
+At capacity new keys fail with `:submission_key_capacity_reached`. Retained
+keys still work, even after lowering the limit. Keep the checkpoint and raise
+the limit before exhaustion. Acquiring one command does not guarantee
+exactly-once delivery at an external provider.
+
+### Keep the checkpoint small
+
+Unkeyed submissions consume no entries in the key index. For keyed requests
+the Server keeps about 1,000 recent entries in a map. Older entries move to
+packed pages in batches of up to 64. The checkpoint retains short lookup hints.
+Every match requires the full key digest and the request fingerprint.
+With a coordination store, back up the pages along with the checkpoint.
+A missing or corrupt matching page returns `:submission_index_unavailable`.
+Volatile or detached checkpoints keep packed bytes inline.
+
+Set the Server option `:submission_hot_keys` to a positive integer or
+`:infinity` to disable new page creation. Archiving preserves every key and
+its place in `:submission_capacity`. Existing flat checkpoints remain readable.
+Before rolling back to a reader that only understands flat string keys, restore
+a compatible snapshot and account for any effects executed since that snapshot.
+
+## Let the application define its operations
+
+Ordinary tasks have no budget. Register the effects your application exposes.
+Use [the application callback](#customize-business-policy) to apply your own
+rules. The application chooses when to request a decision and who can make it.
+
+```elixir
+gam = [
+  operations: %{
+    task: [],
+    publish: [idempotency_key: {:field, "request_id"}, activities: [MyApp.Publisher]]
+  }
+]
+```
+
+The optional `activities` list narrows the allowed Activity modules for that
+operation. An empty list restricts the operation to the Root. Omitting the
+option keeps existing mount and tool restrictions. A module name in request
+arguments never grants permission.
+
+For `:publish`, supply a stable ID for one intent. Use an integer or a nonempty
+binary of up to 256 bytes. Nested paths such as `{:field, ["input", "id"]}`
+are supported. Missing or ambiguous fields and an additional caller `:key`
+produce `:invalid_idempotency_key`. An exact retry through `submit/4` returns
+the original external command ID. Changing the request causes a conflict.
+
+The Root and its Activities also share an operation claim per Domain before
+confirmation or execution. A competing proposal gets
+`{:duplicate_submission, original_command_id}` or `:submission_key_conflict`
+through its result callback. Each distinct configured ID adds a durable claim
+when the store is persistent. Reuse an ID only for the same intent, including
+after a refusal. Give a genuinely new intent its own ID.
+
+### Compatibility with configured meters
+
+Accounting remains opt-in. Only an operation with a configured `:meter`
+and `:amount` uses that meter. Existing configurations can use a positive
+constant or `{:field, "units"}`, with optional `:max_amount` and
+`:activity_max_amount` per invocation. Activities share the Domain's meter.
+The root consumer can inspect it with `Spectre.GAM.balance(server, name)`.
+A known shortfall prevents an unnecessary prompt. GAM checks the actual
+reservation at admission. Changes to durable authority settings require an
+explicit migration.
+
+An optional `require_fields` map checks exact values independently of meters.
+Field paths traverse maps and reject ambiguous atom and string spellings.
+Invalid settings report a path such as `[:gam, :operations, :publish, :activities]`
+and a reason inside `:invalid_managed_limits`.
+
+## Recovery after a lost reply
+
+An effect adapter may implement `observe_effect/3`. It receives the frozen
+arguments, execution identity and installation configuration. Look up the
+original provider reference. Return `{:ok, :succeeded, receipt}`,
+`{:ok, :failed, receipt}` or `{:ok, :definitive_no_effect, receipt}` only when
+the provider establishes that fact. Use `{:error, reason}` when still unsure.
+Timeout alone is insufficient to release a reservation.
+
+The root consumer can use the command ID returned by `submit/4`.
+
+```elixir
+{:ok, state} = Spectre.GAM.status(server, command_id)
+
+if state.next_action == :reconcile do
+  Spectre.GAM.recover(server, command_id)
+end
+```
+
+`status/2` returns the effect status, Act and Attempt references, open Duties,
+`requires_review` and `next_action`. A status such as `:awaiting_confirmation`
+or `:pending` means the operation is still in progress. A missing decision and
+no matching pending work or rejection can yield `:unknown_command`. That is
+never proof that an external effect did not happen.
+
+`recover/2` asks the observer about a single uncertain Attempt. It never
+executes the effect, gives consent or closes a Duty. If you already have the
+Attempt reference, use `Spectre.GAM.reconcile(server, attempt_ref)` directly.
+A definitive receipt becomes Evidence and an Outcome on that same Attempt.
+An independent reviewer can use `Spectre.GAM.resolve_duty/4` with supporting
+references for a remaining Duty. An adapter that only confirms delivery can
+only establish delivery. The application defines the meaning of its result.
 
 ## External human approval
 

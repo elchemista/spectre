@@ -22,6 +22,19 @@ Stack runtime. The Server behaviour runs inside the Runtime process and receives
 application messages through ordinary OTP callbacks. The Runtime handles its
 workers and timers before delegating these callbacks.
 
+The Runtime remains the single owner of the conversation state. Its internal
+modules run in the caller's process. To trace a turn, start with
+`Runtime.Input`, follow the application callback through `Runtime.Callbacks`
+and `Runtime.Acquisition`, then follow the commands through `Runtime.Commands`.
+Worker replies return to the Runtime mailbox. `Runtime.Results` stages them
+for `Runtime.Transitions`. On restart, `Runtime.Recovery` replays the inbox
+before the outbox.
+
+`Server.Activities` coordinates child executions and `Server.GAM.Managed`
+coordinates authority and recovery. Their helper modules live alongside
+them under `server/activities/` and `server/gam/managed/`. Agent and Activity
+declarations are compiled separately under `agent/` and `activity/definition/`.
+
 ## Follow one decision
 
 For “My parcel arrived damaged”, the application can change each of these
