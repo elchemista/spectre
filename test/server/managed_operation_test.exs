@@ -428,6 +428,16 @@ defmodule Spectre.Server.ManagedOperationTest do
 
     for {id, i} <- Enum.with_index(ids, 1) do
       assert {:ok, ^id} = GAM.submit(server, :task, %{i: i}, key: to_string(i))
+
+      assert {:ok, ^id} =
+               GAM.submit(server, :task, %{i: i}, key: to_string(i), on_result: :submission)
+
+      assert {:ok, ^id} =
+               GAM.submit(server, :task, %{i: i},
+                 confirmation: false,
+                 on_result: :submission,
+                 key: to_string(i)
+               )
     end
 
     assert {:error, :submission_key_conflict} = GAM.submit(server, :task, %{}, key: "1")

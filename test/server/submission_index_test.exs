@@ -62,6 +62,38 @@ defmodule Spectre.Server.SubmissionIndexTest do
     refute SubmissionIndex.lookup(state, key)
   end
 
+  test "legacy fingerprints accept only equivalent options in packed and recent keys" do
+    first = [on_result: :submission, confirmation: false]
+    second = [on_result: :sent, confirmation: true]
+    a = Spectre.Identity.uuid7()
+    b = Spectre.Identity.uuid7()
+
+    state =
+      add(%{opts: [submission_hot_keys: 1], external_submissions: %{}, consumer: self()}, [
+        {"a", Value.digest!({:task, %{}, first}), a},
+        {"b", Value.digest!({:task, %{}, second}), b}
+      ])
+
+    assert {:submission_pages, _, [_]} = state.external_submissions
+    assert {:existing, ^a} = Submission.acquire(state, self(), :task, %{}, key: "a")
+
+    assert {:existing, ^b} =
+             Submission.acquire(state, self(), :task, %{},
+               key: "b",
+               confirmation: true,
+               on_result: :sent
+             )
+
+    for opts <- [
+          [key: "a", on_result: :sent],
+          [key: "b", on_result: :sent],
+          [key: "a", confirmation: true]
+        ] do
+      assert {:error, :submission_key_conflict} =
+               Submission.acquire(state, self(), :task, %{}, opts)
+    end
+  end
+
   test "a failed page write cannot consume the next key or discard the old one" do
     assert Submission.valid_limit?(submission_hot_keys: :infinity)
     opts = [checkpoint: {Unavailable, :offline, :root}, submission_hot_keys: 1]

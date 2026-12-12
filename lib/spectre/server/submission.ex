@@ -82,22 +82,44 @@ defmodule Spectre.Server.Submission do
     do: prepare_submission(state, nil, nil)
 
   defp acquire_submission(state, operation, arguments, opts, key) do
-    fingerprint =
-      Value.digest!({operation, arguments, Keyword.delete(opts, :key)})
-
     case SubmissionIndex.lookup(state, key) do
       {:error, _} = error ->
         error
 
-      %{id: id, fingerprint: ^fingerprint} ->
-        {:existing, id}
-
-      %{} ->
-        {:error, :submission_key_conflict}
+      %{id: id, fingerprint: fingerprint} ->
+        if Enum.any?(
+             option_forms(opts),
+             &(Value.digest({operation, arguments, &1}) == {:ok, fingerprint})
+           ),
+           do: {:existing, id},
+           else: {:error, :submission_key_conflict}
 
       nil ->
+        fingerprint = Value.digest!({operation, arguments, hd(option_forms(opts))})
         prepare_submission(state, key, fingerprint)
     end
+  end
+
+  # Write the shortest fixed-order form. Older checkpoints (including packed
+  # pages) only retain the digest of the options as supplied by the caller.
+  # Check equivalent spellings on read without rewriting those checkpoints.
+  defp option_forms(opts) do
+    result = Keyword.get(opts, :on_result, :submission)
+
+    tags =
+      if result == :submission, do: [[], [on_result: :submission]], else: [[on_result: result]]
+
+    confirmations =
+      case opts[:confirmation] do
+        value when value in [nil, false] -> [[], [confirmation: false], [confirmation: nil]]
+        value -> [[confirmation: value]]
+      end
+
+    for tag <- tags,
+        confirm <- confirmations,
+        form <- [tag ++ confirm, confirm ++ tag],
+        uniq: true,
+        do: form
   end
 
   @spec prepare_submission(map(), term(), binary() | nil) :: tuple()
