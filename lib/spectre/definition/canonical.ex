@@ -59,7 +59,7 @@ defmodule Spectre.Definition.Canonical do
           canonicalization_version: pos_integer(),
           contract_version: pos_integer(),
           digest_algorithm: :sha256,
-          kind: :agent | :activity_mount,
+          kind: :agent | :activity_mount | :skill,
           id: term(),
           declared_version: term(),
           origin: :compiled | :runtime,
