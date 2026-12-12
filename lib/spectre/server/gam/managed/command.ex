@@ -107,14 +107,20 @@ defmodule Spectre.Server.GAM.Managed.Command do
     end
   end
 
-  defp record_preflight(
-         state,
-         context,
-         operation,
-         :propose,
-         {:error, {:insufficient_meter_quantity, _} = reason} = result
-       ) do
-    with {:ok, _} <- record_rejection(state, context, operation, reason), do: result
+  # Only definitive refusals belong in the ledger. A failed store read or a
+  # competing claim says nothing about the outcome of the original request.
+  defp record_preflight(state, context, operation, :propose, {:error, reason} = result) do
+    if match?({:insufficient_meter_quantity, _}, reason) or
+         reason in [
+           :managed_amount_exceeded,
+           :managed_condition_unsatisfied,
+           :invalid_meter_amount,
+           :activity_operation_not_allowed
+         ] do
+      with {:ok, _} <- record_rejection(state, context, operation, reason), do: result
+    else
+      result
+    end
   end
 
   defp record_preflight(_, _, _, _, result), do: result

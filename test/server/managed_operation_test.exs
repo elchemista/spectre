@@ -167,6 +167,50 @@ defmodule Spectre.Server.ManagedOperationTest do
   end
 
   @tag :tmp_dir
+  test "refused requests retain their status without spending or executing", %{tmp_dir: dir} do
+    task = [
+      meter: :budget,
+      amount: {:field, :cents},
+      max_amount: 80,
+      require_fields: %{currency: "EUR"}
+    ]
+
+    options = opts(storage: {:disk, dir}, meters: %{budget: 100}, operations: %{task: task})
+    {:ok, server} = Server.start_link(options)
+
+    refusals = [
+      {%{mode: :deny}, {:action_rejected, :application_policy}},
+      {%{cents: 81, currency: "EUR"}, :managed_amount_exceeded},
+      {%{cents: 20, currency: "USD"}, :managed_condition_unsatisfied},
+      {%{currency: "EUR"}, :invalid_meter_amount}
+    ]
+
+    requests =
+      for {args, reason} <- refusals do
+        key = Spectre.Identity.uuid7()
+        assert {:ok, id} = GAM.submit(server, :task, args, key: key)
+        assert_receive {:result, {:error, ^reason}}, 5000
+        assert {:ok, %{status: :rejected, attempt_ref: nil}} = GAM.status(server, id)
+        {id, args, key}
+      end
+
+    GenServer.stop(server)
+    {:ok, server} = Server.start_link(options)
+
+    for {id, args, key} <- requests do
+      assert {:ok, ^id} = GAM.submit(server, :task, args, key: key)
+
+      assert {:ok, %{status: :rejected, next_action: :none, attempt_ref: nil}} =
+               GAM.recover(server, id)
+    end
+
+    assert {:ok, %{available: 100}} = GAM.balance(server, :budget)
+    GenServer.stop(server)
+    refute_receive {:executed, _, _}
+    refute_receive {:observed, _}
+  end
+
+  @tag :tmp_dir
   test "a declined presentation stays rejected across a restart", %{tmp_dir: dir} do
     options = opts(storage: {:disk, dir}, operations: %{task: [confirm: true]})
     {:ok, server} = Server.start_link(options)
