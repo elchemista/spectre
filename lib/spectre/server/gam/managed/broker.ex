@@ -35,11 +35,9 @@ defmodule Spectre.Server.GAM.Managed.Broker do
     with :ok <- verify(receipt, act, attempt, opts),
          {store, reference} <- Keyword.fetch!(opts, :store),
          {:ok, %{revision: revision, value: ^expected}} <- store.fetch(reference, key(receipt)),
-         {:ok, _revision} <-
-           store.compare_and_swap(reference, key(receipt), revision, %{
-             expected
-             | status: :consumed
-           }) do
+         # Keep the one-use key permanently. Once claimed material matches,
+         # replay must fail regardless of the Act and Attempt supplied later.
+         {:ok, _revision} <- store.compare_and_swap(reference, key(receipt), revision, :consumed) do
       :ok
     else
       _ -> {:error, :invalid_execution_capability}

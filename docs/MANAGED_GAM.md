@@ -48,6 +48,22 @@ trusted consumer; a BEAM PID alone cannot prove that identity.
 | `storage: {:ledger, {Adapter, options}}` | Use a compatible application-supplied GAM adapter and coordination `store:`. |
 | `storage: {MyApp.Storage, reference}` | Use a custom unified Server Store. The same provider reference reaches the coordination, ledger and optional projection callbacks. |
 
+Managed GAM enables compression for the built-in ephemeral ledger and new
+frames of the local disk ledger. Existing disk frames remain readable.
+Compression preserves all logical Entries, including the original Attempt
+and its later observations. Long-running Domains still accumulate history.
+Use a projection-backed store to keep historical records off the hot path.
+
+The coordination store retains a one-use key for every checked-out execution.
+Once consumed, a compact marker prevents reuse across restarts. Deleting
+these keys can invalidate replay protection.
+
+On a cold restart, durable recovery loads the installed Spectre and ExGAM
+modules before decoding prior records. A fresh local disk store with its own
+empty journal skips that step. Shared providers load the modules after
+the session lookup and before opening the Domain. Applications
+that persist their own atoms should load their trusted definitions on startup.
+
 With PostgreSQL Ledger, the application starts its Repo and installs migrations
 before starting Servers. Startup creates neither databases nor tables. Its
 `gam_domain/1` integration supplies canonical history and the disposable

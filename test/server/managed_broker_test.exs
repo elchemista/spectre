@@ -93,6 +93,12 @@ defmodule Spectre.Server.ManagedBrokerTest do
     opts = Keyword.put(c.opts, :store, {Disk, store})
     assert {:ok, capability} = Broker.checkout(c.capability, c.act, c.attempt, opts)
     assert :ok = Broker.consume(capability, c.act, c.attempt, opts)
+
+    key =
+      {:managed_checkout, capability.domain_ref, capability.attempt_ref,
+       capability.grant_nonce_digest}
+
+    assert {:ok, %{value: :consumed}} = Disk.fetch(store, key)
     GenServer.stop(store)
 
     {:ok, reopened} = Disk.start_link(path: path)

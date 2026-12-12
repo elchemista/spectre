@@ -9,6 +9,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   alias ExGAM.Ledger.Store.Disk, as: LedgerDisk
   alias ExGAM.Ledger.Store.ETS, as: LedgerETS
   alias ExGAM.Scope.Opening
+  alias Spectre.GAM.History
   alias Spectre.Server.GAM.{Effect, Managed}
 
   alias Spectre.Server.GAM.Managed.{
@@ -38,6 +39,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   @spec open(keyword(), pid()) :: {:ok, map()} | {:error, term()}
   def open(opts, owner) do
     with {:ok, opts, session} <- Session.restore(opts),
+         :ok <- load_shared_schemas(opts[:storage]),
          {:ok, policy} <- ExGAM.Domain.Recovery.Policy.normalize(opts[:recovery_policy]),
          opts = Keyword.put(opts, :recovery_policy, policy),
          {:ok, opts} <- Reviewer.normalize(opts),
@@ -58,6 +60,34 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
     else
       {:error, _} = error -> error
       _ -> {:error, :invalid_managed_gam_configuration}
+    end
+  end
+
+  # Canonical decoding accepts existing atoms only. A fresh, lazy-loading VM
+  # may not have loaded the writers of the command store and the GAM ledger.
+  # Use installed application manifests only, never names from the snapshot.
+  # Session already defines its own pointer schema. Resolve that pointer
+  # before loading application modules for the effective storage provider.
+  # Check a local generation under its disk lock before opening data.
+  defp load_shared_schemas(:ephemeral), do: :ok
+  defp load_shared_schemas({:disk, _}), do: :ok
+  defp load_shared_schemas(_), do: load_schemas()
+
+  defp load_disk_schemas(path, selected) do
+    if selected != nil or File.exists?(Path.join(path, "gam")) or
+         File.exists?(Path.join(path, "commands.store")) do
+      load_schemas()
+    else
+      :ok
+    end
+  end
+
+  defp load_schemas do
+    with :ok <- History.load_schemas(),
+         :ok <- Code.ensure_all_loaded(Application.spec(:spectre, :modules)) do
+      :ok
+    else
+      {:error, errors} -> {:error, {:managed_schema_load_failed, errors}}
     end
   end
 
@@ -309,7 +339,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
 
   @spec allocate_storage(term(), binary(), binary(), keyword()) :: {:ok, map()} | {:error, term()}
   defp allocate_storage(:ephemeral, domain, digest, _opts) do
-    with {:ok, ledger} <- LedgerETS.start_link() do
+    with {:ok, ledger} <- LedgerETS.start_link(compressed: true) do
       ephemeral_journal(ledger, domain, digest)
     end
   end
@@ -364,7 +394,8 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   @spec locked_disk_storage(binary(), binary(), binary(), pid(), term()) ::
           {:ok, map()} | {:error, term()}
   defp locked_disk_storage(path, domain, digest, lock, selected) do
-    with {:ok, ledger} <- LedgerDisk.start_link(path: Path.join(path, "gam")) do
+    with :ok <- load_disk_schemas(path, selected),
+         {:ok, ledger} <- LedgerDisk.start_link(path: Path.join(path, "gam"), compressed: true) do
       result =
         with {:ok, issued_at} <- initial_time(Path.join(path, "authority.profile"), digest),
              {:ok, journal, owned} <- coordination_store(path, selected) do
