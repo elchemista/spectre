@@ -15,6 +15,7 @@ defmodule Spectre.Server.Runtime do
 
   alias Spectre.Flow.Port, as: FlowPort
   alias Spectre.Server.GAM.Managed
+  alias Spectre.Server.Runtime.{Acquisition, Outbox, Pending}
 
   alias Spectre.Server.{
     Activities,
@@ -303,7 +304,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp block_previous_domain({id, entry}, domain) do
-    if Map.has_key?(entry, :lifecycle) or governed?(entry.command.kind),
+    if Map.has_key?(entry, :lifecycle) or Outbox.governed?(entry.command.kind),
       do: {id, Map.put(entry, :blocked_by, {:domain_reset, domain})},
       else: {id, entry}
   end
@@ -519,7 +520,7 @@ defmodule Spectre.Server.Runtime do
   def handle_call({__MODULE__, :freeze_reset, control}, _from, state) do
     with {_parent, ^control} <- state.opts[:activity_mount_parent],
          nil <- state.reset_request,
-         :ok <- Reset.available(state, &governed?/1) do
+         :ok <- Reset.available(state, &Outbox.governed?/1) do
       {:reply, :ok,
        %{state | reset_request: %{kind: :activity_mount, control: control, deferred: []}}}
     else
@@ -532,7 +533,7 @@ defmodule Spectre.Server.Runtime do
          true <- caller == state.consumer,
          nil <- state.reset_request,
          {:ok, opts} <- Reset.options(opts),
-         :ok <- Reset.available(state, &governed?/1),
+         :ok <- Reset.available(state, &Outbox.governed?/1),
          {:ok, reset} <- Reset.start(state, from, opts) do
       {:noreply, %{state | reset_request: reset}}
     else
@@ -596,6 +597,24 @@ defmodule Spectre.Server.Runtime do
         {:reply, :ok, %{state | opts: Keyword.put(state.opts, :diagnostics_notifications, true)}}
       else
         {:reply, result, state}
+      end
+    else
+      {:reply, {:error, :untrusted_audit_transport}, state}
+    end
+  end
+
+  def handle_call({__MODULE__, :managed_read, kind, value}, {caller, _} = from, state)
+      when kind in [:status, :balance] do
+    if caller == state.consumer and not Keyword.has_key?(state.opts, :activity_mount) do
+      request =
+        case kind do
+          :status -> {:status, value, Managed.CommandStatus.pending(state, value)}
+          :balance -> {:balance, value}
+        end
+
+      case managed_call(state, :read, [request, from]) do
+        :started -> {:noreply, state}
+        error -> {:reply, error, state}
       end
     else
       {:reply, {:error, :untrusted_audit_transport}, state}
@@ -759,8 +778,8 @@ defmodule Spectre.Server.Runtime do
     input = Spectre.Input.new(value)
 
     with :ok <- Spectre.Input.validate(input),
-         :ok <- validate_input_options(opts),
-         :ok <- validate_pending_target(state, Keyword.get(opts, :pending)) do
+         :ok <- Pending.validate_input_options(opts),
+         :ok <- Pending.validate_pending_target(state, Keyword.get(opts, :pending)) do
       proof = textual_consent_proof(state, input, caller)
       accept_input(state, input, nil, nil, Keyword.get(opts, :pending), proof)
     else
@@ -891,7 +910,7 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  @spec commit_submission(map(), pid(), term(), map(), keyword(), binary() | nil, binary()) ::
+  @spec commit_submission(map(), pid(), term(), map(), keyword(), term(), binary() | nil) ::
           tuple()
   defp commit_submission(state, caller, operation, arguments, opts, key, fingerprint) do
     {ctx, dispatch} = context(state, nil)
@@ -918,15 +937,16 @@ defmodule Spectre.Server.Runtime do
         entry = %{entry | command: command}
         next = %{next | outbox: Map.put(next.outbox, id, entry)}
 
-        submissions =
-          if is_nil(key),
-            do: next.external_submissions,
-            else: Map.put(next.external_submissions, key, %{id: id, fingerprint: fingerprint})
+        case Spectre.Server.SubmissionIndex.remember(next, key, fingerprint, id) do
+          {:ok, submissions} ->
+            prepared =
+              {:prepared, %{next | external_submissions: submissions}, [{id, entry} | remaining]}
 
-        prepared =
-          {:prepared, %{next | external_submissions: submissions}, [{id, entry} | remaining]}
+            {:reply, {:ok, id}, prepared |> commit_acquisition() |> finish()}
 
-        {:reply, {:ok, id}, prepared |> commit_acquisition() |> finish()}
+          {:error, _} = error ->
+            {:reply, error, state}
+        end
 
       {:error, reason} ->
         {:reply, {:error, {:submission_rejected, Tool.bounded(reason)}}, state}
@@ -1426,7 +1446,7 @@ defmodule Spectre.Server.Runtime do
         state = %{state | workers: Map.delete(state.workers, ref)}
 
         state =
-          if governed?(worker.kind),
+          if Outbox.governed?(worker.kind),
             do: uncertain_governed(state, ref, worker, {:worker_exit, reason}),
             else: receive_result(state, worker, tool_failure(worker, {:worker_exit, reason}))
 
@@ -1655,7 +1675,7 @@ defmodule Spectre.Server.Runtime do
     Enum.each(state.close_timers, fn {_ref, entry} -> cancel_timer(entry.timer) end)
 
     Enum.each(state.workers, fn {_ref, worker} ->
-      if worker.pid && not governed?(worker.kind), do: Process.exit(worker.pid, :kill)
+      if worker.pid && not Outbox.governed?(worker.kind), do: Process.exit(worker.pid, :kill)
       cancel_timer(worker.timer)
     end)
 
@@ -1689,7 +1709,7 @@ defmodule Spectre.Server.Runtime do
       Spectre.Server.Contracts.validate_assigns!(state.server, returned.assigns)
       Spectre.Server.Contracts.validate_retained!(state.server, state)
       upgraded = Tool.validate_persisted!(%{upgraded | assigns: returned.assigns})
-      validate_tool_state!(upgraded)
+      Acquisition.validate_tool_state!(upgraded)
       {:ok, upgraded}
     end
   end
@@ -1710,7 +1730,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp timeout_worker(state, ref, worker) do
-    if governed?(worker.kind) do
+    if Outbox.governed?(worker.kind) do
       worker = worker |> Map.put(:timer, nil) |> Map.put(:detached, true)
       state = %{state | workers: Map.put(state.workers, ref, worker)}
       uncertain_governed(state, ref, worker, :timeout)
@@ -1757,7 +1777,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp dispatch_delivery(state, event_id, tag, result, _from) do
-    case delivery_worker(state, tag) do
+    case Outbox.delivery_worker(state, tag) do
       {:ok, worker} ->
         state = retire_delivered_worker(state, worker)
         {:reply, :ok, receive_result(state, worker, result, event_id) |> finish()}
@@ -2091,8 +2111,8 @@ defmodule Spectre.Server.Runtime do
     input = Spectre.Input.new(value)
 
     with :ok <- Spectre.Input.validate(input),
-         :ok <- validate_input_options(opts),
-         :ok <- validate_pending_target(state, Keyword.get(opts, :pending)) do
+         :ok <- Pending.validate_input_options(opts),
+         :ok <- Pending.validate_pending_target(state, Keyword.get(opts, :pending)) do
       accept_input(state, input, nil, nil, Keyword.get(opts, :pending), proof)
     else
       {:error, _} = error -> {:reply, error, state}
@@ -2139,31 +2159,6 @@ defmodule Spectre.Server.Runtime do
     end
   end
 
-  defp validate_input_options([]), do: :ok
-
-  defp validate_input_options(pending: {id, revision})
-       when not is_nil(id) and is_integer(revision) and revision > 0, do: :ok
-
-  defp validate_input_options(_opts), do: {:error, :unsupported_input_options}
-
-  @spec validate_pending_target(map(), nil | {term(), pos_integer()}) :: :ok | {:error, atom()}
-  defp validate_pending_target(_state, nil), do: :ok
-
-  defp validate_pending_target(state, {id, revision}) do
-    case InputWait.find(state.pending, {id, revision}) do
-      %{input_wait: wait} -> if InputWait.live?(wait), do: :ok, else: {:error, :stale_pending}
-      nil -> validate_legacy_pending(state, id, revision)
-    end
-  end
-
-  defp validate_legacy_pending(%{foreground: id, pending: pending}, id, revision) do
-    if match?(%{revision: ^revision, status: :foreground}, pending[id]),
-      do: :ok,
-      else: {:error, :stale_pending}
-  end
-
-  defp validate_legacy_pending(_state, _id, _revision), do: {:error, :stale_pending}
-
   # A checkpoint made before direct delivery can still contain an addressed answer.
   defp begin_input(state, %{target_activity: _} = event), do: prepared_input(state, event)
 
@@ -2205,7 +2200,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp after_interrupt(state, event) do
-    case validate_pending_target(state, Map.get(event, :target_pending)) do
+    case Pending.validate_pending_target(state, Map.get(event, :target_pending)) do
       :ok ->
         dispatch_pending_input(state, event)
 
@@ -2281,7 +2276,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp configure_input_wait(state, %{status: :foreground} = pending, opts, event) do
-    if targeted_input_wait?(state, opts, event) do
+    if Pending.targeted_input_wait?(state, opts, event) do
       status = if is_nil(opts[:accept]), do: :background, else: :foreground
       InputWait.put(%{pending | status: status}, state.active_command, opts)
     else
@@ -2290,16 +2285,6 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp configure_input_wait(_state, pending, _opts, _event), do: pending
-
-  defp foreground_wait?(state, opts, event),
-    do:
-      Keyword.get(opts, :foreground, false) and
-        (not targeted_input_wait?(state, opts, event) or not is_nil(opts[:accept]))
-
-  defp targeted_input_wait?(state, opts, event),
-    do:
-      not is_nil(state.activity) or not is_nil(FlowPort.owner(flow_route(event))) or
-        not is_nil(opts[:accept]) or not is_nil(opts[:prompt])
 
   defp publish_input_wait(state, %{input_wait: wait}) do
     state = Checkpoint.save(state)
@@ -2313,12 +2298,6 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp publish_input_wait(state, _pending), do: state
-
-  defp inherit_flow_route(event, %{routing: routing} = origin) do
-    if FlowPort.owner(flow_route(origin)), do: %{event | routing: routing}, else: event
-  end
-
-  defp inherit_flow_route(event, _origin), do: event
 
   defp route(state, %{pre_route_done: true} = event) do
     worker(state, :route, nil, event, [], fn ->
@@ -2738,8 +2717,8 @@ defmodule Spectre.Server.Runtime do
     returned = call_conversation(state, callback, args, event, ctx)
     validate_context!(returned, dispatch)
 
-    case expired_schedule(state, returned.commands) do
-      nil -> prepare_current_conversation(state, returned, event)
+    case Pending.expired_schedule(state, returned.commands) do
+      nil -> Pending.prepare_current_conversation(state, returned, event)
       _pending -> returned
     end
   end
@@ -2748,7 +2727,7 @@ defmodule Spectre.Server.Runtime do
     do: Spectre.Activity.Chat.acquire(decision, ctx)
 
   defp call_conversation(state, :handle_flow, args, event, ctx) do
-    route = flow_route(event)
+    route = Pending.flow_route(event)
 
     case FlowPort.owner(route) do
       {_, _, module} -> module.handle_flow(route.label, ctx.input, ctx)
@@ -2768,68 +2747,11 @@ defmodule Spectre.Server.Runtime do
     do: apply(state.server, callback, args ++ [ctx])
 
   defp callback_owner(state, event) do
-    case FlowPort.owner(flow_route(event)) do
+    case FlowPort.owner(Pending.flow_route(event)) do
       {_, _, module} -> module
       nil -> state.server
     end
   end
-
-  defp flow_route(%{routing: %{route: %Spectre.Route{} = route}}), do: route
-  defp flow_route(_event), do: nil
-
-  defp prepare_current_conversation(state, returned, event) do
-    case stale_confirmation(state, returned.commands, event) do
-      nil -> validate_conversation_commands(state, returned, event)
-      pending -> {:stale_consent, pending.on_result}
-    end
-  end
-
-  defp expired_schedule(state, commands) do
-    Enum.find_value(commands, fn
-      %Command{kind: kind, args: [id]}
-      when kind in [:confirm_pending, :reject_pending, :resume_pending, :explain_pending] ->
-        expired_pending(state, Map.get(state.pending, id))
-
-      _ ->
-        nil
-    end)
-  end
-
-  defp expired_pending(state, %{close_schedule: %{deadline: deadline}} = pending) do
-    if deadline <= System.system_time(:millisecond) and PendingLifecycle.configured?(state),
-      do: pending
-  end
-
-  defp expired_pending(_state, _pending), do: nil
-
-  defp validate_conversation_commands(state, returned, event) do
-    validate_stateful_commands!(state, returned.commands, event)
-
-    if event && returned.commands == [],
-      do: raise(ArgumentError, "foreground callback must choose a next step")
-
-    returned
-  end
-
-  defp stale_confirmation(_state, _commands, nil), do: nil
-
-  defp stale_confirmation(state, commands, event) do
-    Enum.find_value(commands, fn
-      %Command{kind: kind, args: [id]} when kind in [:confirm_pending, :reject_pending] ->
-        stale_pending(state, Map.get(state.pending, id), event)
-
-      _ ->
-        nil
-    end)
-  end
-
-  defp stale_pending(state, %{kind: :consent} = pending, event) do
-    if pending.status != :foreground or state.foreground != pending.id or
-         not confirmation_event?(pending, event),
-       do: pending
-  end
-
-  defp stale_pending(_state, _pending, _event), do: nil
 
   defp quarantine_callback(state, callback, event, reason) do
     state =
@@ -2896,7 +2818,7 @@ defmodule Spectre.Server.Runtime do
       Failure.capture(fn ->
         returned = apply(module, function, [failure, ctx])
         validate_context!(returned, dispatch)
-        validate_stateful_commands!(state, returned.commands, event)
+        Pending.validate_stateful_commands!(state, returned.commands, event)
         prepare_acquisition(state, returned, dispatch)
       end)
 
@@ -2996,7 +2918,7 @@ defmodule Spectre.Server.Runtime do
       returned.commands
     )
 
-    case expired_schedule(state, returned.commands) do
+    case Pending.expired_schedule(state, returned.commands) do
       nil ->
         prepare_acquisition_commands(state, returned, dispatch, %{})
 
@@ -3019,41 +2941,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp prepare_acquisition_commands(state, returned, dispatch, extra) do
-    tool_event =
-      if Keyword.has_key?(state.opts, :activity_mount),
-        do: %{routing: ActivityMounts.routing(state, dispatch.event)},
-        else: dispatch.event
-
-    normalized =
-      Enum.map(returned.commands, fn command ->
-        command
-        |> scope_input_wait(dispatch.event)
-        |> then(&Tool.normalize(state, &1, tool_event))
-        |> then(&ActivityBinding.authorize(state, &1))
-        |> then(fn {normalized, origin} ->
-          {ActivityBinding.resolve(state, normalized), origin}
-        end)
-        |> ActivityMounts.authorize(state)
-        |> action_policy(state, returned)
-      end)
-
-    commands = Enum.map(normalized, &elem(&1, 0))
-
-    Enum.each(commands, fn command ->
-      case Command.validate_internal(command) do
-        :ok ->
-          :ok
-
-        {:error, reason} ->
-          raise ArgumentError, "invalid normalized Server command: #{inspect(reason)}"
-      end
-    end)
-
-    validate_stateful_commands!(state, commands, dispatch.event)
-
-    if dispatch.event && returned.commands == [],
-      do: raise(ArgumentError, "foreground callback must choose a next step")
-
+    normalized = Acquisition.normalize(state, returned, dispatch)
     state = %{state | assigns: returned.assigns, private: returned.private}
 
     state =
@@ -3065,210 +2953,14 @@ defmodule Spectre.Server.Runtime do
     released = state.released_commands
     state = %{state | released_commands: []}
 
-    entries =
-      Enum.zip(normalized, returned.commands)
-      |> Enum.map(fn {{command, origin}, original} ->
-        entry =
-          Map.merge(
-            %{
-              command: command,
-              event: continuation_event(state, command, dispatch.event),
-              execution_started: false,
-              explicit_on_result: Keyword.has_key?(original.opts, :on_result)
-            },
-            extra
-          )
-
-        entry = if origin, do: Map.put(entry, :tool_origin, origin), else: entry
-        {Spectre.Identity.uuid7(), entry}
-      end)
-
+    entries = Acquisition.entries(state, normalized, returned, dispatch, extra)
     state = %{state | outbox: Map.merge(state.outbox, Map.new(entries))}
-    validate_tool_state!(state)
+    Acquisition.validate_tool_state!(state)
     {:prepared, state, entries ++ released}
   end
 
-  defp scope_input_wait(%Command{kind: :await_reply, args: [id], opts: opts} = cmd, event) do
-    case FlowPort.owner(flow_route(event)) do
-      {installation, scope, _} ->
-        if Keyword.get(opts, :foreground, false) do
-          %{
-            cmd
-            | args: [{:flow, installation, scope, id}],
-              opts: Keyword.put_new(opts, :on_result, id)
-          }
-        else
-          cmd
-        end
-
-      nil ->
-        cmd
-    end
-  end
-
-  defp scope_input_wait(cmd, _event), do: cmd
-
-  defp continuation_event(state, %Command{kind: kind, args: [id]}, event)
-       when kind in [:confirm_pending, :reject_pending, :explain_pending, :resume_pending] and
-              not is_nil(event),
-       do: inherit_flow_route(event, get_in(state.pending, [id, :origin]))
-
-  defp continuation_event(_state, _command, event), do: event
-
   defp commit_acquisition({:prepared, state, entries}),
     do: execute_entries(Checkpoint.save(state), entries)
-
-  @spec action_policy({Command.t(), term()}, map(), Context.t()) :: {Command.t(), term()}
-  defp action_policy(
-         {%Command{kind: :propose, args: [operation, args]} = command, origin},
-         state,
-         ctx
-       ) do
-    action = %{
-      operation: operation,
-      args: args,
-      metadata: Keyword.get(command.opts, :proposal_metadata, %{})
-    }
-
-    result =
-      if function_exported?(state.server, :handle_action, 2),
-        do: state.server.handle_action(action, ctx),
-        else: :default
-
-    case result do
-      :default ->
-        {command, origin}
-
-      :confirm ->
-        {put_action_policy(command, %{confirm: true}), origin}
-
-      {:confirm, policy} when is_map(policy) ->
-        {put_action_policy(command, Map.put(policy, :confirm, true)), origin}
-
-      {:reject, reason} ->
-        case state.gam do
-          {Managed, _} ->
-            {put_action_policy(command, %{reject: reason}), origin}
-
-          _ ->
-            {%Command{
-               kind: :tool_rejected,
-               args: [{:error, {:action_rejected, reason}}],
-               opts: command.opts
-             }, origin}
-        end
-
-      other ->
-        raise ArgumentError, "invalid handle_action return: #{inspect(other)}"
-    end
-  end
-
-  defp action_policy(command, _state, _ctx), do: command
-
-  @spec put_action_policy(Command.t(), map()) :: Command.t()
-  defp put_action_policy(command, policy) do
-    if Checkpoint.validate_value(policy) != :ok,
-      do: raise(ArgumentError, "handle_action policy must be portable")
-
-    %{command | opts: Keyword.put(command.opts, :action_policy, policy)}
-  end
-
-  defp validate_tool_state!(state) do
-    if map_size(state.tool_bindings) > 0 do
-      case Checkpoint.validate_state(state) do
-        :ok -> :ok
-        {:error, reason} -> raise ArgumentError, "Server state not portable: #{inspect(reason)}"
-      end
-    end
-  end
-
-  defp validate_stateful_commands!(state, commands, event) do
-    if Enum.any?(commands, &(&1.kind in [:complete_activity, :fail_activity])) and
-         (is_nil(state.activity) or length(commands) != 1),
-       do: raise(ArgumentError, "an Activity terminal command must end its own callback")
-
-    validate_unique_waits!(state, commands)
-    validate_foreground_waits!(state, commands, event)
-    Enum.each(commands, &validate_stateful_command!(state, &1, event))
-  end
-
-  defp validate_foreground_waits!(state, commands, event) do
-    foreground =
-      Enum.count(commands, fn command ->
-        command.kind == :await_reply and foreground_wait?(state, command.opts, event)
-      end)
-
-    if foreground > 1 or (foreground > 0 and not is_nil(state.foreground)),
-      do: raise(ArgumentError, "foreground wait cannot replace an active pending")
-  end
-
-  defp validate_unique_waits!(state, commands) do
-    ids = for %Command{kind: :await_reply, args: [id]} <- commands, do: id
-    duplicate? = length(ids) != MapSet.size(MapSet.new(ids))
-    existing? = Enum.any?(ids, &Map.has_key?(state.pending, &1))
-    if duplicate? or existing?, do: raise(ArgumentError, "duplicate pending id")
-  end
-
-  defp validate_stateful_command!(state, %Command{kind: kind, args: [id]}, event)
-       when kind in [:confirm_pending, :reject_pending, :explain_pending, :resume_pending] do
-    pending =
-      case Map.fetch(state.pending, id) do
-        {:ok, pending} -> pending
-        :error -> raise ArgumentError, "unknown pending id"
-      end
-
-    assert_pending_available!(state, pending, kind, id)
-    validate_pending_input!(state, pending, kind, id, event)
-    validate_consent_input!(pending, kind, event)
-  end
-
-  defp validate_stateful_command!(_state, %Command{kind: :route_current_input}, nil),
-    do: raise(ArgumentError, "re-routing requires an input interaction")
-
-  defp validate_stateful_command!(state, %Command{kind: :route_current_input, opts: opts}, _event) do
-    if Keyword.has_key?(opts, :suspend) and not Map.has_key?(state.pending, opts[:suspend]),
-      do: raise(ArgumentError, "unknown pending id to suspend")
-  end
-
-  defp validate_stateful_command!(_state, _command, _event), do: :ok
-
-  defp assert_pending_available!(_state, %{status: status}, _kind, _id)
-       when status in [:resolving, :uncertain],
-       do: raise(ArgumentError, "pending is already resolving or under reconciliation")
-
-  defp assert_pending_available!(state, %{kind: :reply}, :resume_pending, id) do
-    if state.foreground not in [nil, id],
-      do: raise(ArgumentError, "foreground wait cannot replace an active pending")
-  end
-
-  defp assert_pending_available!(_state, _pending, _kind, _id), do: :ok
-
-  defp validate_pending_input!(_state, _pending, :resume_pending, _id, _event), do: :ok
-
-  defp validate_pending_input!(state, pending, _kind, id, event) do
-    unless not is_nil(event) and pending.status == :foreground and state.foreground == id,
-      do: raise(ArgumentError, "pending resolution requires its foreground input")
-  end
-
-  defp validate_consent_input!(%{kind: :consent} = pending, kind, event)
-       when kind in [:confirm_pending, :reject_pending],
-       do: validate_confirmation_event!(pending, event)
-
-  defp validate_consent_input!(_pending, _kind, _event), do: :ok
-
-  defp validate_confirmation_event!(pending, event) do
-    unless confirmation_event?(pending, event),
-      do: raise(ArgumentError, "confirmation input does not belong to this presentation revision")
-  end
-
-  defp confirmation_event?(pending, event) do
-    expected = %{id: pending.id, revision: Map.get(pending, :revision, 1)}
-    snapshot_valid? = Map.get(event, :pending_snapshot) == expected
-    newer? = Map.get(event, :sequence, 0) > Map.get(pending, :shown_at_sequence, 0)
-    different? = event.id != event_id(pending.origin)
-
-    snapshot_valid? and newer? and different? and not Map.get(event, :delegated, false)
-  end
 
   defp execute(state, %Command{kind: :no_response}, _event), do: state
 
@@ -3435,7 +3127,9 @@ defmodule Spectre.Server.Runtime do
         state = %{state | workers: Map.delete(state.workers, ref)}
 
         worker =
-          if event, do: %{worker | event: inherit_flow_route(event, worker.event)}, else: worker
+          if event,
+            do: %{worker | event: Pending.inherit_flow_route(event, worker.event)},
+            else: worker
 
         receive_result(state, worker, result)
     end
@@ -3958,7 +3652,7 @@ defmodule Spectre.Server.Runtime do
   defp execute_entries(state, []), do: state
 
   defp execute_entries(state, [{id, entry} | remaining]) do
-    case expired_schedule(state, [entry.command]) do
+    case Pending.expired_schedule(state, [entry.command]) do
       nil ->
         execute_current_entry(state, id, entry, remaining)
 
@@ -4315,7 +4009,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp mark_execution_started(state, id, entry) do
-    if (governed?(entry.command.kind) and not local_reply_resume?(state, entry)) or
+    if (Outbox.governed?(entry.command.kind) and not local_reply_resume?(state, entry)) or
          Tool.never?(entry.command) or
          entry.command.kind in [:delegate, :delegate_route, :start_activity] do
       entry = Map.put(entry, :execution_started, true)
@@ -4415,7 +4109,7 @@ defmodule Spectre.Server.Runtime do
 
   defp settled_worker_result?(state, %{command_id: id, kind: kind}, {:governed, _})
        when is_binary(id) do
-    governed?(kind) and not Map.has_key?(state.outbox, id) and
+    Outbox.governed?(kind) and not Map.has_key?(state.outbox, id) and
       not Map.has_key?(state.operations, id)
   end
 
@@ -4586,7 +4280,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp release_worker_journal(state, worker) do
-    if governed?(worker.kind),
+    if Outbox.governed?(worker.kind),
       do: release_command_journal(state, Map.get(worker, :command_id)),
       else: state
   end
@@ -4630,7 +4324,7 @@ defmodule Spectre.Server.Runtime do
 
   defp deliver_resolved(state, worker, result) do
     with :ok <- Delivery.matching_pending(state, worker.delivery_tag, result),
-         {:ok, continuation} <- delivery_worker(state, worker.delivery_tag) do
+         {:ok, continuation} <- Outbox.delivery_worker(state, worker.delivery_tag) do
       state = retire_delivered_worker(state, continuation)
       state = receive_result(state, continuation, result)
       GenServer.reply(worker.reply_to, :ok)
@@ -4925,7 +4619,7 @@ defmodule Spectre.Server.Runtime do
   end
 
   defp start_governed_recovery(state, id, entry) do
-    {tag, extra} = recovery_continuation(state, entry)
+    {tag, extra} = Outbox.recovery_continuation(state, entry)
     extra = Keyword.put(extra, :recovered, true)
     state = %{state | active_command: id}
 
@@ -4947,32 +4641,6 @@ defmodule Spectre.Server.Runtime do
       )
 
     %{state | active_command: nil}
-  end
-
-  defp recovery_continuation(state, %{command: command}) do
-    pending_id =
-      case {command.kind, command.args} do
-        {kind, [pending_id]}
-        when kind in [
-               :await_reply,
-               :confirm_pending,
-               :reject_pending,
-               :explain_pending,
-               :resume_pending
-             ] ->
-          pending_id
-
-        _ ->
-          nil
-      end
-
-    tag =
-      case Map.get(state.pending, pending_id) do
-        %{on_result: on_result} -> on_result
-        _ -> Keyword.get(command.opts, :on_result, command.kind)
-      end
-
-    {tag, if(pending_id, do: [pending_id: pending_id], else: [])}
   end
 
   defp restore_await(state, command_id, pending) do
@@ -5006,61 +4674,6 @@ defmodule Spectre.Server.Runtime do
     %{state | workers: Map.put(state.workers, ref, worker)}
   end
 
-  defp delivery_worker(state, {:command, id}) do
-    case Operations.continuation(state, id) do
-      {:ok, worker} -> {:ok, worker}
-      {:error, _} -> outbox_continuation(state, id)
-    end
-  end
-
-  defp delivery_worker(state, {:pending, id}) do
-    case Map.fetch(state.pending, id) do
-      {:ok, pending} ->
-        pending_delivery_worker(state, pending)
-
-      :error ->
-        {:error, :unknown_pending_continuation}
-    end
-  end
-
-  defp delivery_worker(_state, tag), do: {:ok, %{kind: :delivery, tag: tag, event: nil}}
-
-  defp pending_delivery_worker(state, pending) do
-    workers =
-      for {_ref, worker} <- state.workers,
-          Map.get(worker, :pending_id) == pending.id,
-          do: worker
-
-    commands =
-      for {id, %{command: command}} <- state.outbox,
-          governed?(command.kind) and command.args == [pending.id],
-          do: id
-
-    select_pending_continuation(state, pending, workers, commands)
-  end
-
-  defp select_pending_continuation(_state, _pending, [worker], []), do: {:ok, worker}
-
-  defp select_pending_continuation(_state, _pending, [%{command_id: id} = worker], [id]),
-    do: {:ok, worker}
-
-  defp select_pending_continuation(state, pending, [], commands) do
-    case commands do
-      [id] ->
-        outbox_continuation(state, id)
-
-      [] ->
-        {:ok,
-         %{kind: :delivery, tag: pending.on_result, event: pending.origin, pending_id: pending.id}}
-
-      _ ->
-        {:error, :ambiguous_pending_continuation}
-    end
-  end
-
-  defp select_pending_continuation(_state, _pending, _workers, _commands),
-    do: {:error, :ambiguous_pending_continuation}
-
   defp retire_delivered_worker(state, continuation) do
     command_id = Map.get(continuation, :command_id)
 
@@ -5072,26 +4685,11 @@ defmodule Spectre.Server.Runtime do
     Enum.each(retired, fn {_ref, worker} ->
       cancel_timer(worker.timer)
       if worker.monitor, do: Process.demonitor(worker.monitor, [:flush])
-      if worker.pid && not governed?(worker.kind), do: Process.exit(worker.pid, :kill)
+      if worker.pid && not Outbox.governed?(worker.kind), do: Process.exit(worker.pid, :kill)
     end)
 
     %{state | workers: Map.new(retained)}
   end
-
-  defp outbox_continuation(state, id) do
-    case Map.fetch(state.outbox, id) do
-      {:ok, entry} ->
-        {tag, extra} = recovery_continuation(state, entry)
-        worker = %{kind: entry.command.kind, tag: tag, event: entry.event, command_id: id}
-        {:ok, Map.merge(worker, Map.new(extra))}
-
-      :error ->
-        {:error, :unknown_command_continuation}
-    end
-  end
-
-  defp governed?(kind),
-    do: kind in [:propose, :confirm_pending, :explain_pending, :resume_pending]
 
   defp resolving_pending?(state) do
     case Map.get(state.pending, state.foreground) do

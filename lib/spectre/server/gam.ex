@@ -82,7 +82,8 @@ defmodule Spectre.Server.GAM do
          {:ok, attrs} <- invoke(binding[:candidate], [args, turn, context]),
          {:ok, candidate} <- Candidate.new(attrs),
          :ok <- input_basis(candidate, turn, scope),
-         :ok <- invocation_basis(candidate, invocation_refs) do
+         :ok <- invocation_basis(candidate, invocation_refs),
+         :ok <- claim_operation(config, context, args) do
       if binding[:presentation] || opts[:confirmation] || get_in(context, [:routing, :protected]) do
         prepare_confirmation(scope, candidate, binding, context, opts, config)
       else
@@ -169,11 +170,22 @@ defmodule Spectre.Server.GAM do
     end
   end
 
+  defp claim_operation(config, %{managed: _, managed_operation: _} = context, args),
+    do: Spectre.Server.GAM.Managed.Idempotency.claim(config, context, args)
+
+  defp claim_operation(_, _, _), do: :ok
+
+  defp check_availability(scope, candidate, %{managed: _}),
+    do: Spectre.Server.GAM.Managed.Balance.preflight(scope, candidate)
+
+  defp check_availability(_, _, _), do: :ok
+
   defp prepare_confirmation(scope, candidate, binding, context, opts, config) do
     interpreter =
       binding[:interpreter] || get_in(Keyword.get(opts, :confirmation, []), [:interpreter])
 
     with :ok <- validate_interpreter(interpreter),
+         :ok <- check_availability(scope, candidate, context),
          {:ok, expires_at} <- consent_expiry(config),
          {:ok, presentation, show_attrs} <-
            invoke(binding[:presentation], [

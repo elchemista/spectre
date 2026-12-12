@@ -1,24 +1,26 @@
 defmodule Spectre.Server.Submission do
   @moduledoc false
   alias ExGAM.Canonical.Value
-  alias Spectre.Server.{Checkpoint, Command}
+  alias Spectre.Server.GAM.Managed.Idempotency
+  alias Spectre.Server.{Checkpoint, Command, SubmissionIndex}
 
   @spec acquire(map(), pid(), term(), map(), keyword()) :: tuple()
   def acquire(state, caller, operation, arguments, opts) do
     with :ok <- authorize_submission(state, caller),
          :ok <- validate_submission(operation, arguments, opts),
-         do: acquire_submission(state, operation, arguments, opts)
+         {:ok, key} <- Idempotency.key(settings(state, operation), operation, arguments, opts),
+         do: acquire_submission(state, operation, arguments, opts, key)
   end
 
   @spec valid_limit?(keyword()) :: boolean()
   def valid_limit?(opts) do
     limit = Keyword.get(opts, :submission_capacity, 4096)
-    is_integer(limit) and limit > 0
+    is_integer(limit) and limit > 0 and SubmissionIndex.valid_window?(opts)
   end
 
   @spec capacity(map()) :: map()
   def capacity(state) do
-    used = map_size(state.external_submissions)
+    used = SubmissionIndex.count(state.external_submissions)
     limit = Keyword.get(state.opts, :submission_capacity, 4096)
 
     status =
@@ -66,14 +68,27 @@ defmodule Spectre.Server.Submission do
   defp submission_key(key) when is_binary(key) and byte_size(key) in 1..256, do: :ok
   defp submission_key(_), do: {:error, :invalid_submission_key}
 
-  @spec acquire_submission(map(), term(), map(), keyword()) :: tuple()
-  defp acquire_submission(state, operation, arguments, opts) do
-    key = Keyword.get(opts, :key)
+  defp settings(state, operation) do
+    case state.opts[:gam] do
+      options when is_list(options) ->
+        Map.get(Keyword.get(options, :operations, %{}), operation, [])
 
+      _ ->
+        []
+    end
+  end
+
+  defp acquire_submission(state, _operation, _arguments, _opts, nil),
+    do: prepare_submission(state, nil, nil)
+
+  defp acquire_submission(state, operation, arguments, opts, key) do
     fingerprint =
       Value.digest!({operation, arguments, Keyword.delete(opts, :key)})
 
-    case Map.get(state.external_submissions, key) do
+    case SubmissionIndex.lookup(state, key) do
+      {:error, _} = error ->
+        error
+
       %{id: id, fingerprint: ^fingerprint} ->
         {:existing, id}
 
@@ -85,7 +100,7 @@ defmodule Spectre.Server.Submission do
     end
   end
 
-  @spec prepare_submission(map(), binary() | nil, binary()) :: tuple()
+  @spec prepare_submission(map(), term(), binary() | nil) :: tuple()
   defp prepare_submission(state, key, fingerprint) do
     cond do
       not is_nil(state.current) or map_size(state.outbox) >= max(1, state.queue_limit) ->

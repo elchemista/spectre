@@ -254,41 +254,70 @@ keys still work, even after lowering the limit. Keep the checkpoint and raise
 the limit before exhaustion. Acquiring one command does not guarantee
 exactly-once delivery at an external provider.
 
-## Shared refund budget
+### Keep the checkpoint small
 
-For an installed `:refund` effect, this example uses integer EUR cents.
-The budget belongs to one Managed domain and survives restarts with its
-durable store. A calendar reset or a cross-domain pool requires separate
-application policy.
+Unkeyed submissions consume no entries in the key index. For keyed requests
+the Server keeps about 1,000 recent entries in a map. Older entries move to
+packed pages in batches of up to 64. The checkpoint retains short lookup hints.
+Every match requires the full key digest and the request fingerprint.
+With a coordination store, back up the pages along with the checkpoint.
+A missing or corrupt matching page returns `:submission_index_unavailable`.
+Volatile or detached checkpoints keep packed bytes inline.
+
+Set the Server option `:submission_hot_keys` to a positive integer or
+`:infinity` to disable new page creation. Archiving preserves every key and
+its place in `:submission_capacity`. Existing flat checkpoints remain readable.
+Before rolling back to a reader that only understands flat string keys, restore
+a compatible snapshot and account for any effects executed since that snapshot.
+
+## Let the application define its operations
+
+Ordinary tasks have no budget. Register the effects your application exposes.
+Use [the application callback](#customize-business-policy) to apply your own
+rules. The application chooses when to request a decision and who can make it.
 
 ```elixir
 gam = [
-  meters: %{refunds: 10_000},
   operations: %{
-    refund: [
-      confirm: true,
-      meter: :refunds,
-      amount: {:field, "cents"},
-      require_fields: %{currency: "EUR"},
-      max_amount: 8_000,
-      activity_max_amount: 4_000,
-      risk: "Refund to the original payment method",
-      reversible: false,
-      observation_window_ms: 30_000
-    ]
+    task: [],
+    publish: [idempotency_key: {:field, "request_id"}, activities: [MyApp.Publisher]]
   }
 ]
 ```
 
-A positive constant amount is also supported. For a nested service request,
-`amount: {:field, ["input", "cents"]}` and
-`require_fields: %{["input", "currency"] => "EUR"}` select the exact fields
-inside the approved input. Each path segment traverses one map. Missing, ambiguous or noninteger amounts and unmet conditions stop
-the proposal before execution. The consent material includes the amount,
-meter, risk and reversibility. Activities use the same balance as the root
-and can only narrow the per-action cap. This does not issue a transferable
-child mandate. The durable authority fingerprint includes meter limits.
-Changing a budget requires an explicit authority migration.
+The optional `activities` list narrows the allowed Activity modules for that
+operation. An empty list restricts the operation to the Root. Omitting the
+option keeps existing mount and tool restrictions. A module name in request
+arguments never grants permission.
+
+For `:publish`, supply a stable ID for one intent. Use an integer or a nonempty
+binary of up to 256 bytes. Nested paths such as `{:field, ["input", "id"]}`
+are supported. Missing or ambiguous fields and an additional caller `:key`
+produce `:invalid_idempotency_key`. An exact retry through `submit/4` returns
+the original external command ID. Changing the request causes a conflict.
+
+The Root and its Activities also share an operation claim per Domain before
+confirmation or execution. A competing proposal gets
+`{:duplicate_submission, original_command_id}` or `:submission_key_conflict`
+through its result callback. Each distinct configured ID adds a durable claim
+when the store is persistent. Reuse an ID only for the same intent, including
+after a refusal. Give a genuinely new intent its own ID.
+
+### Compatibility with configured meters
+
+Accounting remains opt-in. Only an operation with a configured `:meter`
+and `:amount` uses that meter. Existing configurations can use a positive
+constant or `{:field, "units"}`, with optional `:max_amount` and
+`:activity_max_amount` per invocation. Activities share the Domain's meter.
+The root consumer can inspect it with `Spectre.GAM.balance(server, name)`.
+A known shortfall prevents an unnecessary prompt. GAM checks the actual
+reservation at admission. Changes to durable authority settings require an
+explicit migration.
+
+An optional `require_fields` map checks exact values independently of meters.
+Field paths traverse maps and reject ambiguous atom and string spellings.
+Invalid settings report a path such as `[:gam, :operations, :publish, :activities]`
+and a reason inside `:invalid_managed_limits`.
 
 ## Recovery after a lost reply
 
@@ -299,12 +328,29 @@ original provider reference. Return `{:ok, :succeeded, receipt}`,
 the provider establishes that fact. Use `{:error, reason}` when still unsure.
 Timeout alone is insufficient to release a reservation.
 
-The root consumer reads the Attempt reference from `Spectre.Server.gam_view/1`
-and calls `Spectre.GAM.reconcile(server, attempt_ref)`. The observer receives
-no execution capability. A definitive receipt becomes ExGAM Evidence and
-an Outcome on the same Attempt. Repeating the lookup returns the known
-Outcome. Keep any open Duty for the independently authenticated reviewer.
-Use `Spectre.GAM.resolve_duty/4` with the supporting record references.
+The root consumer can use the command ID returned by `submit/4`.
+
+```elixir
+{:ok, state} = Spectre.GAM.status(server, command_id)
+
+if state.next_action == :reconcile do
+  Spectre.GAM.recover(server, command_id)
+end
+```
+
+`status/2` returns the effect status, Act and Attempt references, open Duties,
+`requires_review` and `next_action`. A status such as `:awaiting_confirmation`
+or `:pending` means the operation is still in progress. A missing decision and
+no matching pending work or rejection can yield `:unknown_command`. That is
+never proof that an external effect did not happen.
+
+`recover/2` asks the observer about a single uncertain Attempt. It never
+executes the effect, gives consent or closes a Duty. If you already have the
+Attempt reference, use `Spectre.GAM.reconcile(server, attempt_ref)` directly.
+A definitive receipt becomes Evidence and an Outcome on that same Attempt.
+An independent reviewer can use `Spectre.GAM.resolve_duty/4` with supporting
+references for a remaining Duty. An adapter that only confirms delivery can
+only establish delivery. The application defines the meaning of its result.
 
 ## External human approval
 

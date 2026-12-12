@@ -340,6 +340,13 @@ See [Server lifecycle](docs/AGENT_SERVER.md#resetting-an-agent-session) and
 [custom storage](docs/DOMAIN_STORAGE.md) for reset semantics and the single
 `Spectre.Server.Store` behaviour.
 
+Your application defines the business rules in `handle_action/2`. Tasks run
+without a budget by default. For operations that need replay protection,
+[Managed GAM](docs/MANAGED_GAM.md#let-the-application-define-its-operations)
+can use an application request ID. The root consumer can inspect the resulting
+command with `Spectre.GAM.status/2` and check an uncertain outcome with
+`Spectre.GAM.recover/2`.
+
 ## Example: ask before sending an email
 
 After registering the email effect, configure the operation on the root:

@@ -108,6 +108,21 @@ defmodule Spectre.Server.GAM.Managed.Binding do
        else: {:error, :managed_candidate_envelope_changed}
   end
 
+  # Use runtime identity, never an alias or module supplied in the proposal.
+  defp authorize_activity(settings, context) do
+    if (context[:activity] || context[:activity_mount]) && Keyword.has_key?(settings, :activities) do
+      module =
+        case context do
+          %{activity_mount: %{module: module}} -> module
+          _ -> context[:server]
+        end
+
+      if module in settings[:activities], do: :ok, else: {:error, :activity_operation_not_allowed}
+    else
+      :ok
+    end
+  end
+
   @spec standard_candidate(map(), GAM.Mind.Turn.t(), map()) :: {:ok, map()} | {:error, term()}
   defp standard_candidate(args, turn, context) do
     host = context.managed
@@ -123,6 +138,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
            ),
          true <- actual.contract_ref == effect.contract_ref,
          true <- is_map(args),
+         :ok <- authorize_activity(entry.settings, context),
          {:ok, charges, cost} <- Limits.charge(entry.settings, args, context) do
       refs = host.refs
       policy = frozen_policy(entry, context)

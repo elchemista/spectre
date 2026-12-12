@@ -5,6 +5,8 @@ defmodule Spectre.Server.GAM.Managed.Limits do
   alias Spectre.Server.GAM.Managed.Material
 
   @keys [
+    :idempotency_key,
+    :activities,
     :meter,
     :amount,
     :max_amount,
@@ -19,48 +21,93 @@ defmodule Spectre.Server.GAM.Managed.Limits do
   def keys, do: @keys
 
   # Normalize once, before deriving the durable authority fingerprint.
-  @spec configure(keyword(), map()) :: {:ok, keyword()} | {:error, atom()}
+  @spec configure(keyword(), map()) :: {:ok, keyword()} | {:error, term()}
   def configure(opts, effects) do
     with {:ok, meters} <- normalize(Keyword.get(opts, :meters, %{})),
-         true <- Enum.all?(effects, fn {_, entry} -> valid?(entry.settings, meters) end) do
+         :ok <- validate_operations(effects, meters) do
       {:ok, Keyword.put(opts, :meters, meters)}
-    else
-      _ -> {:error, :invalid_managed_limits}
     end
   end
+
+  defp invalid(path, reason),
+    do: {:error, {:invalid_managed_limits, %{path: [:gam | path], reason: reason}}}
 
   defp normalize(map) when is_map(map) and not is_struct(map) do
     Enum.reduce_while(map, {:ok, %{}}, fn {key, value}, {:ok, acc} ->
-      if name?(key) and is_integer(value) and value >= 0 and not Map.has_key?(acc, to_string(key)),
-        do: {:cont, {:ok, Map.put(acc, to_string(key), value)}},
-        else: {:halt, :error}
+      cond do
+        not name?(key) ->
+          {:halt, invalid([:meters], :invalid_name)}
+
+        not (is_integer(value) and value >= 0) ->
+          {:halt, invalid([:meters, key], :expected_nonnegative_integer)}
+
+        Map.has_key?(acc, to_string(key)) ->
+          {:halt, invalid([:meters, key], :duplicate_meter)}
+
+        true ->
+          {:cont, {:ok, Map.put(acc, to_string(key), value)}}
+      end
     end)
   end
 
-  defp normalize(_), do: :error
+  defp normalize(_), do: invalid([:meters], :expected_map)
 
-  defp valid?(settings, meters) do
-    fields = Keyword.get(settings, :require_fields, %{})
-    risk = Keyword.get(settings, :risk, "Application effect")
-
-    is_binary(risk) and risk != "" and
-      is_boolean(Keyword.get(settings, :reversible, false)) and
-      positive?(Keyword.get(settings, :observation_window_ms, 30_000)) and
-      is_map(fields) and not is_struct(fields) and Enum.all?(Map.keys(fields), &field_name?/1) and
-      ExGAM.Canonical.Value.validate(fields) == :ok and valid_charge?(settings, meters)
+  defp validate_operations(effects, meters) do
+    Enum.reduce_while(effects, :ok, fn {operation, entry}, :ok ->
+      case Enum.find_value(entry.settings, &problem(&1, entry.settings, meters)) ||
+             missing_amount(entry.settings) do
+        nil -> {:cont, :ok}
+        {field, reason} -> {:halt, invalid([:operations, operation, field], reason)}
+      end
+    end)
   end
 
-  defp valid_charge?(settings, meters) do
-    case Keyword.fetch(settings, :meter) do
-      :error ->
-        Keyword.take(settings, [:amount, :max_amount, :activity_max_amount]) == []
+  defp missing_amount(settings) do
+    if Keyword.has_key?(settings, :meter) and not Keyword.has_key?(settings, :amount),
+      do: {:amount, :required}
+  end
 
-      {:ok, name} ->
-        name?(name) and Map.has_key?(meters, to_string(name)) and amount?(settings[:amount]) and
-          positive?(Keyword.get(settings, :max_amount, 1)) and
-          positive?(Keyword.get(settings, :activity_max_amount, 1))
+  defp problem({key, value}, settings, _)
+       when key in [:amount, :max_amount, :activity_max_amount] do
+    cond do
+      not Keyword.has_key?(settings, :meter) -> {key, :meter_required}
+      key == :amount -> unless amount?(value), do: {key, :invalid_amount}
+      true -> unless positive?(value), do: {key, :expected_positive_integer}
     end
   end
+
+  defp problem({:meter, name}, _, meters) do
+    unless name?(name) and Map.has_key?(meters, to_string(name)), do: {:meter, :unknown_meter}
+  end
+
+  defp problem({:require_fields, fields}, _, _) do
+    unless is_map(fields) and not is_struct(fields) and
+             Enum.all?(Map.keys(fields), &field_name?/1) and
+             ExGAM.Canonical.Value.validate(fields) == :ok,
+           do: {:require_fields, :invalid_field_map}
+  end
+
+  defp problem({:idempotency_key, {:field, field}}, _, _) do
+    unless field_name?(field), do: {:idempotency_key, :invalid_field}
+  end
+
+  defp problem({:idempotency_key, _}, _, _), do: {:idempotency_key, :expected_field}
+
+  defp problem({:activities, modules}, _, _) do
+    unless is_list(modules) and Enum.all?(modules, &(is_atom(&1) and name?(&1))),
+      do: {:activities, :expected_module_list}
+  end
+
+  defp problem({:risk, v}, _, _),
+    do: unless(is_binary(v) and v != "", do: {:risk, :expected_text})
+
+  defp problem({:reversible, v}, _, _),
+    do: unless(is_boolean(v), do: {:reversible, :expected_boolean})
+
+  defp problem({:observation_window_ms, v}, _, _),
+    do: unless(positive?(v), do: {:observation_window_ms, :expected_positive_integer})
+
+  defp problem(_, _, _), do: nil
 
   defp name?(key),
     do: (is_atom(key) and key not in [nil, true, false]) or (is_binary(key) and key != "")
@@ -99,20 +146,20 @@ defmodule Spectre.Server.GAM.Managed.Limits do
   end
 
   # Reject ambiguous atom/string spellings. Only application configuration names fields.
-  defp field(args, [key | tail]) do
+  def field(args, [key | tail]) do
     with {:ok, child} <- field(args, key) do
       if tail == [], do: {:ok, child}, else: field(child, tail)
     end
   end
 
-  defp field(args, key) when is_map(args) and not is_struct(args) do
+  def field(args, key) when is_map(args) and not is_struct(args) do
     case for({k, value} <- args, name?(k), to_string(k) == to_string(key), do: value) do
       [value] -> {:ok, value}
       _ -> :error
     end
   end
 
-  defp field(_, _), do: :error
+  def field(_, _), do: :error
 
   defp requests(settings, args, context) do
     with {:ok, meter} <- Keyword.fetch(settings, :meter),

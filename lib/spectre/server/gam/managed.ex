@@ -66,6 +66,9 @@ defmodule Spectre.Server.GAM.Managed do
   end
 
   @doc false
+  def read(server, request, from), do: GenServer.call(server, {:managed_read, request, from})
+
+  @doc false
   def reconcile(server, ref, from), do: GenServer.call(server, {:reconcile, ref, from})
 
   @doc false
@@ -474,6 +477,20 @@ defmodule Spectre.Server.GAM.Managed do
     if activity_control?(state, control) and is_pid(state.gate),
       do: {:reply, {:ok, state.gate}, state},
       else: {:reply, {:error, :untrusted_activity_transport}, state}
+  end
+
+  def handle_call({:managed_read, request, {caller, _} = from}, {runtime, _}, state) do
+    cond do
+      runtime != state.options[:runtime] or caller != state.options[:consumer] ->
+        {:reply, {:error, :untrusted_audit_transport}, state}
+
+      state.closing or map_size(Map.get(state, :diagnostic_reads, %{})) >= 4 ->
+        {:reply, {:error, :busy}, state}
+
+      true ->
+        work = diagnostic_read(request, state.scope, state.mandate.ref)
+        {:reply, :started, start_read(state, from, work, 4_000, %{})}
+    end
   end
 
   def handle_call({:reconcile, ref, {caller, _} = from}, {runtime, _}, state) do
@@ -1376,6 +1393,12 @@ defmodule Spectre.Server.GAM.Managed do
     end
   end
 
+  defp diagnostic_read({:balance, name}, scope, mandate),
+    do: fn -> __MODULE__.Balance.read(scope, mandate, name) end
+
+  defp diagnostic_read({:status, id, pending}, scope, _),
+    do: fn -> __MODULE__.CommandStatus.read(scope, id, pending) end
+
   defp start_read(state, from, work, timeout, metadata) do
     owner = self()
     token = make_ref()
@@ -1595,10 +1618,22 @@ defmodule Spectre.Server.GAM.Managed do
           cleanup_closed_show(state.gate, function, args, result)
           bound = bind_pending_deadline(state.gate, result)
           retire_previous_show(state.gate, args, bound)
-          bound
+          record_preflight(state, context, operation, function, bound)
       end
     end
   end
+
+  defp record_preflight(
+         state,
+         context,
+         operation,
+         :propose,
+         {:error, {:insufficient_meter_quantity, _} = reason} = result
+       ) do
+    with {:ok, _} <- record_rejection(state, context, operation, reason), do: result
+  end
+
+  defp record_preflight(_, _, _, _, result), do: result
 
   defp managed_revision([%{kind: :consent, revision: revision} | _]), do: revision + 1
   defp managed_revision(_), do: 1
@@ -1630,19 +1665,22 @@ defmodule Spectre.Server.GAM.Managed do
            Invocation.record(state.scope, context, operation,
              ingress_opts: [gate: state.gate, payload_store: state.options[:payload_store]]
            ),
-         {:ok, _} <-
-           GAM.observe(
-             state.scope,
-             %{
-               kind: :spectre_action_rejected,
-               operation: operation,
-               reason: reason,
-               command_id: context.command_id
-             },
-             ingress_opts: [gate: state.gate, payload_store: state.options[:payload_store]]
-           ) do
+         {:ok, _} <- record_rejection(state, context, operation, reason) do
       {:error, {:action_rejected, reason}}
     end
+  end
+
+  defp record_rejection(state, context, operation, reason) do
+    GAM.observe(
+      state.scope,
+      %{
+        kind: :spectre_action_rejected,
+        operation: operation,
+        reason: reason,
+        command_id: context.command_id
+      },
+      ingress_opts: [gate: state.gate, payload_store: state.options[:payload_store]]
+    )
   end
 
   @spec cleanup_closed_show(pid(), atom(), list(), term()) :: :ok

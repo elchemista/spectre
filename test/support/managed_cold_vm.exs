@@ -64,6 +64,7 @@ opts = [
   agent: SpectreColdProbe.Agent,
   consumer: self(),
   identity: %{subject: "migration"},
+  submission_hot_keys: 1,
   gam: [storage: {:disk, Path.join(dir, "root")}, operations: %{charge: [confirm: false]}]
 ]
 
@@ -71,18 +72,30 @@ opts = [
 path = Path.join(dir, "attempt")
 
 if phase == "create" do
-  {:ok, _} = GAM.submit(server, :charge, %{cents: 500}, key: "original")
+  {:ok, command} = GAM.submit(server, :charge, %{cents: 500}, key: "original")
+  File.write!(Path.join(dir, "command"), command)
   assert_receive :executed, 5000
   assert_receive {:done, {:governed, %{outcome: %{status: :ambiguous, attempt_ref: ref}}}}, 5000
   File.write!(path, ref)
+  # Rotate the first key out of the flat checkpoint before closing the VM.
+  {:ok, _} = GAM.submit(server, :charge, %{cents: 501}, key: "next")
+  assert_receive :executed, 5000
+  assert_receive {:done, {:governed, _}}, 5000
 else
   ref = File.read!(path)
-  assert {:ok, %{duties: [%{status: :open}], outcomes: outcomes}} = Server.gam_view(server)
+  command = File.read!(Path.join(dir, "command"))
+
+  assert {:ok, %{status: :uncertain, attempt_ref: ^ref, requires_review: true}} =
+           GAM.status(server, command)
+
+  assert {:ok, %{duties: [%{status: :open}, %{status: :open}], outcomes: outcomes}} =
+           Server.gam_view(server)
+
   assert Enum.any?(outcomes, &(&1.attempt_ref == ref and &1.status == :ambiguous))
   assert {:ok, %{status: :succeeded, attempt_ref: ^ref} = first} = GAM.reconcile(server, ref)
   assert_receive :looked_up, 1000
   assert {:ok, ^first} = GAM.reconcile(server, ref)
-  assert {:ok, _} = GAM.submit(server, :charge, %{cents: 500}, key: "original")
+  assert {:ok, ^command} = GAM.submit(server, :charge, %{cents: 500}, key: "original")
   refute_receive :executed, 150
   refute_receive :looked_up, 150
 end

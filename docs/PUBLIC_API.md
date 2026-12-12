@@ -391,7 +391,7 @@ Mix project version.
 - `Spectre.GAM.Value`
   - functions: `encode/1`, `encode/2`, `encode!/1`, `encode!/2`, `decode/1`, `decode/2`, `digest!/1`, `digest!/2`, `validate/1`, `validate/2`
 - `Spectre.GAM`
-  - functions: `engine_version/0`, `observe/2`, `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `submit/3`, `submit/4`
+  - functions: `balance/2`, `engine_version/0`, `observe/2`, `reconcile/2`, `recover/2`, `resolve_duty/3`, `resolve_duty/4`, `revoke/1`, `status/2`, `submission_capacity/1`, `submit/3`, `submit/4`
 
 - `Spectre.Server.PublicProjection`
   - callbacks: `init/1`, `push/2`, `finish/1`
