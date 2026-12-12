@@ -31,7 +31,10 @@ defmodule Spectre.GAM do
   A `:key` is a nonempty string of at most 256 bytes. Retrying the same key and
   request returns the original command ID. Changing the request returns a
   conflict. When an operation defines `idempotency_key: {:field, "request_id"}`,
-  supply that field in the arguments and omit `:key`.
+  supply that field in the arguments and omit `:key`. If an Activity already
+  claimed the same operation and arguments, the caller gets its command ID.
+  A retry does not schedule another result callback. Option order and an
+  explicit default `on_result: :submission` do not change the request.
 
   Keys are acquired atomically with the command checkpoint. The Server retains
   about `:submission_hot_keys` recent entries (default 1000) before packing older

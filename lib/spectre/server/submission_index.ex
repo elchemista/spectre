@@ -130,6 +130,18 @@ defmodule Spectre.Server.SubmissionIndex do
     end
   end
 
+  # A staged command has not yet been acknowledged or rotated into a page.
+  # Only discard its own row if another proposal won the Domain claim.
+  def discard({:submission_pages, recent, pages}, key, id),
+    do: {:submission_pages, discard(recent, key, id), pages}
+
+  def discard(entries, key, id) do
+    case Map.get(entries, key) do
+      %{id: ^id} -> Map.delete(entries, key)
+      _ -> entries
+    end
+  end
+
   # Write only previously checkpointed keys. A failed CAS leaves an unreferenced
   # immutable page, never a claim for a submission that was not acquired.
   defp rotate(_, recent, pages, :infinity), do: {:ok, recent, pages}

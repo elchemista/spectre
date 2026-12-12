@@ -11,6 +11,7 @@ defmodule Spectre.Server.Runtime.Recovery do
     Lifecycle,
     Reconciliation,
     Results,
+    Submissions,
     Transitions,
     Turn,
     Waits,
@@ -84,6 +85,10 @@ defmodule Spectre.Server.Runtime.Recovery do
 
       entry.command.kind == :await_reply ->
         recover_reply_wait(state, id, entry)
+
+      Map.has_key?(entry, :submission_key) and entry.execution_started == false ->
+        {_reply, state} = Submissions.dispatch(state, id, entry, [])
+        state
 
       replayable_entry?(state, entry) ->
         Commands.execute_entries(state, [{id, entry}])

@@ -8,6 +8,11 @@ constraint and opening existing stores.
 
 ## 0.5.1
 
+- Return the original command ID for an external retry of an Activity's
+  operation. Conflicting arguments leave the original key usable. Recognize
+  equivalent submission options in new and existing checkpoints.
+- Retain the rejected status of managed commands that fail amount or
+  required-field checks, including after a restart.
 - Require ExGAM 0.1.2 or a later 0.1.x release. Managed recovery reads
   the original Attempt, Outcomes and Duties through `ExGAM.attempt_history/2`.
 - Inspect a managed command with `Spectre.GAM.status/2` and reconcile a single

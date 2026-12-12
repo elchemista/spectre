@@ -82,22 +82,24 @@ defmodule Spectre.Server.Submission do
     do: prepare_submission(state, nil, nil)
 
   defp acquire_submission(state, operation, arguments, opts, key) do
-    case SubmissionIndex.lookup(state, key) do
-      {:error, _} = error ->
-        error
-
-      %{id: id, fingerprint: fingerprint} ->
-        if Enum.any?(
-             option_forms(opts),
-             &(Value.digest({operation, arguments, &1}) == {:ok, fingerprint})
-           ),
-           do: {:existing, id},
-           else: {:error, :submission_key_conflict}
-
-      nil ->
+    with local when is_map(local) or is_nil(local) <- SubmissionIndex.lookup(state, key),
+         :ok <- Idempotency.check_external(state, key, operation, arguments, local) do
+      if local do
+        retry(local, operation, arguments, opts)
+      else
         fingerprint = Value.digest!({operation, arguments, hd(option_forms(opts))})
         prepare_submission(state, key, fingerprint)
+      end
     end
+  end
+
+  defp retry(%{id: id, fingerprint: fingerprint}, operation, arguments, opts) do
+    if Enum.any?(
+         option_forms(opts),
+         &(Value.digest({operation, arguments, &1}) == {:ok, fingerprint})
+       ),
+       do: {:existing, id},
+       else: {:error, :submission_key_conflict}
   end
 
   # Write the shortest fixed-order form. Older checkpoints (including packed

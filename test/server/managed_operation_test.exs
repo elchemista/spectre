@@ -7,6 +7,17 @@ defmodule Spectre.Server.ManagedOperationTest do
     @impl true
     def execute_effect(op, args, _) do
       send(Spectre.Server.ManagedOperationTest, {:executed, op, args})
+
+      if args[:hold] do
+        send(Spectre.Server.ManagedOperationTest, {:executing, self()})
+
+        receive do
+          :release -> :ok
+        after
+          10_000 -> raise "effect was not released"
+        end
+      end
+
       if args[:lost], do: {:error, :ambiguous, :timeout}, else: {:ok, :done}
     end
 
@@ -345,6 +356,128 @@ defmodule Spectre.Server.ManagedOperationTest do
 
     assert {:ok, %{status: :succeeded}} = GAM.status(server, original)
     assert_receive {:executed, :task, _}
+    refute_receive {:executed, _, _}
+  end
+
+  @tag :tmp_dir
+  test "an Activity owns the original ID during execution and after restart", %{tmp_dir: dir} do
+    task = [idempotency_key: {:field, "id"}, activities: [Child]]
+    options = opts([storage: {:disk, dir}, operations: %{task: task}], submission_capacity: 1)
+    {:ok, server} = Server.start_link(options)
+    args = %{id: "refund-123", cents: 25, hold: true}
+    wrong = %{args | cents: 30}
+    :ok = GenServer.call(server, {:run, args})
+    assert_receive {:executed, :task, ^args}, 5000
+    assert_receive {:executing, worker}, 5000
+    assert {:error, :submission_key_conflict} = GAM.submit(server, :task, wrong)
+    assert {:ok, original} = GAM.submit(server, :task, args)
+    send(worker, :release)
+    assert_receive {Server, ^server, {:activity, _, {:completed, :ok}}}, 5000
+    assert {:ok, %{command_id: ^original, status: :succeeded}} = GAM.recover(server, original)
+    assert {:ok, %{used: 0}} = GAM.submission_capacity(server)
+    assert {:ok, _} = GAM.submit(server, :task, %{id: "other"})
+    assert_receive {:executed, :task, %{id: "other"}}, 5000
+    assert_receive {:result, {:governed, _}}, 5000
+    GenServer.stop(server)
+
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, %{status: :full}} = GAM.submission_capacity(server)
+    assert {:error, :submission_key_conflict} = GAM.submit(server, :task, wrong)
+    assert {:ok, ^original} = GAM.submit(server, :task, args)
+    assert {:ok, %{status: :succeeded}} = GAM.recover(server, original)
+    GenServer.stop(server)
+    refute_receive {:executed, _, _}
+    refute_receive {:result, _}
+  end
+
+  @tag :tmp_dir
+  test "an Activity winning between lookup and commit leaves no external key", %{tmp_dir: dir} do
+    task = [idempotency_key: {:field, :id}, activities: [Child]]
+    options = opts(storage: {:disk, dir}, operations: %{task: task})
+    {:ok, server} = Server.start_link(options)
+    args = %{id: "refund-456", cents: 25}
+    wrong = %{args | cents: 30}
+    caller = self()
+    initial = :sys.get_state(server)
+
+    # Split the two phases of submit/4 to force the race without timing sleeps.
+    prepared =
+      for input <- [wrong, args] do
+        assert {:ok, key, fingerprint} =
+                 Server.Submission.acquire(initial, caller, :task, input, [])
+
+        {input, key, fingerprint}
+      end
+
+    :ok = GenServer.call(server, {:run, args})
+    assert_receive {:executed, :task, ^args}, 5000
+    assert_receive {Server, ^server, {:activity, _, {:completed, :ok}}}, 5000
+
+    for {input, key, fingerprint} <- prepared do
+      :sys.replace_state(server, fn state ->
+        {:reply, reply, next} =
+          Server.Runtime.Submissions.commit(state, caller, :task, input, [], key, fingerprint)
+
+        send(caller, {:submitted, reply})
+        next
+      end)
+    end
+
+    assert_receive {:submitted, {:error, :submission_key_conflict}}
+    assert_receive {:submitted, {:ok, id}}
+    assert {:ok, %{status: :succeeded}} = GAM.recover(server, id)
+    GenServer.stop(server)
+
+    {:ok, server} = Server.start_link(options)
+    assert {:ok, %{used: 0}} = GAM.submission_capacity(server)
+    assert {:ok, ^id} = GAM.submit(server, :task, args)
+    assert {:error, :submission_key_conflict} = GAM.submit(server, :task, wrong)
+    GenServer.stop(server)
+    refute_receive {:executed, _, _}
+    refute_receive {:result, _}
+  end
+
+  @tag :tmp_dir
+  test "an interrupted acquisition resumes the staged ID on either side of the claim", %{
+    tmp_dir: dir
+  } do
+    task = [idempotency_key: {:field, :id}]
+    options = opts(storage: {:disk, dir}, operations: %{task: task})
+
+    for claimed <- [false, true] do
+      {:ok, server} = Server.start_link(options)
+      args = %{id: to_string(claimed)}
+      id = Spectre.Identity.uuid7()
+      state = :sys.get_state(server)
+      {:ok, key, fingerprint} = Server.Submission.acquire(state, self(), :task, args, [])
+      {:ok, index} = Server.SubmissionIndex.remember(state, key, fingerprint, id)
+      provenance = %{source: :external_actor, submitter_ref: "test"}
+
+      command = %Server.Command{
+        kind: :propose,
+        args: [:task, args],
+        opts: [on_result: :submission, external_submission: provenance]
+      }
+
+      entry = %{command: command, execution_started: false, event: nil, submission_key: key}
+
+      :sys.replace_state(server, fn current ->
+        Server.Checkpoint.save(%{current | external_submissions: index, outbox: %{id => entry}})
+      end)
+
+      if claimed do
+        assert :ok = Server.GAM.Managed.Idempotency.claim_external(state, key, :task, args, id)
+      end
+
+      GenServer.stop(server)
+      {:ok, server} = Server.start_link(options)
+      assert_receive {:executed, :task, ^args}, 5000
+      assert_receive {:result, {:governed, _}}, 5000
+      assert {:ok, ^id} = GAM.submit(server, :task, args)
+      assert {:ok, %{status: :succeeded}} = GAM.recover(server, id)
+      GenServer.stop(server)
+    end
+
     refute_receive {:executed, _, _}
   end
 

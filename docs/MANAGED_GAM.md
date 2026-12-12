@@ -244,7 +244,8 @@ command ID; the Server receives the eventual `handle_result/3`. A busy Server
 rejects before acquisition. Submitters cannot approve on behalf of the user.
 
 An optional nonempty key of at most 256 bytes deduplicates acquisition.
-The same request returns its original ID. Changed material returns
+The same request returns its original ID. Option order and an explicit
+`on_result: :submission` default are equivalent across restarts. Changed material returns
 `:submission_key_conflict`. Keys are checkpointed atomically. Set the positive
 Server option `:submission_capacity` to change the default of 4,096.
 The root consumer can poll `Spectre.GAM.submission_capacity(server)` for
@@ -294,7 +295,10 @@ For `:publish`, supply a stable ID for one intent. Use an integer or a nonempty
 binary of up to 256 bytes. Nested paths such as `{:field, ["input", "id"]}`
 are supported. Missing or ambiguous fields and an additional caller `:key`
 produce `:invalid_idempotency_key`. An exact retry through `submit/4` returns
-the original external command ID. Changing the request causes a conflict.
+the original command ID, including when an Activity claimed the operation
+first. Reusing an Activity's claim consumes no external key and schedules no
+additional callback. Changing the arguments returns `:submission_key_conflict`
+without blocking a later retry of the original request.
 
 The Root and its Activities also share an operation claim per Domain before
 confirmation or execution. A competing proposal gets
@@ -339,7 +343,9 @@ end
 ```
 
 `status/2` returns the effect status, Act and Attempt references, open Duties,
-`requires_review` and `next_action`. A status such as `:awaiting_confirmation`
+`requires_review` and `next_action`. Acquired commands refused by application
+policy, amount limits, invalid amounts or required fields report `:rejected`
+without an Attempt. A status such as `:awaiting_confirmation`
 or `:pending` means the operation is still in progress. A missing decision and
 no matching pending work or rejection can yield `:unknown_command`. That is
 never proof that an external effect did not happen.
