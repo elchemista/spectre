@@ -272,6 +272,23 @@ defmodule Spectre.Server.ManagedOperationTest do
     GenServer.stop(server)
   end
 
+  test "reconciliation hides an attempt from another tenant with the same subject" do
+    first = opts(operations: %{task: []})
+    second = Keyword.update!(first, :identity, &%{&1 | tenant: "two"})
+    owner = start_supervised!({Server, first}, id: :owner)
+    other = start_supervised!({Server, second}, id: :other)
+
+    assert {:ok, _} = GAM.submit(owner, :task, %{lost: true})
+    assert_receive {:executed, :task, _}, 5000
+    assert_receive {:result, {:governed, %{attempt: %{ref: ref}}}}, 5000
+
+    assert {:error, :unknown_attempt} = GAM.reconcile(other, ref)
+    refute_receive {:observed, _}
+    assert {:ok, %{status: :succeeded, attempt_ref: ^ref}} = GAM.reconcile(owner, ref)
+    assert_receive {:observed, :task}
+    refute_receive {:executed, _, _}
+  end
+
   test "concurrent activities share one operation identity" do
     task = [idempotency_key: {:field, :id}, activities: [Child]]
     server = start_supervised!({Server, opts(operations: %{task: task})})

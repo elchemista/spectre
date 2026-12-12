@@ -122,7 +122,7 @@ defmodule Spectre.MixProject do
   defp deps do
     [
       case System.get_env("SPECTRE_EX_GAM_PATH") do
-        nil -> {:ex_gam, "~> 0.1.1"}
+        nil -> {:ex_gam, "~> 0.1.2"}
         path -> {:ex_gam, path: Path.expand(path, __DIR__)}
       end,
       {:uuid_v7, "~> 0.6.0"},

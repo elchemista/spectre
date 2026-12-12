@@ -80,8 +80,9 @@ Requires Elixir `~> 1.19`.
 {:spectre, "~> 0.5.1"}
 ```
 
-Run `mix deps.get` and commit `mix.lock`. [Installation](docs/INSTALLATION.md)
-covers optional packages, source dependencies and supervision.
+Run `mix deps.get` and commit `mix.lock`. Spectre installs ExGAM `~> 0.1.2`
+automatically. [Installation](docs/INSTALLATION.md#upgrading-gam-to-exgam)
+explains how to update an application that still locks ExGAM 0.1.1.
 
 **Upgrading from 0.5.0?** Existing tasks need no new settings. Review
 [checkpoint compatibility](docs/COMPATIBILITY.md#upgrading-existing-stores)

@@ -2,7 +2,6 @@ defmodule Spectre.Server.GAM.Managed.Reconciliation do
   @moduledoc false
   @behaviour ExGAM.Attempt.Observer
 
-  alias ExGAM.Facade.Access
   alias Spectre.Server.GAM.Effect
   alias Spectre.Server.GAM.Managed.{Content, Executor, Payload}
 
@@ -10,7 +9,7 @@ defmodule Spectre.Server.GAM.Managed.Reconciliation do
   # obtains a capability or calls execute_effect/3. Only the Root supplies refs.
   @spec run(ExGAM.Scope.t(), term(), keyword()) :: {:ok, ExGAM.Outcome.t()} | {:error, term()}
   def run(scope, ref, opts) when is_binary(ref) and byte_size(ref) > 0 do
-    with {:ok, history} <- history(scope, ref) do
+    with {:ok, history} <- ExGAM.attempt_history(scope, ref) do
       definitive = Enum.reject(history.outcomes, &(&1.status == :ambiguous))
 
       case definitive do
@@ -22,25 +21,6 @@ defmodule Spectre.Server.GAM.Managed.Reconciliation do
   end
 
   def run(_, _, _), do: {:error, :invalid_attempt_ref}
-
-  defp history(scope, ref) do
-    if function_exported?(ExGAM, :attempt_history, 2) do
-      apply(ExGAM, :attempt_history, [scope, ref])
-    else
-      # Compatibility with ExGAM 0.1.1, which ships the scoped query only.
-      with {:ok, view} <- Access.scoped_query(scope, {:selected_view, %{attempt_ref: ref}}),
-           true <- Enum.any?(view.attempts, &(&1.ref == ref)) do
-        {:ok,
-         %{
-           outcomes: Enum.filter(view.outcomes, &(&1.attempt_ref == ref)),
-           duties: Enum.filter(view.duties, &(&1.attempt_ref == ref))
-         }}
-      else
-        false -> {:error, :unknown_attempt}
-        error -> error
-      end
-    end
-  end
 
   defp resolve_open(_, _, _, %{outcomes: [], duties: []}), do: {:error, :no_uncertain_attempt}
 

@@ -115,7 +115,8 @@ defmodule SpectreHexReleaseContractTest do
 
     case System.get_env("SPECTRE_EX_GAM_PATH") do
       nil ->
-        assert {:ex_gam, "~> 0.1.1"} in config[:deps]
+        assert {:ex_gam, "~> 0.1.2"} in config[:deps]
+        assert Version.match?(to_string(Application.spec(:ex_gam, :vsn)), "~> 0.1.2")
 
       path ->
         assert {:ex_gam, path: Path.expand(path, Path.expand("..", __DIR__))} in config[:deps]
@@ -261,6 +262,7 @@ defmodule SpectreHexReleaseContractTest do
     dependency = ~s({:spectre, "~> #{@release}"})
     assert readme =~ dependency
     assert installation =~ dependency
+    assert installation =~ ~s({:ex_gam, "~> 0.1.2"})
     assert llm_guide =~ "Spectre #{@release} guide"
     assert changelog =~ "## #{@release}\n"
     assert changelog =~ "## 0.3.4 — 2026-08-30"

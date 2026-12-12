@@ -8,6 +8,8 @@ constraint and opening existing stores.
 
 ## 0.5.1
 
+- Require ExGAM 0.1.2 or a later 0.1.x release. Managed recovery reads
+  the original Attempt, Outcomes and Duties through `ExGAM.attempt_history/2`.
 - Inspect a managed command with `Spectre.GAM.status/2` and reconcile a single
   uncertain Attempt with `recover/2`. Adapters can implement `observe_effect/3`
   to read a receipt without repeating the effect. A renewed refusal remains
