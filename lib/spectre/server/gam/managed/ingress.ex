@@ -45,7 +45,41 @@ defmodule Spectre.Server.GAM.Managed.Ingress do
   @impl true
   def observe(context, input, now, opts) do
     with {:ok, evidence} <- do_observe(context, input, now, opts),
-         {:ok, payload} <-
+         {:ok, response} <- protect(context, evidence, opts) do
+      correlate(context, input, response, now, opts)
+    end
+  end
+
+  # A renewed presentation has a fresh show ID. Commit its refusal and the
+  # original command link together, without copying the response contents.
+  defp correlate(
+         context,
+         %{kind: :presentation_response, stance: :contradicts},
+         response,
+         now,
+         opts
+       ) do
+    case opts[:renewed_command] do
+      nil ->
+        {:ok, response}
+
+      id ->
+        with {:ok, link} <-
+               GAM.Ingress.evidence(context, now,
+                 proposition: {:spectre_action_preparation_rejected, id},
+                 issuer_ref: ref(),
+                 payload: %{"response_ref" => response.ref}
+               ),
+             {:ok, link} <- protect(context, link, opts) do
+          {:ok, [response, link]}
+        end
+    end
+  end
+
+  defp correlate(_, _, evidence, _, _), do: {:ok, evidence}
+
+  defp protect(context, evidence, opts) do
+    with {:ok, payload} <-
            Payload.protect(opts[:payload_store], evidence.payload, %{
              kind: :evidence,
              domain_ref: context.domain_ref,

@@ -18,6 +18,9 @@ defmodule Spectre.Server.GAM.Managed.CommandStatus do
     end
   end
 
+  # A successful display has its own Act and is never the requested effect.
+  def read(_, "show:" <> _, _), do: {:error, :unknown_command}
+
   def read(scope, id, pending) do
     key = "spectre:managed:" <> id
 

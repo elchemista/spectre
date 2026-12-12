@@ -1,4 +1,4 @@
-# Declarative Agent DSL in 0.5.0
+# Declarative Agent DSL in 0.5.1
 
 Use DSL for declarations and ordinary Elixir for behavior. The Stack declares
 installed capabilities, the Agent declares recognition, and the Server contains

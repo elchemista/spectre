@@ -22,17 +22,20 @@ Git, see [Install from Git](#install-from-git).
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.5.0"}
+    {:spectre, "~> 0.5.1"}
   ]
 end
 ```
 
 Add the companion packages your Stack installs. Check that each package's
-declared Spectre constraint includes `0.5.0`. Commit `mix.lock` to keep
+declared Spectre constraint includes `0.5.1`. Commit `mix.lock` to keep
 dependency versions reproducible.
 [Stack tools](STACK_TOOLS.md) and each package's installation guide cover configuration.
 
 ## Upgrading a durable AgentServer
+
+For 0.5.0, review [checkpoint and rollback compatibility](COMPATIBILITY.md#upgrading-existing-stores)
+before enabling field-based keys or archiving older submissions.
 
 Rehearse the upgrade on a copy of the coordination and GAM stores. The Root
 checks its definition fingerprint. A compatible application-level change can

@@ -2,8 +2,8 @@ defmodule SpectreHexReleaseContractTest do
   use ExUnit.Case, async: true
 
   @root Path.expand("..", __DIR__)
-  @release "0.5.0"
-  @published "0.4.0"
+  @release "0.5.1"
+  @historical_release "0.4.0"
   @workflow Path.join(@root, ".github/workflows/ci.yml")
   @satellite_apps ~w(
     spectre_history
@@ -79,6 +79,7 @@ defmodule SpectreHexReleaseContractTest do
     assert config[:elixir] == "~> 1.19"
     assert Spectre.version() == @release
     assert Application.spec(:spectre, :vsn) |> to_string() == @release
+    assert Version.match?(@release, "~> 0.5.0")
     refute Version.match?(@release, "~> 0.4.1")
     assert config[:homepage_url] == "https://spectre.guide"
     assert docs[:source_ref] == @release
@@ -216,7 +217,8 @@ defmodule SpectreHexReleaseContractTest do
              "#{Path.relative_to(source_path, @root)} couples core code to a satellite module"
     end
 
-    assert File.read!(Path.join(@root, "CHANGELOG.md")) =~ "## #{@published} — 2026-11-17"
+    assert File.read!(Path.join(@root, "CHANGELOG.md")) =~
+             "## #{@historical_release} — 2026-11-17"
   end
 
   defp forbidden_satellite_aliases(source) do
@@ -260,6 +262,7 @@ defmodule SpectreHexReleaseContractTest do
     assert readme =~ dependency
     assert installation =~ dependency
     assert llm_guide =~ "Spectre #{@release} guide"
+    assert changelog =~ "## #{@release}\n"
     assert changelog =~ "## 0.3.4 — 2026-08-30"
     assert changelog =~ "## 0.3.3 — 2026-08-23"
     assert installation =~ ~s({:spectre, github: "elchemista/spectre", ref: "COMMIT_SHA"})

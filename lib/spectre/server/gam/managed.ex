@@ -1594,6 +1594,7 @@ defmodule Spectre.Server.GAM.Managed do
         consent_ttl_ms: ttl(state, policy, operation),
         ingress_opts: [
           gate: state.gate,
+          renewed_command: renewed_command(function, args),
           consent_proof: Map.get(context, :consent_proof),
           source_digest: Map.get(context, :consent_source_digest),
           payload_store: state.options[:payload_store]
@@ -1634,6 +1635,11 @@ defmodule Spectre.Server.GAM.Managed do
   end
 
   defp record_preflight(_, _, _, _, result), do: result
+
+  defp renewed_command(:reject, [%{kind: :consent, revision: revision, command_id: id} | _])
+       when revision > 1, do: id
+
+  defp renewed_command(_, _), do: nil
 
   defp managed_revision([%{kind: :consent, revision: revision} | _]), do: revision + 1
   defp managed_revision(_), do: 1

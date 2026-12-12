@@ -1,4 +1,4 @@
-# Spectre 0.5.0 API guide
+# Spectre 0.5.1 API guide
 
 New applications use a declarative `Spectre.Agent` and an application
 `Spectre.Server`. Add a `Spectre.Stack` to install capabilities. This page maps the API to
@@ -218,6 +218,14 @@ is acquisition; the eventual result reaches `handle_result/3`. A busy runtime
 returns `{:error, :busy}` without acquiring the command. Optional `key: "stable-id"` deduplicates the same
 request across checkpoint recovery and rejects conflicting reuse; it does not
 promise external exactly-once delivery. Submission does not supply user consent. See [Automatic GAM](MANAGED_GAM.md#submit-from-a-trusted-actor).
+
+The root consumer can call `Spectre.GAM.status(server, command_id)` to read
+the status and next action. When the next action is `:reconcile`,
+`Spectre.GAM.recover(server, command_id)` asks the adapter to check the original
+Attempt. It leaves any open Duty for the reviewer. An operation can derive
+a key from its input using `idempotency_key: {:field, "request_id"}` in
+`gam.operations`. In that case omit `:key` on submission.
+[Operation settings](MANAGED_GAM.md#let-the-application-define-its-operations).
 
 `Spectre.GAM.revoke(server)` lets only the root consumer revoke its application
 mandate through the kernel. Existing Acts, Outcomes and Duties remain recorded,

@@ -1,6 +1,6 @@
 # AgentServer examples
 
-These examples use the 0.5.0 Core. Recognition lives in an Agent. Application
+These examples use the 0.5.1 Core. Recognition lives in an Agent. Application
 behavior lives in a Server and installed capabilities live in a Stack.
 The complete nine-package, GAM-backed workflow is in
 [`integration/stack_tools`](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md).

@@ -59,6 +59,13 @@ defmodule Spectre.Server.ManagedOperationTest do
     def handle_action(%{args: %{mode: :ask}}, _), do: :confirm
     def handle_action(_, _), do: :default
 
+    def handle_info(:resume_wait, ctx) do
+      [pending] = Map.values(ctx.pending_by_id)
+      {:noreply, resume_pending(ctx, pending.id)}
+    end
+
+    def handle_info(message, ctx), do: super(message, ctx)
+
     def handle_call({:run, args}, _, ctx), do: {:reply, :ok, start_activity(ctx, :child, args)}
     def handle_call(request, from, ctx), do: super(request, from, ctx)
 
@@ -142,6 +149,7 @@ defmodule Spectre.Server.ManagedOperationTest do
     :ok = Server.presented(server, ref)
     assert_receive {Server, ^server, {:pending, _, _}}, 5000
     assert {:ok, %{status: :awaiting_confirmation}} = GAM.recover(server, id)
+    assert {:error, :unknown_command} = GAM.status(server, "show:" <> id)
     {:ok, _} = Server.decide(server, nil, ref, :confirm)
     assert_receive {:executed, :task, _}, 5000
     assert_receive {:result, {:governed, _}}, 5000
@@ -178,6 +186,35 @@ defmodule Spectre.Server.ManagedOperationTest do
     refute_receive {:executed, _, _}
     refute_receive {:observed, _}
     GenServer.stop(server)
+  end
+
+  @tag :tmp_dir
+  test "a renewed presentation reports the refusal on the original command", %{tmp_dir: dir} do
+    options = opts(storage: {:disk, dir}, operations: %{task: [confirm: true]})
+    {:ok, first} = Server.start_link(options)
+    assert {:ok, id} = GAM.submit(first, :task, %{})
+    assert_receive {Server.GAM.Managed, _, {:presentation, material}}, 5000
+    :ok = Server.presented(first, material["presentation_ref"])
+    assert_receive {Server, ^first, {:pending, _, _}}, 5000
+    GenServer.stop(first)
+
+    {:ok, second} = Server.start_link(options)
+    assert {:ok, %{status: :suspended, next_action: :resume}} = GAM.status(second, id)
+    send(second, :resume_wait)
+    assert_receive {Server.GAM.Managed, _, {:presentation, renewed}}, 5000
+    ref = renewed["presentation_ref"]
+    :ok = Server.presented(second, ref)
+    assert_receive {Server, ^second, {:pending, _, _}}, 5000
+    assert {:ok, %{status: :awaiting_confirmation}} = GAM.status(second, id)
+    {:ok, _} = Server.decide(second, nil, ref, :reject)
+    assert_receive {:result, {:consent, :rejected}}, 5000
+    GenServer.stop(second)
+
+    {:ok, third} = Server.start_link(options)
+    assert {:ok, %{status: :rejected, attempt_ref: nil}} = GAM.recover(third, id)
+    refute_receive {:executed, _, _}
+    refute_receive {:observed, _}
+    GenServer.stop(third)
   end
 
   @tag :tmp_dir
