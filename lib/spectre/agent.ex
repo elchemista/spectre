@@ -34,32 +34,12 @@ defmodule Spectre.Agent do
   Applications implement conversation and governed commands in their Server callbacks.
   """
 
-  alias Spectre.Definition
-  alias Spectre.Definition.Validator
-  alias Spectre.Extension
-  alias Spectre.Flow.Port
-  alias Spectre.Prompt.Operation
-  alias Spectre.Router.Adapter.Compiler, as: RouterAdapterCompiler
-  alias Spectre.Activity.Mount
-  alias Spectre.Stack.Binding
-  alias Spectre.Stack.Value, as: StackValue
+  import Spectre.Agent.AST, only: [calls: 1, eval_opts: 2, eval_value: 2]
 
-  @consumed_rule_option_keys [
-    :regex,
-    :bag,
-    :jaro,
-    :embedding,
-    :train,
-    :training,
-    :cache,
-    :learn,
-    :check,
-    :checks,
-    :via,
-    :semantic_examples,
-    :collect_intent,
-    :match_with
-  ]
+  alias Spectre.Activity.Mount
+  alias Spectre.Agent.{Actions, Compiler, Options, Rules}
+  alias Spectre.Definition
+  alias Spectre.Prompt.Operation
 
   @doc """
   Imports the DSL and initializes compile-time metadata for an agent module.
@@ -82,62 +62,12 @@ defmodule Spectre.Agent do
   """
   @spec __using__(Macro.t()) :: Macro.t()
   defmacro __using__(opts) do
-    opts = eval_opts(opts, __CALLER__)
-    kind = Keyword.get(opts, :__spectre_kind__, :agent)
-    id = Keyword.get(opts, :id, __CALLER__.module)
-    version = Keyword.get(opts, :version, 1)
-    config = default_config(opts, kind)
-    router = default_router(opts, kind)
-
-    if kind == :activity_mount and Keyword.has_key?(opts, :arbitrator) do
-      raise ArgumentError,
-            "Mounted Activities inherit the Agent router and cannot configure :arbitrator"
-    end
-
-    setup_module!(__CALLER__.module, config, router, kind, id, version)
+    Compiler.setup!(__CALLER__.module, eval_opts(opts, __CALLER__))
 
     quote do
       import Spectre.Agent
       @before_compile Spectre.Agent
     end
-  end
-
-  @spec setup_module!(module(), keyword(), keyword(), atom(), term(), pos_integer()) :: :ok
-  defp setup_module!(module, config, router, kind, definition_id, definition_version) do
-    # Register eagerly while `use Spectre.Agent` expands. Stack extensions are
-    # then visible to Flow handler parsing in the same module, while Agent
-    # remains the only owner of the eventual before-compile pass.
-    Module.register_attribute(module, :spectre_config, persist: false)
-    Module.register_attribute(module, :spectre_named_classifiers, persist: false)
-    Module.register_attribute(module, :spectre_rules, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_exposed_flows, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_policies, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_after_actions, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_before_actions, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_protections, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_router, persist: false)
-    Module.register_attribute(module, :spectre_injections, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_activity_mounts, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_requirements, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_extensions, accumulate: true, persist: false)
-    Module.register_attribute(module, :spectre_stack_refs, persist: false)
-    Module.register_attribute(module, :spectre_kind, persist: false)
-    Module.register_attribute(module, :spectre_definition_id, persist: false)
-    Module.register_attribute(module, :spectre_definition_version, persist: false)
-
-    Module.put_attribute(module, :spectre_config, config)
-    Module.put_attribute(module, :spectre_router, router)
-    Module.put_attribute(module, :spectre_kind, kind)
-    Module.put_attribute(module, :spectre_definition_id, definition_id)
-    Module.put_attribute(module, :spectre_definition_version, definition_version)
-
-    if kind == :agent do
-      Binding.setup_agent!(module, Keyword.get(config, :stack))
-    else
-      Module.put_attribute(module, :spectre_stack_refs, [])
-    end
-
-    :ok
   end
 
   @doc """
@@ -199,18 +129,7 @@ defmodule Spectre.Agent do
   """
   @spec requires_action(Macro.t(), Macro.t()) :: Macro.t()
   defmacro requires_action(name, opts \\ []) do
-    name = Macro.expand(name, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-
-    requirement = %{
-      name: name,
-      mode: Keyword.get(opts, :mode, :read),
-      opts: Keyword.drop(opts, [:mode])
-    }
-
-    quote do
-      @spectre_requirements unquote(Macro.escape(requirement))
-    end
+    Actions.requirement(:action, name, opts, __CALLER__)
   end
 
   @doc """
@@ -218,18 +137,7 @@ defmodule Spectre.Agent do
   """
   @spec requires_tool(Macro.t(), Macro.t()) :: Macro.t()
   defmacro requires_tool(name, opts \\ []) do
-    name = Macro.expand(name, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-
-    requirement = %{
-      name: name,
-      mode: Keyword.get(opts, :mode, :read),
-      opts: Keyword.drop(opts, [:mode])
-    }
-
-    quote do
-      @spectre_requirements unquote(Macro.escape(requirement))
-    end
+    Actions.requirement(:action, name, opts, __CALLER__)
   end
 
   @doc """
@@ -243,19 +151,7 @@ defmodule Spectre.Agent do
   """
   @spec requires_operation(Macro.t(), Macro.t()) :: Macro.t()
   defmacro requires_operation(name, opts \\ []) do
-    name = Macro.expand(name, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-
-    requirement = %{
-      kind: :operation,
-      name: name,
-      mode: :read,
-      opts: opts
-    }
-
-    quote do
-      @spectre_requirements unquote(Macro.escape(requirement))
-    end
+    Actions.requirement(:operation, name, opts, __CALLER__)
   end
 
   @doc """
@@ -277,26 +173,7 @@ defmodule Spectre.Agent do
     opts = eval_opts(opts, __CALLER__)
 
     if block do
-      %{protections: protections, after_actions: after_actions} =
-        parse_actions_config_block(block, __CALLER__)
-
-      quote do
-        @spectre_config Keyword.put(
-                          @spectre_config,
-                          :actions,
-                          {unquote(module), unquote(Macro.escape(opts))}
-                        )
-
-        Enum.each(
-          unquote(Macro.escape(protections)),
-          &Module.put_attribute(__MODULE__, :spectre_protections, &1)
-        )
-
-        Enum.each(
-          unquote(Macro.escape(after_actions)),
-          &Module.put_attribute(__MODULE__, :spectre_after_actions, &1)
-        )
-      end
+      Actions.configure(module, opts, block, __CALLER__)
     else
       quote bind_quoted: [module: module, opts: opts] do
         @spectre_config Keyword.put(@spectre_config, :actions, {module, opts})
@@ -312,26 +189,7 @@ defmodule Spectre.Agent do
     module = Macro.expand(module, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
 
-    %{protections: protections, after_actions: after_actions} =
-      parse_actions_config_block(block, __CALLER__)
-
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :actions,
-                        {unquote(module), unquote(Macro.escape(opts))}
-                      )
-
-      Enum.each(
-        unquote(Macro.escape(protections)),
-        &Module.put_attribute(__MODULE__, :spectre_protections, &1)
-      )
-
-      Enum.each(
-        unquote(Macro.escape(after_actions)),
-        &Module.put_attribute(__MODULE__, :spectre_after_actions, &1)
-      )
-    end
+    Actions.configure(module, opts, block, __CALLER__)
   end
 
   @doc """
@@ -345,20 +203,7 @@ defmodule Spectre.Agent do
   """
   @spec action_provider(Macro.t(), Macro.t(), Macro.t()) :: Macro.t()
   defmacro action_provider(id, module, opts \\ []) do
-    id = eval_action_arg(id, __CALLER__)
-    module = Macro.expand(module, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-    mount = Spectre.Action.Provider.Mount.new(id, module, opts)
-
-    quote do
-      providers = Keyword.get(@spectre_config, :action_providers, [])
-
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :action_providers,
-                        providers ++ [unquote(Macro.escape(mount))]
-                      )
-    end
+    Actions.provider(id, module, opts, __CALLER__)
   end
 
   @doc """
@@ -376,31 +221,7 @@ defmodule Spectre.Agent do
   """
   @spec operation(Macro.t(), Macro.t(), Macro.t()) :: Macro.t()
   defmacro operation(id, executor, opts \\ []) do
-    id = eval_action_arg(id, __CALLER__)
-    executor = eval_action_arg(executor, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-
-    spec =
-      opts
-      |> Map.new()
-      |> Map.put(:id, id)
-      |> Map.put_new(:kind, :function)
-      |> Map.put(:executor, executor)
-      |> Spectre.Operation.Spec.new()
-
-    quote do
-      operations = Keyword.get(@spectre_config, :operations, [])
-
-      if Enum.any?(operations, &(&1.id == unquote(Macro.escape(id)))) do
-        raise ArgumentError, "duplicate Spectre operation: #{inspect(unquote(Macro.escape(id)))}"
-      end
-
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :operations,
-                        operations ++ [unquote(Macro.escape(spec))]
-                      )
-    end
+    Actions.operation(id, executor, opts, __CALLER__)
   end
 
   @doc """
@@ -421,13 +242,7 @@ defmodule Spectre.Agent do
     unless Keyword.keyword?(opts),
       do: raise(ArgumentError, "action planner options must be a keyword list")
 
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :action_planner,
-                        {unquote(module), unquote(Macro.escape(opts))}
-                      )
-    end
+    put_adapter(:action_planner, module, opts)
   end
 
   @doc """
@@ -474,7 +289,7 @@ defmodule Spectre.Agent do
   defmacro classifier(adapter, opts) do
     adapter = Macro.expand(adapter, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
-    classifier = normalize_classifier(adapter, opts)
+    classifier = Options.classifier(adapter, opts)
 
     quote do
       @spectre_named_classifiers false
@@ -492,43 +307,12 @@ defmodule Spectre.Agent do
     named_classifier(kind, adapter, opts, __CALLER__)
   end
 
+  @spec named_classifier(:local | :llm, Macro.t(), Macro.t(), Macro.Env.t()) :: Macro.t()
   defp named_classifier(kind, adapter, opts, caller) do
     adapter = Macro.expand(adapter, caller)
     opts = eval_opts(opts, caller)
 
-    binding =
-      case kind do
-        :local ->
-          function = Keyword.get(opts, :function, Keyword.get(opts, :with))
-          local = if function, do: {adapter, function}, else: adapter
-
-          local_opts =
-            opts
-            |> Keyword.drop([:function, :with, :adapter_options])
-            |> Keyword.merge(Keyword.get(opts, :adapter_options, []))
-            |> rename_option(:timeout, :local_classifier_timeout)
-
-          [local: local, local_opts: local_opts]
-
-        :llm ->
-          timeout = Keyword.get(opts, :timeout)
-          adapter_opts = Keyword.get(opts, :adapter_options, [])
-          opts = Keyword.drop(opts, [:timeout, :adapter_options])
-          opts = Keyword.merge(opts, adapter_opts)
-
-          opts =
-            if timeout,
-              do:
-                Keyword.update(
-                  opts,
-                  :llm_opts,
-                  [llm_timeout: timeout],
-                  &Keyword.put(&1, :llm_timeout, timeout)
-                ),
-              else: opts
-
-          normalize_classifier(adapter, opts)
-      end
+    binding = Options.named_classifier(kind, adapter, opts)
 
     quote do
       @spectre_named_classifiers true
@@ -570,13 +354,7 @@ defmodule Spectre.Agent do
     store = Macro.expand(store, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
 
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :journal,
-                        {unquote(store), unquote(Macro.escape(opts))}
-                      )
-    end
+    put_adapter(:journal, store, opts)
   end
 
   @doc """
@@ -697,8 +475,15 @@ defmodule Spectre.Agent do
   """
   @spec input_pipeline(Macro.t()) :: Macro.t()
   defmacro input_pipeline(do: block) do
-    specs = parse_input_pipeline(block, __CALLER__)
+    put_input_pipeline(parse_input_pipeline(block, __CALLER__))
+  end
 
+  defmacro input_pipeline(specs) do
+    put_input_pipeline(eval_opts(specs, __CALLER__))
+  end
+
+  @spec put_input_pipeline([term()]) :: Macro.t()
+  defp put_input_pipeline(specs) do
     quote do
       @spectre_config Keyword.put(
                         @spectre_config,
@@ -708,16 +493,20 @@ defmodule Spectre.Agent do
     end
   end
 
-  defmacro input_pipeline(specs) do
-    specs = eval_opts(specs, __CALLER__)
+  @spec parse_input_pipeline(Macro.t(), Macro.Env.t()) :: [module() | {module(), keyword()}]
+  defp parse_input_pipeline(block, caller) do
+    block
+    |> calls()
+    |> Enum.map(fn
+      {:plug, _meta, [module]} ->
+        Macro.expand(module, caller)
 
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :input_pipeline,
-                        unquote(Macro.escape(specs))
-                      )
-    end
+      {:plug, _meta, [module, opts]} ->
+        {Macro.expand(module, caller), eval_opts(opts, caller)}
+
+      other ->
+        raise ArgumentError, "invalid input pipeline declaration: #{Macro.to_string(other)}"
+    end)
   end
 
   @doc """
@@ -812,7 +601,7 @@ defmodule Spectre.Agent do
   """
   @spec router(Macro.t()) :: Macro.t()
   defmacro router(opts) do
-    opts = opts |> eval_opts(__CALLER__) |> normalize_router_options()
+    opts = opts |> eval_opts(__CALLER__) |> Options.router()
 
     quote do
       @spectre_router Keyword.merge(@spectre_router, unquote(Macro.escape(opts)))
@@ -830,7 +619,7 @@ defmodule Spectre.Agent do
   @spec arbitrator(Macro.t(), Macro.t()) :: Macro.t()
   defmacro arbitrator(module, opts \\ []) do
     module = Macro.expand(module, __CALLER__)
-    opts = opts |> eval_opts(__CALLER__) |> normalize_arbitration_options()
+    opts = opts |> eval_opts(__CALLER__) |> Options.arbitration()
 
     quote do
       @spectre_router Keyword.put(
@@ -851,13 +640,7 @@ defmodule Spectre.Agent do
     module = Macro.expand(module, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
 
-    quote do
-      @spectre_config Keyword.put(
-                        @spectre_config,
-                        :embedding,
-                        {unquote(module), unquote(Macro.escape(opts))}
-                      )
-    end
+    put_adapter(:embedding, module, opts)
   end
 
   @doc """
@@ -891,10 +674,7 @@ defmodule Spectre.Agent do
   """
   @spec protect(Macro.t(), Macro.t()) :: Macro.t()
   defmacro protect(action_or_opts, opts \\ []) do
-    action_or_opts = eval_action_arg(action_or_opts, __CALLER__)
-    opts = eval_opts(opts, __CALLER__)
-    {action, opts} = normalize_protect_args(action_or_opts, opts)
-    protection = build_protection(action, opts)
+    protection = Actions.protection_from_ast(action_or_opts, opts, __CALLER__)
 
     quote do
       @spectre_protections unquote(Macro.escape(protection))
@@ -912,9 +692,9 @@ defmodule Spectre.Agent do
   """
   @spec after_action(Macro.t(), Macro.t()) :: Macro.t()
   defmacro after_action(action, opts) do
-    action = eval_action_arg(action, __CALLER__)
+    action = eval_value(action, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
-    hook = after_action_hook(action, opts)
+    hook = Actions.after_action_hook(action, opts)
 
     quote do
       @spectre_after_actions unquote(Macro.escape(hook))
@@ -938,9 +718,9 @@ defmodule Spectre.Agent do
   """
   @spec before_action(Macro.t(), Macro.t()) :: Macro.t()
   defmacro before_action(action, opts) do
-    action = eval_action_arg(action, __CALLER__)
+    action = eval_value(action, __CALLER__)
     opts = eval_opts(opts, __CALLER__)
-    guard = before_action_guard(action, opts)
+    guard = Actions.before_action_guard(action, opts)
 
     quote do
       @spectre_before_actions unquote(Macro.escape(guard))
@@ -974,12 +754,7 @@ defmodule Spectre.Agent do
   """
   @spec flow(Macro.t(), Macro.t()) :: Macro.t()
   defmacro flow(name, do: block) do
-    rules = parse_flow_rules([name], [], block, __CALLER__, [])
-
-    quote do
-      unquote(Macro.escape(rules))
-      |> Enum.each(&Module.put_attribute(__MODULE__, :spectre_rules, &1))
-    end
+    Rules.flow(name, [], block, __CALLER__)
   end
 
   @doc """
@@ -991,13 +766,7 @@ defmodule Spectre.Agent do
   """
   @spec flow(Macro.t(), Macro.t(), Macro.t()) :: Macro.t()
   defmacro flow(name, opts, do: block) do
-    opts = eval_opts(opts, __CALLER__)
-    rules = parse_flow_rules([name], opts, block, __CALLER__, [])
-
-    quote do
-      unquote(Macro.escape(rules))
-      |> Enum.each(&Module.put_attribute(__MODULE__, :spectre_rules, &1))
-    end
+    Rules.flow(name, eval_opts(opts, __CALLER__), block, __CALLER__)
   end
 
   @doc """
@@ -1014,7 +783,7 @@ defmodule Spectre.Agent do
     if Module.get_attribute(caller.module, :spectre_kind) != :agent,
       do: raise(ArgumentError, "expose requires an Agent")
 
-    exposures = declaration |> eval_action_arg(caller) |> flow_exposures!()
+    exposures = declaration |> eval_value(caller) |> Rules.flow_exposures!()
 
     quote do
       @spectre_exposed_flows unquote(Macro.escape(exposures))
@@ -1033,11 +802,7 @@ defmodule Spectre.Agent do
   """
   @spec interrupt(Macro.t(), Macro.t(), Macro.t()) :: Macro.t()
   defmacro interrupt(label, opts, do: block) do
-    rule = build_rule(label, [], opts, block, __CALLER__, global?: true)
-
-    quote do
-      @spectre_rules unquote(Macro.escape(rule))
-    end
+    Rules.interrupt(label, opts, block, __CALLER__)
   end
 
   @doc """
@@ -1049,11 +814,7 @@ defmodule Spectre.Agent do
       do: raise(ArgumentError, "expected keyword options with do block")
 
     {block, opts} = Keyword.pop(opts, :do)
-    rule = build_rule(label, [], opts, block, __CALLER__, global?: true)
-
-    quote do
-      @spectre_rules unquote(Macro.escape(rule))
-    end
+    Rules.interrupt(label, opts, block, __CALLER__)
   end
 
   defmacro interrupt(_label, other) do
@@ -1077,944 +838,25 @@ defmodule Spectre.Agent do
   """
   @spec policy(Macro.t(), Macro.t()) :: Macro.t()
   defmacro policy(name, do: block) do
-    policy = parse_policy(name, block, __CALLER__)
+    policy = Actions.parse_policy(name, block, __CALLER__)
 
     quote do
       @spectre_policies unquote(Macro.escape(policy))
     end
   end
 
+  @spec put_adapter(atom(), Macro.t(), keyword()) :: Macro.t()
+  defp put_adapter(key, module, opts) do
+    quote do
+      @spectre_config Keyword.put(
+                        @spectre_config,
+                        unquote(key),
+                        {unquote(module), unquote(Macro.escape(opts))}
+                      )
+    end
+  end
+
   @doc false
   @spec __before_compile__(Macro.Env.t()) :: Macro.t()
-  # DSL callback generation necessarily contains several definition clauses.
-  # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
-  defmacro __before_compile__(env) do
-    metadata = compile_metadata(env.module)
-    definition = compile_definition(env.module, metadata)
-
-    quote do
-      @doc false
-      def __spectre_definition__, do: unquote(Macro.escape(definition))
-
-      @doc false
-      def __spectre_config__, do: unquote(Macro.escape(metadata.config))
-
-      @doc false
-      def __spectre_server__, do: unquote(Keyword.get(metadata.config, :server))
-
-      @doc false
-      def __spectre_router__, do: unquote(Macro.escape(metadata.router))
-
-      @doc false
-      def __spectre_rules__, do: unquote(Macro.escape(metadata.rules))
-
-      @doc false
-      def __spectre_policies__, do: unquote(Macro.escape(metadata.policies))
-
-      @doc false
-      def __spectre_protections__, do: unquote(Macro.escape(metadata.protections))
-
-      @doc false
-      def __spectre_after_actions__, do: unquote(Macro.escape(metadata.after_actions))
-
-      @doc false
-      def __spectre_before_actions__, do: unquote(Macro.escape(metadata.before_actions))
-
-      @doc false
-      def __spectre_injections__, do: unquote(Macro.escape(metadata.injections))
-
-      @doc false
-      def __spectre_activity_mounts__, do: unquote(Macro.escape(metadata.activity_mounts))
-
-      @doc false
-      def __spectre_requirements__, do: unquote(Macro.escape(metadata.requirements))
-
-      @doc false
-      def __spectre_extensions__, do: unquote(Macro.escape(metadata.extensions))
-
-      @doc false
-      def __spectre_stack_refs__, do: unquote(Macro.escape(metadata.stack_refs))
-
-      @doc false
-      def __spectre_prompt_root__ do
-        Keyword.get(__spectre_config__(), :prompt_root, "priv/spectre/prompts")
-      end
-    end
-  end
-
-  @spec compile_metadata(module()) :: map()
-  defp compile_metadata(module) do
-    extensions =
-      module
-      |> Module.get_attribute(:spectre_extensions)
-      |> reverse_attribute()
-      |> then(&Extension.compile_all!(module, &1))
-
-    base_config = Module.get_attribute(module, :spectre_config) || []
-
-    local_rules =
-      module
-      |> Module.get_attribute(:spectre_rules)
-      |> Enum.reverse()
-      |> Enum.map(&compile_rule_constraints!(&1, extensions))
-
-    rules = local_rules ++ compile_exposed_rules!(module, base_config[:stack])
-    extension_defaults = Extension.merge_agent_config([], extensions)
-
-    config =
-      extension_defaults |> Keyword.merge(base_config) |> Binding.compile_services!(extensions)
-
-    config =
-      if Module.get_attribute(module, :spectre_named_classifiers) do
-        classifier =
-          Keyword.merge(
-            Keyword.get(extension_defaults, :classifier, []),
-            Keyword.get(base_config, :classifier, [])
-          )
-
-        Keyword.put(config, :classifier, classifier)
-      else
-        config
-      end
-
-    router = Module.get_attribute(module, :spectre_router) || []
-    router = RouterAdapterCompiler.compile_router!(module, router, @consumed_rule_option_keys)
-
-    %{
-      config: config,
-      router: router,
-      rules: rules,
-      policies: module |> Module.get_attribute(:spectre_policies) |> policy_map(),
-      after_actions:
-        module |> Module.get_attribute(:spectre_after_actions) |> reverse_attribute(),
-      before_actions:
-        module |> Module.get_attribute(:spectre_before_actions) |> reverse_attribute(),
-      protections: module |> Module.get_attribute(:spectre_protections) |> reverse_attribute(),
-      injections: module |> Module.get_attribute(:spectre_injections) |> reverse_attribute(),
-      activity_mounts:
-        module |> Module.get_attribute(:spectre_activity_mounts) |> reverse_attribute(),
-      requirements: module |> Module.get_attribute(:spectre_requirements) |> reverse_attribute(),
-      extensions: extensions,
-      stack_refs: Module.get_attribute(module, :spectre_stack_refs) || [],
-      kind: Module.get_attribute(module, :spectre_kind) || :agent,
-      id: Module.get_attribute(module, :spectre_definition_id) || module,
-      version: Module.get_attribute(module, :spectre_definition_version) || 1
-    }
-  end
-
-  defp flow_exposures!(flows: flows) when is_list(flows) do
-    Enum.map(flows, fn
-      {id, scope} when is_atom(scope) and scope not in [nil, true, false] ->
-        {installation_id!(id), {:scope, scope}}
-
-      invalid ->
-        raise ArgumentError, "invalid exposed flow #{inspect(invalid)}"
-    end)
-  end
-
-  defp flow_exposures!(id), do: [{installation_id!(id), :only}]
-
-  defp installation_id!(id) do
-    if StackValue.valid_id?(id) and id not in [true, false],
-      do: id,
-      else: raise(ArgumentError, "invalid exposed flow installation #{inspect(id)}")
-  end
-
-  defp compile_exposed_rules!(module, stack) do
-    exposures =
-      module
-      |> Module.get_attribute(:spectre_exposed_flows)
-      |> reverse_attribute()
-      |> Enum.concat()
-
-    for {id, scope, binding} <- Binding.compile_flows!(stack, exposures),
-        declaration <- binding.routes do
-      {label, opts} = Port.rule_options!(declaration)
-      opts = validated_rule_options!(opts)
-      path = [scope]
-      handler = {:server, {path, label}, [flow_port: {id, scope, binding.module}]}
-
-      label
-      |> rule_data(path, opts, handler, false)
-      |> RouterAdapterCompiler.preflight_rule_data!(:agent)
-    end
-  end
-
-  @spec compile_definition(module(), map()) :: Definition.t()
-  defp compile_definition(module, metadata) do
-    %{
-      kind: metadata.kind,
-      id: metadata.id,
-      version: metadata.version,
-      owner: module,
-      prompt_root: Keyword.get(metadata.config, :prompt_root, "priv/spectre/prompts"),
-      config: metadata.config,
-      router: metadata.router,
-      rules: metadata.rules,
-      policies: metadata.policies,
-      protections: metadata.protections,
-      after_actions: metadata.after_actions,
-      before_actions: metadata.before_actions,
-      injections: metadata.injections,
-      requirements: metadata.requirements,
-      activity_mounts: metadata.activity_mounts,
-      extensions: metadata.extensions,
-      stack_refs: metadata.stack_refs,
-      stack: Keyword.get(metadata.config, :stack)
-    }
-    |> Definition.new()
-    |> Validator.validate!()
-  end
-
-  @default_shutdown :timer.minutes(10)
-  @default_history 50
-  @default_fail {:agent_failure_reply, []}
-  @default_arbitrator {Spectre.Router.Arbitrators.Default,
-                       [
-                         classifier_accept: 0.93,
-                         classifier_margin: 0.08,
-                         embedding_accept: 0.84,
-                         bag_accept: 0.72,
-                         conflict: :llm,
-                         no_decision: :llm
-                       ]}
-
-  @spec default_config(keyword(), :agent | :activity_mount) :: keyword()
-  defp default_config(opts, :agent) do
-    opts
-    |> Keyword.drop([:arbitrator, :id, :version, :__spectre_kind__])
-    |> Keyword.put_new(:shutdown, @default_shutdown)
-    |> Keyword.put_new(:history, @default_history)
-    |> Keyword.update(:fail, @default_fail, &normalize_fail/1)
-  end
-
-  defp default_config(opts, :activity_mount) do
-    Keyword.drop(opts, [:arbitrator, :id, :version, :__spectre_kind__])
-  end
-
-  @spec default_router(keyword(), :agent | :activity_mount) :: keyword()
-  defp default_router(opts, :agent) do
-    []
-    |> Keyword.put(
-      :arbitrator,
-      normalize_arbitrator(Keyword.get(opts, :arbitrator, @default_arbitrator))
-    )
-  end
-
-  defp default_router(_opts, :activity_mount), do: []
-
-  @spec normalize_fail(term()) :: {term(), keyword()}
-  defp normalize_fail({prompt, fail_opts}) when is_list(fail_opts), do: {prompt, fail_opts}
-  defp normalize_fail(prompt), do: {prompt, []}
-
-  @spec normalize_arbitrator(module() | {module(), keyword()}) :: {module(), keyword()}
-  defp normalize_arbitrator({module, arbitrator_opts})
-       when is_atom(module) and is_list(arbitrator_opts) do
-    {module, normalize_arbitration_options(arbitrator_opts)}
-  end
-
-  defp normalize_arbitrator(module) when is_atom(module), do: {module, []}
-
-  @classifier_config_keys [
-    :function,
-    :with,
-    :prompt,
-    :llm_opts,
-    :context,
-    :label_examples,
-    :local,
-    :classify,
-    :artifact_dir,
-    :local_accept_threshold,
-    :local_margin_threshold,
-    :local_high_confidence_threshold,
-    :local_classifier_timeout,
-    :classifier_timeout
-  ]
-
-  @local_classifier_keys [
-    :artifact_dir,
-    :local_accept_threshold,
-    :local_margin_threshold,
-    :local_high_confidence_threshold,
-    :local_classifier_timeout,
-    :classifier_timeout
-  ]
-
-  @spec normalize_classifier(module(), keyword()) :: keyword()
-  defp normalize_classifier(adapter, opts) do
-    function = Keyword.get(opts, :function, Keyword.get(opts, :with, :complete))
-
-    [
-      adapter: {adapter, function, Keyword.drop(opts, @classifier_config_keys)}
-    ]
-    |> maybe_put_classifier_option(:prompt, Keyword.get(opts, :prompt))
-    |> maybe_put_classifier_option(:llm_opts, Keyword.get(opts, :llm_opts))
-    |> maybe_put_classifier_option(:context, Keyword.get(opts, :context))
-    |> maybe_put_classifier_option(:label_examples, Keyword.get(opts, :label_examples))
-    |> maybe_put_classifier_option(:local, Keyword.get(opts, :local))
-    |> maybe_put_classifier_option(:local_opts, Keyword.take(opts, @local_classifier_keys))
-  end
-
-  @spec maybe_put_classifier_option(keyword(), atom(), term()) :: keyword()
-  defp maybe_put_classifier_option(opts, _key, nil), do: opts
-  defp maybe_put_classifier_option(opts, :local_opts, []), do: opts
-  defp maybe_put_classifier_option(opts, key, value), do: Keyword.put(opts, key, value)
-
-  @spec policy_map([map()] | nil) :: map()
-  defp policy_map(nil), do: %{}
-
-  defp policy_map(policies) do
-    policies = Enum.reverse(policies)
-    names = Enum.map(policies, & &1.name)
-
-    case names -- Enum.uniq(names) do
-      [] -> Map.new(policies, fn policy -> {policy.name, policy} end)
-      [duplicate | _rest] -> raise ArgumentError, "duplicate policy #{inspect(duplicate)}"
-    end
-  end
-
-  @spec compile_rule_constraints!(map(), [Spectre.Extension.Mount.t()]) :: map()
-  defp compile_rule_constraints!(rule, extensions) do
-    {constraints, remaining} =
-      rule
-      |> Map.get(:flow_opts, [])
-      |> Extension.flow_constraints(extensions)
-
-    case remaining do
-      [] ->
-        rule
-        |> Map.delete(:flow_opts)
-        |> Map.put(:constraints, constraints)
-
-      unknown ->
-        raise ArgumentError,
-              "unknown flow options for #{inspect(rule.flow)}: #{inspect(Keyword.keys(unknown))}"
-    end
-  end
-
-  @spec parse_flow_rules(
-          [atom()],
-          keyword(),
-          Macro.t(),
-          Macro.Env.t(),
-          [Operation.t()],
-          keyword()
-        ) ::
-          [map()]
-  defp parse_flow_rules(
-         path,
-         flow_opts,
-         block,
-         caller,
-         inherited_injections,
-         inherited_defaults \\ []
-       ) do
-    {local_defaults, flow_opts} = Keyword.pop(flow_opts, :defaults, [])
-    defaults = Keyword.merge(inherited_defaults, local_defaults)
-
-    {injection_calls, rule_calls} =
-      block
-      |> calls()
-      |> Enum.split_with(&injection_call?/1)
-
-    injections =
-      inherited_injections ++ Enum.map(injection_calls, &parse_flow_injection(&1, caller, path))
-
-    Enum.flat_map(rule_calls, fn
-      {:on, _meta, [label]} ->
-        [flow_rule(label, path, [], nil, caller, injections, flow_opts, defaults)]
-
-      {:on, _meta, [label, opts]} when is_list(opts) ->
-        {block, opts} = Keyword.pop(opts, :do)
-        [flow_rule(label, path, opts, block, caller, injections, flow_opts, defaults)]
-
-      {:on, _meta, [label, opts, [do: block]]} ->
-        [flow_rule(label, path, opts, block, caller, injections, flow_opts, defaults)]
-
-      {:flow, _meta, [name, opts]} when is_atom(name) ->
-        {opts, nested_block} = split_do!(opts)
-        nested_opts = Keyword.merge(flow_opts, eval_opts(opts, caller))
-        parse_flow_rules(path ++ [name], nested_opts, nested_block, caller, injections, defaults)
-
-      {:flow, _meta, [name, opts, [do: nested_block]]} when is_atom(name) ->
-        nested_opts = Keyword.merge(flow_opts, eval_opts(opts, caller))
-        parse_flow_rules(path ++ [name], nested_opts, nested_block, caller, injections, defaults)
-
-      other ->
-        raise ArgumentError, "invalid flow declaration: #{Macro.to_string(other)}"
-    end)
-  end
-
-  @spec flow_rule(
-          atom(),
-          [atom()],
-          Macro.t(),
-          Macro.t(),
-          Macro.Env.t(),
-          [Operation.t()],
-          keyword(),
-          keyword()
-        ) ::
-          map()
-  defp flow_rule(label, path, opts, block, caller, injections, flow_opts, defaults) do
-    opts = Keyword.merge(defaults, eval_opts(opts, caller))
-
-    label
-    |> build_rule_from_opts(path, opts, block, caller, global?: false)
-    |> Map.put(:injections, injections)
-    |> Map.put(:flow_opts, flow_opts)
-  end
-
-  @spec injection_call?(Macro.t()) :: boolean()
-  defp injection_call?({:inject, _meta, _args}), do: true
-  defp injection_call?(_call), do: false
-
-  @spec parse_flow_injection(Macro.t(), Macro.Env.t(), [atom()]) :: Operation.t()
-  defp parse_flow_injection({:inject, meta, [id]}, caller, path) do
-    operation_opts = [source_line: Keyword.get(meta, :line, caller.line)]
-    Operation.new(Macro.expand(id, caller), operation_opts, {:flow_path, path})
-  end
-
-  defp parse_flow_injection({:inject, meta, [id, opts]}, caller, path) do
-    operation_opts =
-      opts
-      |> eval_opts(caller)
-      |> Keyword.put_new(:source_line, Keyword.get(meta, :line, caller.line))
-
-    Operation.new(Macro.expand(id, caller), operation_opts, {:flow_path, path})
-  end
-
-  @spec parse_policy(atom(), Macro.t(), Macro.Env.t()) :: map()
-  defp parse_policy(name, block, caller) do
-    base = %{
-      name: name,
-      request: nil,
-      accepts: [],
-      rejects: [],
-      otherwise: nil,
-      max_attempts: nil,
-      then: nil
-    }
-
-    block
-    |> calls()
-    |> Enum.reduce(base, fn
-      {:request, _meta, [prompt]}, acc ->
-        %{acc | request: prompt}
-
-      {:accept, _meta, [label, opts]}, acc ->
-        %{acc | accepts: acc.accepts ++ [policy_branch(label, opts, caller)]}
-
-      {:reject, _meta, [label, opts]}, acc ->
-        %{acc | rejects: acc.rejects ++ [policy_branch(label, opts, caller)]}
-
-      {:otherwise, _meta, [opts]}, acc ->
-        opts = eval_opts(opts, caller)
-        %{acc | otherwise: {:ask, Keyword.fetch!(opts, :ask)}}
-
-      {:attempts, _meta, [max, opts]}, acc ->
-        opts = eval_opts(opts, caller)
-        %{acc | max_attempts: max, then: Keyword.get(opts, :then)}
-
-      other, _acc ->
-        raise ArgumentError, "invalid policy declaration: #{Macro.to_string(other)}"
-    end)
-  end
-
-  @spec policy_branch(atom(), Macro.t(), Macro.Env.t()) :: map()
-  defp policy_branch(label, opts_ast, caller) do
-    opts = eval_opts(opts_ast, caller)
-    reject_training_opts!(opts)
-
-    %{
-      label: label,
-      regex: List.wrap(Keyword.get(opts, :regex, []))
-    }
-  end
-
-  @spec build_rule(atom(), [atom()], Macro.t(), Macro.t(), Macro.Env.t(), keyword()) :: map()
-  defp build_rule(label, flow_path, opts_ast, block, caller, extra) do
-    opts = eval_opts(opts_ast, caller)
-    build_rule_from_opts(label, flow_path, opts, block, caller, extra)
-  end
-
-  defp build_rule_from_opts(label, flow_path, opts, block, caller, extra) do
-    opts = validated_rule_options!(opts)
-    handler = route_handler(block, flow_path, label, caller)
-
-    label
-    |> rule_data(flow_path, opts, handler, Keyword.fetch!(extra, :global?))
-    |> RouterAdapterCompiler.preflight_rule_data!(definition_scope(caller.module))
-  end
-
-  defp rule_data(label, flow_path, opts, handler, global?) do
-    %{
-      label: label,
-      flow: List.last(flow_path),
-      flow_path: flow_path,
-      handler: handler,
-      regex: List.wrap(Keyword.get(opts, :regex, [])),
-      bag: examples_from_opts(opts, :bag),
-      jaro: examples_from_opts(opts, :jaro),
-      embedding: examples_from_opts(opts, :embedding),
-      cache: cache_enabled?(opts),
-      learn: Keyword.get(opts, :learn, false),
-      checks: rule_checks(opts),
-      via: route_via(opts),
-      global?: global?,
-      injections: [],
-      opts: Keyword.drop(opts, @consumed_rule_option_keys)
-    }
-  end
-
-  defp validated_rule_options!(opts) do
-    reject_training_opts!(opts)
-    normalize_rule_options(opts)
-  end
-
-  defp route_handler(nil, path, label, caller) do
-    config = Module.get_attribute(caller.module, :spectre_config) || []
-    kind = Module.get_attribute(caller.module, :spectre_kind)
-    server = Keyword.get(config, :server)
-
-    if server != nil and (not is_atom(server) or server in [true, false]) do
-      raise ArgumentError, "invalid_server: #{inspect(server)}"
-    end
-
-    if server || kind == :activity_mount do
-      {:server, {path, label}, []}
-    else
-      raise ArgumentError,
-            "expected do block; bodyless on declarations require an Agent server: binding"
-    end
-  end
-
-  defp route_handler(block, _path, _label, caller) do
-    if (Module.get_attribute(caller.module, :spectre_config) || [])[:server] do
-      raise ArgumentError,
-            "declare the route without a body and implement handle_flow/3 in its Server"
-    end
-
-    parse_handler(block, caller)
-  end
-
-  defp normalize_rule_options(opts) do
-    opts
-    |> rename_option(:semantic_examples, :embedding)
-    |> rename_option(:collect_intent, :learn)
-    |> normalize_dataset_lookup()
-    |> rename_option(:match_with, :via)
-    |> Keyword.update(:via, [], &normalize_strategies/1)
-    |> validate_boolean_option!(:learn)
-    |> validate_boolean_option!(:protected)
-  end
-
-  defp normalize_dataset_lookup(opts) do
-    case Keyword.fetch(opts, :dataset_lookup) do
-      {:ok, enabled?} ->
-        # Legacy cache: false excludes built-in examples but still accepts a
-        # custom adapter's label. Keep the explicit lookup opt-out distinct.
-        opts
-        |> rename_option(:dataset_lookup, :cache)
-        |> Keyword.put(:dataset_lookup, enabled?)
-
-      :error ->
-        opts
-    end
-  end
-
-  defp normalize_router_options(opts) do
-    opts
-    |> rename_option(:strategies, :via)
-    |> normalize_router_strategies()
-    |> rename_option(:log_decisions, :classification_log?)
-    |> rename_option(:hard_short_circuit, :hard_short_circuit?)
-    |> flatten_option_group(:terminal,
-      intents: :terminal_labels,
-      min_confidence: :high_confidence_threshold
-    )
-    |> normalize_arbitration_options()
-    |> normalize_router_arbitrator()
-  end
-
-  defp normalize_router_strategies(opts) do
-    case Keyword.fetch(opts, :via) do
-      {:ok, strategies} -> Keyword.put(opts, :via, normalize_strategies(strategies))
-      :error -> opts
-    end
-  end
-
-  defp normalize_router_arbitrator(opts) do
-    case Keyword.fetch(opts, :arbitrator) do
-      {:ok, arbitrator} -> Keyword.put(opts, :arbitrator, normalize_arbitrator(arbitrator))
-      :error -> opts
-    end
-  end
-
-  defp normalize_arbitration_options(opts) do
-    opts
-    |> rename_option(:on_conflict, :conflict)
-    |> rename_option(:on_no_decision, :no_decision)
-    |> flatten_option_group(:local_classifier,
-      min_score: :classifier_accept,
-      min_margin: :classifier_margin
-    )
-    |> flatten_option_group(:embedding,
-      min_score: :embedding_accept,
-      min_margin: :embedding_margin
-    )
-    |> flatten_option_group(:bag, min_score: :bag_accept)
-    |> flatten_option_group(:jaro, min_score: :jaro_accept)
-  end
-
-  defp flatten_option_group(opts, group, fields) do
-    case Keyword.pop(opts, group) do
-      {nil, opts} -> opts
-      {values, opts} when is_list(values) -> flatten_group_values(opts, group, fields, values)
-      {invalid, _opts} -> raise ArgumentError, "invalid #{group} options: #{inspect(invalid)}"
-    end
-  end
-
-  defp flatten_group_values(opts, group, fields, values) do
-    unless Keyword.keyword?(values), do: raise(ArgumentError, "#{group} options must be keywords")
-
-    Enum.reduce(values, opts, fn {key, value}, acc ->
-      case Keyword.fetch(fields, key) do
-        {:ok, legacy} -> rename_option([{key, value} | acc], key, legacy)
-        :error -> raise ArgumentError, "unknown #{group} option: #{inspect(key)}"
-      end
-    end)
-  end
-
-  defp normalize_strategies(strategies) do
-    strategies
-    |> List.wrap()
-    |> Enum.map(fn
-      :intent_dataset -> :semantic_cache
-      :local_classifier -> :classifier
-      strategy -> strategy
-    end)
-  end
-
-  defp rename_option(opts, name, legacy) do
-    case Keyword.fetch(opts, name) do
-      {:ok, value} ->
-        if Keyword.has_key?(opts, legacy) and Keyword.fetch!(opts, legacy) != value do
-          raise ArgumentError, "conflicting options #{inspect(name)} and #{inspect(legacy)}"
-        end
-
-        opts |> Keyword.delete(name) |> Keyword.put(legacy, value)
-
-      :error ->
-        opts
-    end
-  end
-
-  defp validate_boolean_option!(opts, key) do
-    case Keyword.fetch(opts, key) do
-      {:ok, value} when not is_boolean(value) ->
-        raise ArgumentError, "#{key}: accepts only true or false, got: #{inspect(value)}"
-
-      _ ->
-        opts
-    end
-  end
-
-  @spec definition_scope(module()) :: Definition.scope()
-  defp definition_scope(module) do
-    case Module.get_attribute(module, :spectre_kind) do
-      :activity_mount -> {:activity_mount, Module.get_attribute(module, :spectre_definition_id)}
-      _agent -> :agent
-    end
-  end
-
-  @spec examples_from_opts(keyword(), atom()) :: [term()]
-  defp examples_from_opts(opts, key) do
-    opts
-    |> Keyword.get(key, [])
-    |> case do
-      examples when is_list(examples) ->
-        Keyword.get(examples, :examples, examples)
-
-      example ->
-        List.wrap(example)
-    end
-    |> Enum.reject(&is_nil/1)
-  end
-
-  @spec parse_handler(Macro.t(), Macro.Env.t()) :: Spectre.Rule.handler()
-  defp parse_handler({:ask, _meta, [prompt]}, _caller), do: {:ask, prompt, []}
-
-  defp parse_handler({:ask, _meta, [prompt, opts]}, caller),
-    do: {:ask, prompt, eval_opts(opts, caller)}
-
-  defp parse_handler({:reason, _meta, [prompt]}, _caller), do: {:reason, prompt, []}
-
-  defp parse_handler({:reason, _meta, [prompt, opts]}, caller),
-    do: {:reason, prompt, eval_opts(opts, caller)}
-
-  defp parse_handler({:act, _meta, [prompt]}, _caller), do: {:act, prompt, []}
-
-  defp parse_handler({:act, _meta, [prompt, opts]}, caller),
-    do: {:act, prompt, eval_opts(opts, caller)}
-
-  defp parse_handler({:run, _meta, [function]}, _caller), do: {:run, function, []}
-
-  defp parse_handler({:run, _meta, [function, opts]}, caller),
-    do: {:run, function, eval_opts(opts, caller)}
-
-  defp parse_handler({:reply, _meta, [prompt]}, _caller), do: {:reply, prompt, []}
-
-  defp parse_handler({:reply, _meta, [prompt, opts]}, caller),
-    do: {:reply, prompt, eval_opts(opts, caller)}
-
-  defp parse_handler({:action, _meta, [action]}, caller),
-    do: {:action, eval_action_arg(action, caller), []}
-
-  defp parse_handler({:action, _meta, [action, [do: block]]}, caller) do
-    action = eval_action_arg(action, caller)
-    {:action, action, parse_action_block(action, block, caller)}
-  end
-
-  defp parse_handler({:action, _meta, [action, opts, [do: block]]}, caller) do
-    action = eval_action_arg(action, caller)
-
-    opts =
-      opts
-      |> eval_opts(caller)
-      |> Keyword.merge(parse_action_block(action, block, caller))
-
-    {:action, action, opts}
-  end
-
-  defp parse_handler({:action, _meta, [action, opts]}, caller),
-    do: {:action, eval_action_arg(action, caller), eval_opts(opts, caller)}
-
-  defp parse_handler({:call_operation, _meta, [operation]}, caller),
-    do: {:operation, eval_action_arg(operation, caller), []}
-
-  defp parse_handler({:call_operation, _meta, [operation, opts]}, caller),
-    do: {:operation, eval_action_arg(operation, caller), eval_opts(opts, caller)}
-
-  defp parse_handler({:__block__, _meta, [one]}, caller), do: parse_handler(one, caller)
-
-  defp parse_handler(other, caller) do
-    case Extension.expand_handler(caller.module, other, caller) do
-      {:ok, expanded} when expanded != other ->
-        parse_handler(expanded, caller)
-
-      {:ok, ^other} ->
-        raise ArgumentError,
-              "Spectre extension returned the unchanged handler: #{Macro.to_string(other)}"
-
-      :ignore ->
-        case Macro.expand_once(other, caller) do
-          ^other ->
-            raise ArgumentError,
-                  "expected ask/run/reply/action handler, call_operation, or reason/act handler, got: #{Macro.to_string(other)}"
-
-          expanded ->
-            parse_handler(expanded, caller)
-        end
-    end
-  end
-
-  @spec reject_training_opts!(keyword()) :: :ok
-  defp reject_training_opts!(opts) do
-    cond do
-      Keyword.has_key?(opts, :train) ->
-        raise ArgumentError, "train: is not supported; keep examples in labeled dataset files"
-
-      Keyword.has_key?(opts, :training) ->
-        raise ArgumentError, "training: is not supported; keep examples in labeled dataset files"
-
-      true ->
-        :ok
-    end
-  end
-
-  @spec cache_enabled?(keyword()) :: boolean()
-  defp cache_enabled?(opts) do
-    case Keyword.get(opts, :cache, true) do
-      value when value in [true, false] ->
-        value
-
-      value ->
-        raise ArgumentError, "cache: accepts only true or false, got: #{inspect(value)}"
-    end
-  end
-
-  @spec route_via(keyword()) :: [atom()]
-  defp route_via(opts) do
-    List.wrap(Keyword.get(opts, :via, []))
-  end
-
-  @spec rule_checks(keyword()) :: [term()]
-  defp rule_checks(opts) do
-    []
-    |> Kernel.++(List.wrap(Keyword.get(opts, :check, [])))
-    |> Kernel.++(List.wrap(Keyword.get(opts, :checks, [])))
-  end
-
-  @spec parse_action_block(Spectre.Action.ref(), Macro.t(), Macro.Env.t()) :: keyword()
-  defp parse_action_block(action, block, caller) do
-    block
-    |> calls()
-    |> Enum.reduce([], fn
-      {:reply, _meta, [prompt]}, acc ->
-        Keyword.put(acc, :reply, prompt)
-
-      {:reply, _meta, [prompt, opts]}, acc ->
-        opts = eval_opts(opts, caller)
-        acc |> Keyword.put(:reply, prompt) |> Keyword.merge(opts)
-
-      {:after_action, _meta, [opts]}, acc ->
-        hook = opts |> eval_opts(caller) |> then(&after_action_hook(action, &1))
-        Keyword.update(acc, :hooks, [hook], &[hook | &1])
-
-      {:after_action, _meta, [hook_action, opts]}, acc ->
-        hook_action = eval_action_arg(hook_action, caller)
-        hook = opts |> eval_opts(caller) |> then(&after_action_hook(hook_action, &1))
-        Keyword.update(acc, :hooks, [hook], &[hook | &1])
-
-      other, _acc ->
-        raise ArgumentError, "invalid action declaration: #{Macro.to_string(other)}"
-    end)
-  end
-
-  @spec parse_actions_config_block(Macro.t(), Macro.Env.t()) :: %{
-          protections: [map()],
-          after_actions: [map()]
-        }
-  defp parse_actions_config_block(block, caller) do
-    block
-    |> calls()
-    |> Enum.reduce(%{protections: [], after_actions: []}, fn
-      {:protect, _meta, [action_or_opts]}, acc ->
-        protection = protection_from_ast(action_or_opts, [], caller)
-        %{acc | protections: acc.protections ++ [protection]}
-
-      {:protect, _meta, [action_or_opts, opts]}, acc ->
-        protection = protection_from_ast(action_or_opts, opts, caller)
-        %{acc | protections: acc.protections ++ [protection]}
-
-      {:after_action, _meta, [action, opts]}, acc ->
-        hook = after_action_hook(eval_action_arg(action, caller), eval_opts(opts, caller))
-        %{acc | after_actions: acc.after_actions ++ [hook]}
-
-      other, _acc ->
-        raise ArgumentError, "invalid actions declaration: #{Macro.to_string(other)}"
-    end)
-  end
-
-  @spec protection_from_ast(Macro.t(), Macro.t() | keyword(), Macro.Env.t()) :: map()
-  defp protection_from_ast(action_or_opts, opts, caller) do
-    action_or_opts = eval_action_arg(action_or_opts, caller)
-    opts = eval_opts(opts, caller)
-    {action, opts} = normalize_protect_args(action_or_opts, opts)
-    build_protection(action, opts)
-  end
-
-  @spec build_protection(term(), keyword()) :: map()
-  defp build_protection(action, opts) do
-    resolver = Keyword.get(opts, :resolver, :conversation)
-    protection = %{action: action, policy: Keyword.fetch!(opts, :with)}
-
-    # Omitting the established default keeps existing compiled Definitions and
-    # their canonical digests byte-for-byte stable.
-    if resolver == :conversation,
-      do: protection,
-      else: Map.put(protection, :resolver, resolver)
-  end
-
-  @spec parse_input_pipeline(Macro.t(), Macro.Env.t()) :: [module() | {module(), keyword()}]
-  defp parse_input_pipeline(block, caller) do
-    block
-    |> calls()
-    |> Enum.map(fn
-      {:plug, _meta, [module]} ->
-        Macro.expand(module, caller)
-
-      {:plug, _meta, [module, opts]} ->
-        {Macro.expand(module, caller), eval_opts(opts, caller)}
-
-      other ->
-        raise ArgumentError, "invalid input pipeline declaration: #{Macro.to_string(other)}"
-    end)
-  end
-
-  @spec after_action_hook(term(), keyword()) :: map()
-  defp after_action_hook(action, opts) when is_list(opts) do
-    %{
-      action: action,
-      on: Keyword.fetch!(opts, :on),
-      run: Keyword.fetch!(opts, :run),
-      opts: Keyword.drop(opts, [:on, :run])
-    }
-  end
-
-  @spec before_action_guard(term(), keyword()) :: map()
-  defp before_action_guard(action, opts) when is_list(opts) do
-    %{
-      action: action,
-      run: Keyword.fetch!(opts, :run),
-      opts: Keyword.drop(opts, [:run])
-    }
-  end
-
-  @spec split_do!(term()) :: {keyword(), Macro.t()} | no_return()
-  defp split_do!(opts_ast) when is_list(opts_ast) do
-    {block, opts} = Keyword.pop(opts_ast, :do)
-
-    if is_nil(block) do
-      raise ArgumentError, "expected do block"
-    end
-
-    {opts, block}
-  end
-
-  defp split_do!(other),
-    do: raise(ArgumentError, "expected keyword options with do block, got: #{inspect(other)}")
-
-  @spec calls(Macro.t()) :: [Macro.t()]
-  defp calls({:__block__, _meta, calls}), do: calls
-  defp calls(one), do: [one]
-
-  @spec eval_action_arg(term(), Macro.Env.t()) :: term()
-  defp eval_action_arg(arg, caller) do
-    expanded = Macro.prewalk(arg, &Macro.expand(&1, caller))
-    {value, _binding} = Code.eval_quoted(expanded, [], caller)
-    value
-  end
-
-  @spec eval_opts(term(), Macro.Env.t()) :: term()
-  defp eval_opts(opts, caller) when is_list(opts) do
-    opts = Macro.prewalk(opts, &Macro.expand(&1, caller))
-    {value, _binding} = Code.eval_quoted(opts, [], caller)
-    value
-  end
-
-  defp eval_opts(opts, caller), do: Macro.expand(opts, caller)
-
-  @spec reverse_attribute(list() | nil) :: list()
-  defp reverse_attribute(nil), do: []
-  defp reverse_attribute(values), do: Enum.reverse(values)
-
-  @spec normalize_protect_args(term(), keyword()) :: {term(), keyword()}
-  defp normalize_protect_args(action_or_opts, []) when is_list(action_or_opts) do
-    {with, rest} = Keyword.pop(action_or_opts, :with)
-    {resolver, rest} = Keyword.pop(rest, :resolver, :conversation)
-
-    action =
-      cond do
-        Keyword.has_key?(rest, :al) -> {:al, Keyword.fetch!(rest, :al)}
-        Keyword.has_key?(rest, :function) -> {:function, Keyword.fetch!(rest, :function)}
-        true -> rest
-      end
-
-    {action, [with: with, resolver: resolver]}
-  end
-
-  defp normalize_protect_args(action, opts), do: {action, opts}
+  defmacro __before_compile__(env), do: Compiler.compile(env.module)
 end

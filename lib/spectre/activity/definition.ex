@@ -7,6 +7,21 @@ defmodule Spectre.Activity.Definition do
   registered operation references, but never callbacks, modules or AST.
   """
 
+  import Spectre.Activity.Definition.Fields,
+    only: [
+      atomize_known_keys: 2,
+      decode_entries: 3,
+      duplicate_by: 2,
+      exact_keys: 3,
+      get: 2,
+      get: 3,
+      required: 2,
+      same_name?: 2,
+      shape: 1
+    ]
+
+  alias Spectre.Activity.{Applicability, PromptBudget}
+  alias Spectre.Activity.Definition.{Components, Prompts, Routing}
   alias Spectre.Canonical.Value
   alias Spectre.Definition
   alias Spectre.Definition.Canonical
@@ -15,25 +30,6 @@ defmodule Spectre.Activity.Definition do
   alias Spectre.Execution.Program
   alias Spectre.Input
   alias Spectre.Prompt.Fragment
-  alias Spectre.Activity.Applicability
-  alias Spectre.Activity.PromptBudget
-
-  @component_specs [
-    {:identity, "spectre.definition.identity/1", :must_understand},
-    {:metadata, "spectre.definition.metadata/1", :descriptive},
-    {:applicability, "spectre.definition.applicability/1", :must_understand},
-    {:routing, "spectre.definition.routing/1", :must_understand},
-    {:policies, "spectre.definition.policies/1", :must_understand},
-    {:prompt_fragments, "spectre.prompt.fragments/1", :must_understand},
-    {:requirements, "spectre.definition.requirements/1", :must_understand},
-    {:activity_mounts, "spectre.definition.activity_mounts/1", :must_understand},
-    {:compiled_runtime, "spectre.definition.compiled-runtime/1", :must_understand},
-    {:projection, "spectre.definition.projection/1", :advisory}
-  ]
-
-  @execution_component {:execution, "spectre.definition.execution/1", :must_understand}
-  @execution_schema_ref elem(@execution_component, 1)
-  @execution_criticality elem(@execution_component, 2)
 
   @runtime_fields [
     :id,
@@ -48,33 +44,6 @@ defmodule Spectre.Activity.Definition do
     :prompt_fragments,
     :operation_refs,
     :prompt_budget
-  ]
-
-  @fragment_fields [
-    :schema_version,
-    :id,
-    :content,
-    :scope,
-    :target,
-    :position,
-    :source,
-    :trust,
-    :placeholders,
-    :provenance,
-    :visibility,
-    :requested_priority,
-    :granted_priority,
-    :budget_class,
-    :token_cap,
-    :condition_ref
-  ]
-
-  @runtime_fragment_governance [
-    scope: :activity_mount,
-    target: :task,
-    position: :end,
-    trust: :instruction,
-    granted_priority: :normal
   ]
 
   @enforce_keys [:canonical, :ref]
@@ -109,8 +78,8 @@ defmodule Spectre.Activity.Definition do
          {:ok, applicability} <-
            attrs |> Map.get(:applicability, %{}) |> Applicability.new(),
          {:ok, fragments} <-
-           runtime_fragments(Map.get(attrs, :prompt_fragments, []), publisher_ref),
-         {:ok, budget} <- runtime_budget(fragments, Map.get(attrs, :prompt_budget, 512)),
+           Prompts.runtime_fragments(Map.get(attrs, :prompt_fragments, []), publisher_ref),
+         {:ok, budget} <- Prompts.runtime_budget(fragments, Map.get(attrs, :prompt_budget, 512)),
          {:ok, programs} <- runtime_programs(Map.get(attrs, :works, [])),
          :ok <- validate_runtime_profile_pinning(:runtime, programs),
          :ok <- validate_program_prompt_refs(programs, fragments),
@@ -118,10 +87,10 @@ defmodule Spectre.Activity.Definition do
            normalize_operation_refs(Map.get(attrs, :operation_refs, [])),
          {:ok, operation_refs} <- merge_program_operation_refs(authored_operation_refs, programs),
          {:ok, rules} <-
-           runtime_flows(Map.get(attrs, :flows, []), fragments, operation_refs, programs),
-         :ok <- unique_route_selectors(rules),
+           Routing.runtime_flows(Map.get(attrs, :flows, []), fragments, operation_refs, programs),
+         :ok <- Routing.unique_selectors(rules),
          {:ok, components} <-
-           runtime_components(%{
+           Components.build(%{
              id: id,
              version: version,
              publisher_ref: publisher_ref,
@@ -164,21 +133,19 @@ defmodule Spectre.Activity.Definition do
   @doc "Validates and wraps an existing canonical Activity Definition."
   @spec from_canonical(Canonical.t()) :: {:ok, t()} | {:error, term()}
   def from_canonical(%Canonical{} = canonical) do
-    with {:ok, canonical} <- normalize_canonical(canonical),
-         :ok <- require_activity_mount_canonical(canonical),
-         :ok <- required_components(canonical),
-         :ok <- reject_runtime_code(canonical),
+    with {:ok, canonical} <- Components.validate(canonical),
          {:ok, _applicability} <- canonical_applicability(canonical),
-         {:ok, fragments} <- canonical_fragments(canonical),
-         {:ok, _budget} <- canonical_budget(canonical, fragments),
+         {:ok, fragments} <- Prompts.canonical_fragments(canonical),
+         {:ok, _budget} <- Prompts.canonical_budget(canonical, fragments),
          {:ok, programs} <- canonical_programs(canonical),
          :ok <- validate_runtime_profile_pinning(canonical.origin, programs),
          :ok <- validate_program_prompt_refs(programs, fragments),
          {:ok, operation_refs} <- canonical_operation_refs(canonical),
          :ok <- validate_program_operation_refs(programs, operation_refs),
          {:ok, rules} <- canonical_routes(canonical),
-         :ok <- validate_handlers(rules, fragments, operation_refs, programs, canonical.origin),
-         :ok <- unique_route_selectors(rules) do
+         :ok <-
+           Routing.validate_handlers(rules, fragments, operation_refs, programs, canonical.origin),
+         :ok <- Routing.unique_selectors(rules) do
       {:ok, %__MODULE__{canonical: canonical, ref: Canonical.ref(canonical)}}
     else
       {:error, _reason} = error -> error
@@ -216,15 +183,15 @@ defmodule Spectre.Activity.Definition do
   @doc "Returns canonical closed prompt fragments."
   @spec prompt_fragments(t()) :: [Fragment.t()]
   def prompt_fragments(%__MODULE__{canonical: canonical}) do
-    {:ok, fragments} = canonical_fragments(canonical)
+    {:ok, fragments} = Prompts.canonical_fragments(canonical)
     fragments
   end
 
   @doc "Returns the Definition's immutable prompt budget."
   @spec prompt_budget(t()) :: PromptBudget.t()
   def prompt_budget(%__MODULE__{canonical: canonical}) do
-    {:ok, fragments} = canonical_fragments(canonical)
-    {:ok, budget} = canonical_budget(canonical, fragments)
+    {:ok, fragments} = Prompts.canonical_fragments(canonical)
+    {:ok, budget} = Prompts.canonical_budget(canonical, fragments)
     budget
   end
 
@@ -322,184 +289,6 @@ defmodule Spectre.Activity.Definition do
     end
   end
 
-  @spec runtime_components(map()) :: {:ok, [Component.t()]} | {:error, term()}
-  defp runtime_components(data) do
-    labels = Enum.map(data.rules, &get(&1, :label))
-    flow_paths = data.rules |> Enum.map(&get(&1, :flow_path, [])) |> Enum.uniq()
-
-    payloads = %{
-      identity: %{
-        owner_ref: %{kind: :runtime_publisher, publisher_ref: data.publisher_ref},
-        source_kind: :activity_mount,
-        source_schema_version: data.version
-      },
-      metadata: %{description: data.description, authored: data.metadata},
-      applicability: %{
-        declared: Applicability.to_data(data.applicability),
-        inferred: %{scope: :activity_mount, labels: labels, flow_paths: flow_paths}
-      },
-      routing: %{router: [], rules: data.rules},
-      policies: %{declarations: %{}},
-      prompt_fragments: %{
-        fragments: Enum.map(data.fragments, &fragment_data/1),
-        budget: PromptBudget.to_data(data.budget)
-      },
-      requirements: %{
-        requested:
-          Enum.map(data.operation_refs, fn operation ->
-            %{kind: :operation, name: operation, mode: :read, opts: []}
-          end),
-        grants: []
-      },
-      activity_mounts: %{mounts: []},
-      compiled_runtime: %{
-        config: [],
-        prompt_assets: :closed_runtime_fragments,
-        protections: [],
-        before_actions: [],
-        after_actions: [],
-        stack_ref: nil,
-        stack_bindings: [],
-        extensions: []
-      },
-      execution: %{
-        schema_version: 1,
-        programs: Enum.map(data.programs, &Program.to_data/1)
-      },
-      projection: %{
-        generators: runtime_projection_generators(data.programs)
-      }
-    }
-
-    component_specs(data.programs)
-    |> Enum.reduce_while({:ok, []}, fn {type, schema_ref, criticality}, {:ok, components} ->
-      case Component.new(
-             component_type: type,
-             schema_ref: schema_ref,
-             criticality: criticality,
-             payload: Map.fetch!(payloads, type)
-           ) do
-        {:ok, component} -> {:cont, {:ok, [component | components]}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-    |> reverse_result()
-  end
-
-  @spec component_specs([Program.t()]) :: [tuple()]
-  defp component_specs([]), do: @component_specs
-  defp component_specs(_programs), do: @component_specs ++ [@execution_component]
-
-  @spec runtime_projection_generators([Program.t()]) :: [map()]
-  defp runtime_projection_generators(programs) do
-    generators = [
-      %{id: "spectre.projection.audit", version: 1, contract_ref: "spectre.projection/1"},
-      %{
-        id: "spectre.projection.routing",
-        version: 1,
-        contract_ref: "spectre.projection/1"
-      }
-    ]
-
-    if programs == [] do
-      generators
-    else
-      generators ++
-        [
-          %{
-            id: "spectre.projection.execution",
-            version: 1,
-            contract_ref: "spectre.projection/1"
-          }
-        ]
-    end
-  end
-
-  @spec runtime_fragments(term(), String.t()) ::
-          {:ok, [Fragment.t()]} | {:error, term()}
-  defp runtime_fragments(fragments, publisher_ref) when is_list(fragments) do
-    fragments
-    |> decode_entries(&runtime_fragment(&1, publisher_ref), :invalid_runtime_prompt_fragment)
-    |> unique_fragments()
-  end
-
-  defp runtime_fragments(value, _publisher_ref),
-    do: {:error, {:invalid_runtime_prompt_fragments, shape(value)}}
-
-  @spec runtime_fragment(term(), String.t()) :: {:ok, Fragment.t()} | {:error, term()}
-  defp runtime_fragment(%Fragment{} = fragment, publisher_ref),
-    do: fragment |> Fragment.canonical_data() |> runtime_fragment(publisher_ref)
-
-  defp runtime_fragment(fragment, publisher_ref)
-       when is_map(fragment) and not is_struct(fragment) do
-    attrs = atomize_known_keys(fragment, @fragment_fields)
-
-    with :ok <- exact_keys(attrs, @fragment_fields, :unknown_runtime_prompt_fragment_fields),
-         {:ok, content} <- closed_content(Map.get(attrs, :content)),
-         {:ok, closed, observed_placeholders} <- Fragment.close_template(content),
-         attrs <-
-           attrs
-           |> Map.put(:content, closed)
-           |> Map.put(:scope, :activity_mount)
-           |> Map.put(:target, :task)
-           |> Map.put(:position, :end)
-           |> Map.put(:source, %{kind: :runtime_authored, publisher_ref: publisher_ref})
-           |> Map.put(:trust, :instruction)
-           |> Map.put(:placeholders, observed_placeholders)
-           |> Map.put(:provenance, %{publisher_ref: publisher_ref})
-           |> Map.put(:granted_priority, :normal),
-         {:ok, attrs} <- normalize_fragment_enums(attrs) do
-      Fragment.canonical(attrs)
-    end
-  end
-
-  defp runtime_fragment(value, _publisher_ref),
-    do: {:error, {:invalid_runtime_prompt_fragment, shape(value)}}
-
-  @spec closed_content(term()) :: {:ok, String.t()} | {:error, term()}
-  defp closed_content(content) when is_binary(content), do: {:ok, content}
-  defp closed_content(_content), do: {:error, :runtime_prompt_fragment_requires_closed_content}
-
-  @spec normalize_fragment_enums(map()) :: {:ok, map()} | {:error, term()}
-  defp normalize_fragment_enums(attrs) do
-    fields = [
-      target: [:instructions, :context, :task],
-      position: [:start, :end, :replace],
-      trust: [:instruction, :data],
-      visibility: [:private, :agent, :operator, :public],
-      requested_priority: [:low, :normal, :high],
-      granted_priority: [:low, :normal, :high],
-      budget_class: [:small, :standard, :large]
-    ]
-
-    Enum.reduce_while(fields, {:ok, attrs}, fn {field, allowed}, {:ok, normalized} ->
-      case normalize_enum(Map.get(normalized, field), allowed) do
-        {:ok, nil} -> {:cont, {:ok, normalized}}
-        {:ok, value} -> {:cont, {:ok, Map.put(normalized, field, value)}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-  end
-
-  @spec runtime_budget([Fragment.t()], term()) :: {:ok, PromptBudget.t()} | {:error, term()}
-  defp runtime_budget(fragments, cap) when is_integer(cap) do
-    PromptBudget.new(fragments, token_cap: cap, require_fragment_caps?: true)
-  end
-
-  defp runtime_budget(fragments, cap) when is_map(cap) do
-    token_cap = get(cap, :token_cap)
-    reserved = get(cap, :reserved_tokens, 0)
-
-    PromptBudget.new(fragments,
-      token_cap: token_cap,
-      reserved_tokens: reserved,
-      require_fragment_caps?: true
-    )
-  end
-
-  defp runtime_budget(_fragments, value),
-    do: {:error, {:invalid_runtime_activity_mount_prompt_budget, value}}
-
   @spec runtime_programs(term()) :: {:ok, [Program.t()]} | {:error, term()}
   defp runtime_programs(programs) when is_list(programs) do
     programs
@@ -575,228 +364,6 @@ defmodule Spectre.Activity.Definition do
     Enum.find(refs, fn ref -> not Enum.any?(declared, &same_name?(&1, ref)) end)
   end
 
-  @spec runtime_flows(term(), [Fragment.t()], [term()], [Program.t()]) ::
-          {:ok, [map()]} | {:error, term()}
-  defp runtime_flows(flows, fragments, operation_refs, programs) when is_list(flows) do
-    prompt_ids = Enum.map(fragments, & &1.id)
-    work_ids = Enum.map(programs, & &1.id)
-
-    with {:ok, rules} <-
-           decode_entries(
-             flows,
-             &runtime_flow(&1, prompt_ids, operation_refs, work_ids),
-             :invalid_runtime_flow
-           ) do
-      {:ok, Enum.concat(rules)}
-    end
-  end
-
-  defp runtime_flows(value, _fragments, _operation_refs, _programs),
-    do: {:error, {:invalid_runtime_flows, shape(value)}}
-
-  @spec runtime_flow(term(), [term()], [term()], [String.t()]) ::
-          {:ok, [map()]} | {:error, term()}
-  defp runtime_flow(flow, prompt_ids, operation_refs, work_ids) when is_map(flow) do
-    flow = atomize_known_keys(flow, [:id, :routes])
-
-    with :ok <- exact_keys(flow, [:id, :routes], :unknown_runtime_flow_fields),
-         {:ok, id} <- required(flow, :id),
-         routes when is_list(routes) <- Map.get(flow, :routes),
-         {:ok, rules} <- runtime_rules(routes, id, prompt_ids, operation_refs, work_ids) do
-      {:ok, rules}
-    else
-      {:error, _reason} = error -> error
-      value -> {:error, {:invalid_runtime_flow_routes, shape(value)}}
-    end
-  end
-
-  defp runtime_flow(value, _prompt_ids, _operation_refs, _work_ids),
-    do: {:error, {:invalid_runtime_flow, shape(value)}}
-
-  @spec runtime_rules([term()], term(), [term()], [term()], [String.t()]) ::
-          {:ok, [map()]} | {:error, term()}
-  defp runtime_rules(routes, flow, prompt_ids, operation_refs, work_ids) do
-    decode_entries(
-      routes,
-      &runtime_rule(&1, flow, prompt_ids, operation_refs, work_ids),
-      :invalid_runtime_route
-    )
-  end
-
-  @spec runtime_rule(term(), term(), [term()], [term()], [String.t()]) ::
-          {:ok, map()} | {:error, term()}
-  defp runtime_rule(route, flow, prompt_ids, operation_refs, work_ids) when is_map(route) do
-    fields = [:label, :match, :check, :handler, :input]
-    route = atomize_known_keys(route, fields)
-
-    with :ok <- exact_keys(route, fields, :unknown_runtime_route_fields),
-         {:ok, label} <- required(route, :label),
-         {:ok, check} <- exact_match(Map.get(route, :match, Map.get(route, :check))),
-         {:ok, handler} <-
-           runtime_handler(
-             Map.get(route, :handler),
-             Map.get(route, :input),
-             prompt_ids,
-             operation_refs,
-             work_ids
-           ) do
-      {:ok,
-       %{
-         label: label,
-         flow: flow,
-         flow_path: [flow],
-         handler: handler,
-         regex: [],
-         bag: [],
-         jaro: [],
-         embedding: [],
-         cache: true,
-         learn: false,
-         checks: [check],
-         via: [],
-         constraints: [],
-         global?: false,
-         opts: [],
-         prompt_fragment_scopes: []
-       }}
-    end
-  end
-
-  defp runtime_rule(value, _flow, _prompt_ids, _operation_refs, _work_ids),
-    do: {:error, {:invalid_runtime_route, shape(value)}}
-
-  @spec exact_match(term()) :: {:ok, {:text, String.t()}} | {:error, term()}
-  defp exact_match({kind, text}) when kind in [:exact, :text] and is_binary(text) and text != "",
-    do: {:ok, {:text, text}}
-
-  defp exact_match(match) when is_map(match) do
-    kind = get(match, :kind)
-    value = get(match, :value)
-
-    if kind in [:exact, :text, "exact", "text"] and is_binary(value) and value != "",
-      do: {:ok, {:text, value}},
-      else: {:error, {:invalid_runtime_exact_match, match}}
-  end
-
-  defp exact_match(value), do: {:error, {:invalid_runtime_exact_match, value}}
-
-  @spec runtime_handler(term(), term(), [term()], [term()], [String.t()]) ::
-          {:ok, map()} | {:error, term()}
-  defp runtime_handler({:operation, operation}, input, _prompt_ids, operation_refs, _work_ids),
-    do: operation_handler(operation, input || :input, operation_refs)
-
-  defp runtime_handler(
-         {:operation, operation, opts},
-         input,
-         _prompt_ids,
-         operation_refs,
-         _work_ids
-       )
-       when is_list(opts) do
-    operation_handler(operation, input || Keyword.get(opts, :input, :input), operation_refs)
-  end
-
-  defp runtime_handler({:reply, prompt}, _input, prompt_ids, _operation_refs, _work_ids),
-    do: reply_handler(prompt, prompt_ids)
-
-  defp runtime_handler({:work, work}, input, _prompt_ids, _operation_refs, work_ids),
-    do: work_handler(work, input || :input, work_ids)
-
-  defp runtime_handler({:work, work, opts}, input, _prompt_ids, _operation_refs, work_ids)
-       when is_list(opts),
-       do: work_handler(work, input || Keyword.get(opts, :input, :input), work_ids)
-
-  defp runtime_handler(handler, route_input, prompt_ids, operation_refs, work_ids)
-       when is_map(handler) do
-    kind = get(handler, :kind)
-
-    case kind do
-      value when value in [:operation, "operation"] ->
-        operation = get(handler, :operation_ref, get(handler, :operation))
-        input = route_input || get(handler, :input, :input)
-        operation_handler(operation, input, operation_refs)
-
-      value when value in [:reply, "reply"] ->
-        reply_handler(get(handler, :prompt), prompt_ids)
-
-      value when value in [:work, "work"] ->
-        work = get(handler, :work_ref, get(handler, :work))
-        input = route_input || get(handler, :input, :input)
-        work_handler(work, input, work_ids)
-
-      _other ->
-        {:error, {:unsupported_runtime_activity_mount_handler, kind}}
-    end
-  end
-
-  defp runtime_handler(value, _input, _prompt_ids, _operation_refs, _work_ids),
-    do: {:error, {:unsupported_runtime_activity_mount_handler, value}}
-
-  @spec operation_handler(term(), term(), [term()]) :: {:ok, map()} | {:error, term()}
-  defp operation_handler(operation, input, operation_refs) do
-    with true <- member?(operation_refs, operation),
-         {:ok, input} <- normalize_operation_input(input) do
-      {:ok, %{kind: :operation, operation_ref: operation, input: input, opts: []}}
-    else
-      false -> {:error, {:undeclared_runtime_activity_mount_operation, operation}}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  @spec reply_handler(term(), [term()]) :: {:ok, map()} | {:error, term()}
-  defp reply_handler(prompt, prompt_ids) do
-    if member?(prompt_ids, prompt),
-      do: {:ok, %{kind: :reply, prompt: prompt, opts: []}},
-      else: {:error, {:unknown_runtime_activity_mount_prompt, prompt}}
-  end
-
-  @spec work_handler(term(), term(), [String.t()]) :: {:ok, map()} | {:error, term()}
-  defp work_handler(work, input, work_ids) do
-    with {:ok, work_ref} <- stable_runtime_name(work, :work_ref),
-         true <- work_ref in work_ids,
-         {:ok, input} <- normalize_operation_input(input) do
-      {:ok, %{kind: :work, work_ref: work_ref, input: input, opts: []}}
-    else
-      false -> {:error, {:unknown_runtime_activity_mount_work, work}}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  @spec stable_runtime_name(term(), atom()) :: {:ok, String.t()} | {:error, term()}
-  defp stable_runtime_name(value, field) when is_atom(value) and not is_nil(value) do
-    name = Atom.to_string(value)
-
-    if String.starts_with?(name, "Elixir."),
-      do: {:error, {:runtime_activity_mount_code_reference_forbidden, field}},
-      else: {:ok, name}
-  end
-
-  defp stable_runtime_name(value, _field) when is_binary(value) and value != "",
-    do: {:ok, value}
-
-  defp stable_runtime_name(value, field),
-    do: {:error, {:invalid_runtime_activity_mount_name, field, value}}
-
-  @spec normalize_operation_input(term()) :: {:ok, term()} | {:error, term()}
-  defp normalize_operation_input(value) when value in [:text, "text"], do: {:ok, :text}
-  defp normalize_operation_input(value) when value in [:input, "input"], do: {:ok, :input}
-
-  defp normalize_operation_input({:fixed, value}) do
-    case Value.validate(value) do
-      :ok -> {:ok, {:fixed, value}}
-      {:error, reason} -> {:error, {:nonportable_runtime_operation_input, reason}}
-    end
-  end
-
-  defp normalize_operation_input(%{"kind" => "fixed", "value" => value}),
-    do: normalize_operation_input({:fixed, value})
-
-  defp normalize_operation_input(%{kind: :fixed, value: value}),
-    do: normalize_operation_input({:fixed, value})
-
-  defp normalize_operation_input(value),
-    do: {:error, {:invalid_runtime_operation_input, value}}
-
   @spec normalize_operation_refs(term()) :: {:ok, [term()]} | {:error, term()}
   defp normalize_operation_refs(refs) when is_list(refs) do
     refs
@@ -826,169 +393,19 @@ defmodule Spectre.Activity.Definition do
     end
   end
 
-  @spec normalize_canonical(Canonical.t()) :: {:ok, Canonical.t()} | {:error, term()}
-  defp normalize_canonical(%Canonical{} = canonical) do
-    with {:ok, canonical} <- canonical |> Map.from_struct() |> Canonical.new() do
-      canonical |> Canonical.to_data() |> Canonical.from_data()
-    end
-  end
-
-  @spec require_activity_mount_canonical(Canonical.t()) :: :ok | {:error, term()}
-  defp require_activity_mount_canonical(%Canonical{kind: :activity_mount}), do: :ok
-
-  defp require_activity_mount_canonical(%Canonical{kind: kind}),
-    do: {:error, {:canonical_definition_is_not_activity_mount, kind}}
-
-  @spec required_components(Canonical.t()) :: :ok | {:error, term()}
-  defp required_components(canonical) do
-    case Enum.find(@component_specs, fn {type, _schema, _criticality} ->
-           not match?({:ok, _component}, Canonical.fetch_component(canonical, type))
-         end) do
-      nil ->
-        :ok
-
-      {type, _schema, _criticality} ->
-        {:error, {:missing_activity_mount_definition_component, type}}
-    end
-  end
-
-  @spec reject_runtime_code(Canonical.t()) :: :ok | {:error, term()}
-  defp reject_runtime_code(%Canonical{origin: :compiled}), do: :ok
-
-  defp reject_runtime_code(%Canonical{origin: :runtime} = canonical) do
-    case code_ref_path(Canonical.to_data(canonical), []) do
-      nil -> :ok
-      path -> {:error, {:runtime_activity_mount_contains_code_ref, path}}
-    end
-  end
-
-  @spec code_ref_path(term(), [term()]) :: [term()] | nil
-  defp code_ref_path(%{"$spectre_type" => "code_ref"}, path), do: Enum.reverse(path)
-
-  defp code_ref_path(value, path) when is_map(value) do
-    Enum.find_value(value, fn {key, item} ->
-      code_ref_path(key, [{:key, key} | path]) || code_ref_path(item, [key | path])
-    end)
-  end
-
-  defp code_ref_path(value, path) when is_list(value) do
-    value
-    |> Enum.with_index()
-    |> Enum.find_value(fn {item, index} -> code_ref_path(item, [index | path]) end)
-  end
-
-  defp code_ref_path(value, path) when is_tuple(value),
-    do: value |> Tuple.to_list() |> code_ref_path(path)
-
-  defp code_ref_path(_value, _path), do: nil
+  @spec valid_ref?(term()) :: boolean()
+  defp valid_ref?(value),
+    do: (is_atom(value) and not is_nil(value)) or (is_binary(value) and value != "")
 
   @spec canonical_applicability(Canonical.t()) ::
           {:ok, Applicability.t()} | {:error, term()}
   defp canonical_applicability(canonical) do
-    with {:ok, payload} <- component_payload(canonical, :applicability),
+    with {:ok, payload} <- Components.payload(canonical, :applicability),
          declared when is_map(declared) <- get(payload, :declared, %{}) do
       Applicability.new(declared)
     else
       {:error, _reason} = error -> error
       value -> {:error, {:invalid_canonical_activity_mount_applicability, value}}
-    end
-  end
-
-  @spec canonical_fragments(Canonical.t()) :: {:ok, [Fragment.t()]} | {:error, term()}
-  defp canonical_fragments(canonical) do
-    with {:ok, payload} <- component_payload(canonical, :prompt_fragments),
-         fragments when is_list(fragments) <- get(payload, :fragments, []),
-         {:ok, fragments} <- restore_fragments(fragments),
-         :ok <- validate_runtime_fragment_governance(canonical, fragments) do
-      {:ok, fragments}
-    else
-      {:error, _reason} = error -> error
-      value -> {:error, {:invalid_canonical_activity_mount_prompt_fragments, value}}
-    end
-  end
-
-  @spec validate_runtime_fragment_governance(Canonical.t(), [Fragment.t()]) ::
-          :ok | {:error, term()}
-  defp validate_runtime_fragment_governance(%Canonical{origin: :compiled}, _fragments), do: :ok
-
-  defp validate_runtime_fragment_governance(%Canonical{origin: :runtime} = canonical, fragments) do
-    with {:ok, publisher_ref} <- canonical_runtime_publisher_ref(canonical) do
-      expected =
-        @runtime_fragment_governance ++
-          [
-            source: %{kind: :runtime_authored, publisher_ref: publisher_ref},
-            provenance: %{publisher_ref: publisher_ref}
-          ]
-
-      validate_runtime_fragment_values(fragments, expected)
-    end
-  end
-
-  @spec validate_runtime_fragment_values([Fragment.t()], keyword()) ::
-          :ok | {:error, term()}
-  defp validate_runtime_fragment_values(fragments, expected) do
-    fragments
-    |> Enum.with_index()
-    |> Enum.reduce_while(:ok, fn {fragment, index}, :ok ->
-      violations =
-        expected
-        |> Enum.reject(fn {field, expected} -> Map.fetch!(fragment, field) == expected end)
-        |> Map.new(fn {field, _expected} -> {field, Map.fetch!(fragment, field)} end)
-
-      if violations == %{},
-        do: {:cont, :ok},
-        else:
-          {:halt,
-           {:error, {:runtime_activity_mount_prompt_governance_violation, index, violations}}}
-    end)
-  end
-
-  @spec canonical_runtime_publisher_ref(Canonical.t()) ::
-          {:ok, String.t()} | {:error, term()}
-  defp canonical_runtime_publisher_ref(canonical) do
-    with {:ok, identity} <- component_payload(canonical, :identity),
-         owner when is_map(owner) <- get(identity, :owner_ref, %{}),
-         publisher_ref when is_binary(publisher_ref) and publisher_ref != "" <-
-           get(owner, :publisher_ref) do
-      {:ok, publisher_ref}
-    else
-      {:error, _reason} = error -> error
-      value -> {:error, {:invalid_runtime_activity_mount_publisher_ref, value}}
-    end
-  end
-
-  @spec restore_fragments([map()]) :: {:ok, [Fragment.t()]} | {:error, term()}
-  defp restore_fragments(fragments) do
-    decode_entries(
-      fragments,
-      &fragment_from_data/1,
-      :invalid_canonical_activity_mount_prompt_fragment
-    )
-  end
-
-  @spec fragment_from_data(term()) :: {:ok, Fragment.t()} | {:error, term()}
-  defp fragment_from_data(data) when is_map(data) do
-    data
-    |> atomize_known_keys(@fragment_fields ++ [:digest])
-    |> Map.take(@fragment_fields)
-    |> normalize_fragment_enums()
-    |> case do
-      {:ok, attrs} -> Fragment.canonical(attrs)
-      {:error, _reason} = error -> error
-    end
-  end
-
-  defp fragment_from_data(value), do: {:error, {:invalid_prompt_fragment_data, shape(value)}}
-
-  @spec canonical_budget(Canonical.t(), [Fragment.t()]) ::
-          {:ok, PromptBudget.t()} | {:error, term()}
-  defp canonical_budget(canonical, fragments) do
-    with {:ok, payload} <- component_payload(canonical, :prompt_fragments) do
-      case get(payload, :budget) do
-        nil when canonical.origin == :compiled -> PromptBudget.new(fragments)
-        nil -> {:error, :runtime_activity_mount_missing_prompt_budget}
-        budget -> verify_canonical_budget(canonical.origin, fragments, budget)
-      end
     end
   end
 
@@ -1003,38 +420,9 @@ defmodule Spectre.Activity.Definition do
   @spec canonical_program_component(Component.t()) ::
           {:ok, [Program.t()]} | {:error, term()}
   defp canonical_program_component(%Component{} = component) do
-    with :ok <- validate_canonical_execution_component(component),
+    with :ok <- Components.validate_execution(component),
          {:ok, programs} <- decode_canonical_programs(get(component.payload, :programs)) do
       unique_programs({:ok, programs})
-    end
-  end
-
-  @spec validate_canonical_execution_component(Component.t()) :: :ok | {:error, term()}
-  defp validate_canonical_execution_component(%Component{schema_ref: schema_ref})
-       when schema_ref != @execution_schema_ref,
-       do: {:error, {:invalid_activity_mount_execution_schema_ref, schema_ref}}
-
-  defp validate_canonical_execution_component(%Component{criticality: criticality})
-       when criticality != @execution_criticality,
-       do: {:error, {:invalid_activity_mount_execution_criticality, criticality}}
-
-  defp validate_canonical_execution_component(%Component{payload: payload})
-       when not is_map(payload),
-       do: {:error, {:invalid_activity_mount_execution_payload, shape(payload)}}
-
-  defp validate_canonical_execution_component(%Component{payload: payload}) do
-    cond do
-      not exact_named_keys?(payload, [:schema_version, :programs]) ->
-        {:error, :unknown_activity_mount_execution_payload_fields}
-
-      get(payload, :schema_version) != 1 ->
-        {:error, {:unsupported_activity_mount_execution_schema, get(payload, :schema_version)}}
-
-      not is_list(get(payload, :programs)) ->
-        {:error, {:invalid_activity_mount_execution_programs, shape(get(payload, :programs))}}
-
-      true ->
-        :ok
     end
   end
 
@@ -1043,45 +431,9 @@ defmodule Spectre.Activity.Definition do
     decode_entries(programs, &Program.from_data/1, :invalid_canonical_activity_mount_work)
   end
 
-  defp decode_entries(entries, decode, error) do
-    entries
-    |> Enum.with_index()
-    |> Enum.reduce_while({:ok, []}, fn {entry, index}, {:ok, decoded} ->
-      case decode.(entry) do
-        {:ok, value} -> {:cont, {:ok, [value | decoded]}}
-        {:error, reason} -> {:halt, {:error, {error, index, reason}}}
-      end
-    end)
-    |> reverse_result()
-  end
-
-  @spec verify_canonical_budget(:compiled | :runtime, [Fragment.t()], term()) ::
-          {:ok, PromptBudget.t()} | {:error, term()}
-  defp verify_canonical_budget(origin, fragments, budget) do
-    with {:ok, declared} <- PromptBudget.from_data(budget),
-         {:ok, derived} <-
-           PromptBudget.new(fragments,
-             token_cap: declared.token_cap,
-             reserved_tokens: declared.reserved_tokens,
-             require_fragment_caps?: origin == :runtime
-           ),
-         :ok <- exact_canonical_budget(declared, derived) do
-      {:ok, derived}
-    end
-  end
-
-  @spec exact_canonical_budget(PromptBudget.t(), PromptBudget.t()) :: :ok | {:error, term()}
-  defp exact_canonical_budget(budget, budget), do: :ok
-
-  defp exact_canonical_budget(declared, derived) do
-    {:error,
-     {:canonical_activity_mount_prompt_budget_mismatch, PromptBudget.to_data(declared),
-      PromptBudget.to_data(derived)}}
-  end
-
   @spec canonical_operation_refs(Canonical.t()) :: {:ok, [term()]} | {:error, term()}
   defp canonical_operation_refs(canonical) do
-    with {:ok, payload} <- component_payload(canonical, :requirements),
+    with {:ok, payload} <- Components.payload(canonical, :requirements),
          requested when is_list(requested) <- get(payload, :requested, []),
          :ok <- validate_canonical_entries(requested, :requirement) do
       requested
@@ -1096,7 +448,7 @@ defmodule Spectre.Activity.Definition do
 
   @spec canonical_routes(Canonical.t()) :: {:ok, [map()]} | {:error, term()}
   defp canonical_routes(canonical) do
-    with {:ok, payload} <- component_payload(canonical, :routing),
+    with {:ok, payload} <- Components.payload(canonical, :routing),
          routes when is_list(routes) <- get(payload, :rules, []),
          :ok <- validate_canonical_entries(routes, :route) do
       {:ok, routes}
@@ -1121,180 +473,6 @@ defmodule Spectre.Activity.Definition do
 
   defp canonical_entry_error(:requirement), do: :invalid_canonical_activity_mount_requirement
   defp canonical_entry_error(:route), do: :invalid_canonical_activity_mount_route
-
-  @spec validate_handlers(
-          [map()],
-          [Fragment.t()],
-          [term()],
-          [Program.t()],
-          :compiled | :runtime
-        ) ::
-          :ok | {:error, term()}
-  defp validate_handlers(rules, fragments, operation_refs, programs, origin) do
-    prompt_ids = Enum.map(fragments, & &1.id)
-    work_ids = Enum.map(programs, & &1.id)
-
-    rules
-    |> Enum.with_index()
-    |> Enum.reduce_while(:ok, fn {rule, index}, :ok ->
-      handler = get(rule, :handler)
-
-      case validate_handler(handler, prompt_ids, operation_refs, work_ids, origin) do
-        :ok -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, {:invalid_activity_mount_handler, index, reason}}}
-      end
-    end)
-  end
-
-  @spec validate_handler(term(), [term()], [term()], [String.t()], :compiled | :runtime) ::
-          :ok | {:error, term()}
-  defp validate_handler(handler, prompt_ids, operation_refs, work_ids, origin)
-       when is_map(handler) do
-    kind = get(handler, :kind)
-
-    with :ok <- validate_runtime_handler_shape(handler, kind, origin) do
-      validate_handler_reference(handler, kind, prompt_ids, operation_refs, work_ids, origin)
-    end
-  end
-
-  defp validate_handler(handler, _prompt_ids, _operation_refs, _work_ids, _origin),
-    do: {:error, {:invalid_canonical_activity_mount_handler, handler}}
-
-  @spec validate_handler_reference(map(), term(), [term()], [term()], [String.t()], atom()) ::
-          :ok | {:error, term()}
-  defp validate_handler_reference(
-         handler,
-         kind,
-         _prompt_ids,
-         operation_refs,
-         _work_ids,
-         _origin
-       )
-       when kind in [:operation, "operation"] do
-    operation_ref = get(handler, :operation_ref)
-
-    if member?(operation_refs, operation_ref),
-      do: :ok,
-      else: {:error, {:undeclared_activity_mount_operation, operation_ref}}
-  end
-
-  defp validate_handler_reference(handler, kind, prompt_ids, _operation_refs, _work_ids, _origin)
-       when kind in [:reply, "reply"] do
-    prompt_ref = get(handler, :prompt)
-
-    if member?(prompt_ids, prompt_ref),
-      do: :ok,
-      else: {:error, {:unknown_activity_mount_prompt, prompt_ref}}
-  end
-
-  defp validate_handler_reference(handler, kind, _prompt_ids, _operation_refs, work_ids, _origin)
-       when kind in [:work, "work"] do
-    work_ref = get(handler, :work_ref)
-
-    if Enum.any?(work_ids, &same_name?(&1, work_ref)),
-      do: :ok,
-      else: {:error, {:unknown_activity_mount_work, work_ref}}
-  end
-
-  defp validate_handler_reference(_handler, kind, _prompts, _operations, _works, :runtime),
-    do: {:error, {:unsupported_runtime_activity_mount_handler, kind}}
-
-  defp validate_handler_reference(_handler, _kind, _prompts, _operations, _works, :compiled),
-    do: :ok
-
-  @spec validate_runtime_handler_shape(map(), term(), :compiled | :runtime) ::
-          :ok | {:error, term()}
-  defp validate_runtime_handler_shape(_handler, _kind, :compiled), do: :ok
-
-  defp validate_runtime_handler_shape(handler, kind, :runtime) do
-    allowed =
-      case kind do
-        value when value in [:operation, "operation"] ->
-          [:kind, :operation_ref, :input, :opts]
-
-        value when value in [:reply, "reply"] ->
-          [:kind, :prompt, :opts]
-
-        value when value in [:work, "work"] ->
-          [:kind, :work_ref, :input, :opts]
-
-        _other ->
-          [:kind]
-      end
-
-    cond do
-      not exact_named_keys?(handler, allowed) ->
-        {:error, :unknown_runtime_activity_mount_handler_fields}
-
-      :opts in allowed and get(handler, :opts) != [] ->
-        {:error, :runtime_activity_mount_handler_options_must_be_empty}
-
-      true ->
-        :ok
-    end
-  end
-
-  @spec exact_named_keys?(map(), [atom()]) :: boolean()
-  defp exact_named_keys?(value, expected) do
-    allowed = expected ++ Enum.map(expected, &Atom.to_string/1)
-
-    Enum.all?(Map.keys(value), &(&1 in allowed)) and
-      Enum.all?(expected, fn key ->
-        Map.has_key?(value, key) != Map.has_key?(value, Atom.to_string(key))
-      end)
-  end
-
-  @spec unique_route_selectors([map()]) :: :ok | {:error, term()}
-  defp unique_route_selectors(rules) do
-    rules
-    |> Enum.reduce_while({:ok, %{}}, fn rule, {:ok, seen} ->
-      selector =
-        Value.encode!({
-          get(rule, :flow_path, []),
-          get(rule, :checks, []),
-          get(rule, :regex, []),
-          get(rule, :bag, []),
-          get(rule, :jaro, []),
-          get(rule, :embedding, [])
-        })
-
-      case Map.fetch(seen, selector) do
-        {:ok, label} ->
-          {:halt, {:error, {:conflicting_activity_mount_route, label, get(rule, :label)}}}
-
-        :error ->
-          {:cont, {:ok, Map.put(seen, selector, get(rule, :label))}}
-      end
-    end)
-    |> case do
-      {:ok, _seen} -> :ok
-      {:error, _reason} = error -> error
-    end
-  rescue
-    ArgumentError -> {:error, :nonportable_activity_mount_route_selector}
-  end
-
-  @spec unique_fragments({:ok, [Fragment.t()]} | {:error, term()}) ::
-          {:ok, [Fragment.t()]} | {:error, term()}
-  defp unique_fragments({:error, _reason} = error), do: error
-
-  defp unique_fragments({:ok, fragments}) do
-    case duplicate_by(fragments, & &1.id) do
-      nil -> {:ok, fragments}
-      id -> {:error, {:duplicate_runtime_prompt_fragment, id}}
-    end
-  end
-
-  @spec component_payload(Canonical.t(), atom()) :: {:ok, map()} | {:error, term()}
-  defp component_payload(canonical, type) do
-    with {:ok, component} <- Canonical.fetch_component(canonical, type),
-         true <- is_map(component.payload) do
-      {:ok, component.payload}
-    else
-      false -> {:error, {:invalid_activity_mount_component_payload, type}}
-      {:error, _reason} = error -> error
-    end
-  end
 
   @spec semantic_route(map()) :: map()
   defp semantic_route(rule) do
@@ -1374,13 +552,6 @@ defmodule Spectre.Activity.Definition do
       {:error, {:invalid_activity_mount_input, shape(input)}}
   end
 
-  @spec fragment_data(Fragment.t()) :: map()
-  defp fragment_data(fragment) do
-    fragment
-    |> Fragment.canonical_data()
-    |> Map.put(:digest, fragment.digest)
-  end
-
   @spec declared_version(map()) :: {:ok, pos_integer()} | {:error, term()}
   defp declared_version(attrs) do
     version = Map.get(attrs, :declared_version, Map.get(attrs, :version, 1))
@@ -1418,102 +589,4 @@ defmodule Spectre.Activity.Definition do
       {:error, reason} -> {:error, {:nonportable_runtime_activity_mount_metadata, reason}}
     end
   end
-
-  @spec required(map(), atom()) :: {:ok, term()} | {:error, term()}
-  defp required(attrs, key) do
-    case Map.fetch(attrs, key) do
-      {:ok, nil} -> {:error, {:missing_runtime_activity_mount_field, key}}
-      {:ok, value} -> {:ok, value}
-      :error -> {:error, {:missing_runtime_activity_mount_field, key}}
-    end
-  end
-
-  @spec exact_keys(map(), [atom()], atom()) :: :ok | {:error, term()}
-  defp exact_keys(attrs, allowed, error) do
-    case Map.keys(attrs) -- allowed do
-      [] -> :ok
-      unknown -> {:error, {error, Enum.sort_by(unknown, &inspect/1)}}
-    end
-  end
-
-  @spec atomize_known_keys(map(), [atom()]) :: map()
-  defp atomize_known_keys(attrs, fields) do
-    Enum.reduce(fields, attrs, fn key, normalized ->
-      string = Atom.to_string(key)
-
-      case Map.fetch(normalized, string) do
-        {:ok, value} -> normalized |> Map.delete(string) |> Map.put_new(key, value)
-        :error -> normalized
-      end
-    end)
-  end
-
-  @spec normalize_enum(term(), [atom()]) :: {:ok, atom() | nil} | {:error, term()}
-  defp normalize_enum(nil, _allowed), do: {:ok, nil}
-
-  defp normalize_enum(value, allowed) when is_atom(value) do
-    if value in allowed,
-      do: {:ok, value},
-      else: {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
-  end
-
-  defp normalize_enum(value, allowed) when is_binary(value) do
-    case Enum.find(allowed, &(Atom.to_string(&1) == value)) do
-      nil -> {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
-      normalized -> {:ok, normalized}
-    end
-  end
-
-  defp normalize_enum(value, allowed),
-    do: {:error, {:invalid_runtime_activity_mount_enum, value, allowed}}
-
-  @spec member?([term()], term()) :: boolean()
-  defp member?(values, value) do
-    encoded = Value.encode!(value)
-    Enum.any?(values, &(Value.encode!(&1) == encoded))
-  rescue
-    ArgumentError -> false
-  end
-
-  @spec same_name?(term(), term()) :: boolean()
-  defp same_name?(left, right) when is_atom(left) and not is_nil(left),
-    do: same_name?(Atom.to_string(left), right)
-
-  defp same_name?(left, right) when is_atom(right) and not is_nil(right),
-    do: same_name?(left, Atom.to_string(right))
-
-  defp same_name?(left, right) when is_binary(left) and is_binary(right), do: left == right
-  defp same_name?(_left, _right), do: false
-
-  @spec valid_ref?(term()) :: boolean()
-  defp valid_ref?(value),
-    do: (is_atom(value) and not is_nil(value)) or (is_binary(value) and value != "")
-
-  @spec duplicate_by([term()], (term() -> term())) :: term() | nil
-  defp duplicate_by(values, key_fun) do
-    values
-    |> Enum.reduce_while(MapSet.new(), fn value, seen ->
-      key = key_fun.(value)
-
-      if MapSet.member?(seen, key),
-        do: {:halt, key},
-        else: {:cont, MapSet.put(seen, key)}
-    end)
-    |> case do
-      %MapSet{} -> nil
-      duplicate -> duplicate
-    end
-  end
-
-  @spec get(map(), atom(), term()) :: term()
-  defp get(map, key, default \\ nil) when is_map(map),
-    do: Map.get(map, key, Map.get(map, Atom.to_string(key), default))
-
-  @spec reverse_result({:ok, [term()]} | {:error, term()}) ::
-          {:ok, [term()]} | {:error, term()}
-  defp reverse_result({:ok, values}), do: {:ok, Enum.reverse(values)}
-  defp reverse_result({:error, _reason} = error), do: error
-
-  @spec shape(term()) :: atom()
-  defp shape(value), do: Spectre.ValueShape.of(value, [:list, :map, :binary, :tuple])
 end

@@ -21,8 +21,10 @@ constraint and opening existing stores.
 - Restore durable GAM state on a cold VM, compress local ledger records and
   pack older submission keys into verified pages. Check retained capacity with
   `Spectre.GAM.submission_capacity/1`. See [upgrade and rollback notes](docs/COMPATIBILITY.md#upgrading-existing-stores).
-- Separate command acquisition, pending input checks and outbox recovery
-  from the Server's OTP callbacks.
+- Separate input, consent, command execution and recovery from the Server's
+  OTP callbacks. Split Activity coordination, Managed GAM, Agent compilation
+  and Activity definitions into smaller internal modules. The public APIs
+  and process tree stay the same.
 
 ## 0.5.0
 

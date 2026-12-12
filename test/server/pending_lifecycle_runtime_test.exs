@@ -445,14 +445,23 @@ defmodule Spectre.Server.PendingLifecycleRuntimeTest do
     {opts, observer} = setup_server()
     server = start_supervised!({Spectre.Server.Runtime, opts})
     id = operate(server)
-    GenServer.call(server, {:schedule, id, 500, []})
+
+    # The deadline starts before the schedule and confirmation checkpoints
+    # reach disk. Give those writes time to finish while the bridge blocks.
+    delay = 2_000
+    GenServer.call(server, {:schedule, id, delay, []})
     assert_receive {:lifecycle_result, %{kind: :schedule_close, status: :applied}}, 2_000
     Server.input(server, "confirm")
     assert_receive {:confirm_called, interpreter}, 2_000
 
     assert_receive {:lifecycle_result,
-                    %{kind: :close, status: :ignored, outcome_reason: :governed_operation_pending}},
-                   2_000
+                    %{
+                      kind: :close,
+                      pending_id: ^id,
+                      status: :ignored,
+                      outcome_reason: :governed_operation_pending
+                    }},
+                   delay + 2_000
 
     [pending] = Server.status(server).pending
     assert pending.close_schedule.fired

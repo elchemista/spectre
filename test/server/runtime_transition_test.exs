@@ -1,9 +1,9 @@
 defmodule Spectre.Server.RuntimeTransitionTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Server.Command
+  alias Spectre.Server.{Command, Inbox}
   alias Spectre.Server.GAM.Managed.CommandStatus
-  alias Spectre.Server.Runtime.{Outbox, Pending}
+  alias Spectre.Server.Runtime.{Outbox, Pending, Turn, Waits}
 
   defp state(kind, status) do
     item = %{
@@ -101,5 +101,76 @@ defmodule Spectre.Server.RuntimeTransitionTest do
 
     assert {:error, :ambiguous_pending_continuation} =
              Outbox.delivery_worker(conflicting, {:pending, :wait})
+  end
+
+  test "acquiring a lifecycle receipt releases its eligible commands once and in order" do
+    for {status, released} <- [applied: [:first, :independent], rejected: [:independent]] do
+      worker = %{
+        kind: :lifecycle_completion,
+        external_event_id: :external,
+        following: [:first, :missing, :independent]
+      }
+
+      receipt = %{worker: worker, result: {:pending_lifecycle, %{status: status}}}
+
+      state = %{
+        opts: [max_seen_events: 2],
+        seen_events: %{old: true},
+        seen_event_order: [:old],
+        processing_result: :receipt,
+        inbox: %{receipt: receipt, other: :waiting},
+        outbox: %{
+          first: %{blocked_by: :receipt},
+          independent: %{blocked_by: :receipt, lifecycle_independent: true},
+          unrelated: %{blocked_by: :other}
+        },
+        released_commands: []
+      }
+
+      acquired = Inbox.acquire_result(state)
+      assert acquired.processing_result == nil
+      assert acquired.inbox == %{other: :waiting}
+      assert acquired.seen_events == %{receipt: true, external: true}
+      assert acquired.seen_event_order == [:receipt, :external]
+      assert Keyword.keys(acquired.released_commands) == released
+      assert acquired.outbox.unrelated == %{blocked_by: :other}
+      assert Map.delete(acquired.outbox, :unrelated) == Map.new(acquired.released_commands)
+
+      refute Enum.any?(acquired.released_commands, fn {_, cmd} ->
+               Map.has_key?(cmd, :blocked_by)
+             end)
+
+      assert Inbox.acquire_result(acquired) == acquired
+    end
+  end
+
+  test "a late event cannot replace or reopen a turn" do
+    state = %{current: %{id: "current"}}
+    event = %{id: "current", memory: ["updated"]}
+    assert Turn.update_current(state, event).current == event
+    assert Turn.update_current(state, %{id: "previous"}) == state
+    assert Turn.update_current(%{current: nil}, event) == %{current: nil}
+  end
+
+  test "suspending or deleting an older wait preserves the new foreground" do
+    state = state(:reply, :foreground)
+    suspended = Waits.suspend(state, :wait)
+    assert suspended.foreground == nil
+    assert suspended.pending.wait.status == :suspended
+
+    next = %{id: :next, status: :foreground}
+
+    resumed =
+      suspended
+      |> put_in([:pending, :next], next)
+      |> Map.merge(%{foreground: :next, pending_timers: %{}, close_timers: %{}})
+
+    assert Waits.suspend(resumed, :wait) == resumed
+
+    assert %{foreground: :next, pending: %{next: ^next} = remaining} =
+             Waits.delete(resumed, :wait)
+
+    refute Map.has_key?(remaining, :wait)
+    assert Waits.delete(resumed, :next).foreground == nil
   end
 end
