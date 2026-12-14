@@ -1,10 +1,10 @@
-# Compatibility in Spectre 0.5.1
+# Compatibility in Spectre 0.5.2
 
 For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver). A Root checkpoint, a mounted continuation and canonical GAM history have separate recovery contracts.
 
 ## Upgrading existing stores
 
-Existing Stack packages declaring `~> 0.5.0` accept 0.5.1. Keep the same
+Existing Stack packages declaring `~> 0.5.0` accept 0.5.2. Keep the same
 identity, operation configuration and storage when reopening a Domain.
 Test recovery on a copy before changing operation authority. Ordinary tasks
 require no new configuration.

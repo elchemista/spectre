@@ -24,7 +24,7 @@ defmodule Spectre do
 
   """
 
-  @version "0.5.1"
+  @version "0.5.2"
 
   @doc """
   Returns the running Spectre library version.

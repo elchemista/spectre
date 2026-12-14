@@ -48,7 +48,7 @@ defmodule Spectre.Server.Runtime.Turn do
         nil,
         entry.event,
         [],
-        fn ->
+        fn state ->
           Spectre.Server.Memory.remember(
             state.agent,
             entry.event.input,

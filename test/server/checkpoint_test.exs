@@ -250,14 +250,17 @@ defmodule Spectre.Server.CheckpointTest do
     opts = [
       agent: Agent,
       checkpoint: {store, "timeout"},
-      payload_timeout: 10,
+      payload_timeout: 500,
       payload_store: {Payloads, store: payloads, owner: self(), block: true}
     ]
 
-    assert {:error, _} = Server.Runtime.start_link(opts)
-    assert_receive {:checkpoint_payload_put, worker, %{kind: :server_checkpoint}}
+    startup = Task.async(fn -> Server.Runtime.start_link(opts) end)
+    assert_receive {:checkpoint_payload_put, worker, %{kind: :server_checkpoint}}, 2_000
     worker_monitor = Process.monitor(worker)
-    assert_receive {:DOWN, ^worker_monitor, :process, ^worker, _}
+    assert_receive {:DOWN, ^worker_monitor, :process, ^worker, reason}, 2_000
+    assert reason in [:killed, :noproc]
+    assert {:error, {%ArgumentError{message: message}, _}} = Task.await(startup)
+    assert message =~ "checkpoint_payload_unavailable"
     assert Server.Store.Disk.fetch(store, "timeout") == :not_found
     assert Elixir.Agent.get(payloads, & &1) == %{}
   end

@@ -40,7 +40,6 @@ defmodule Spectre.Server.Failure do
     state = %{
       state
       | inbox: Map.delete(state.inbox, state.processing_result),
-        seen_events: Map.put(state.seen_events, id, true),
         processing_result: nil,
         dead_letters: letters
     }

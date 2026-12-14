@@ -280,8 +280,11 @@ capability certifies that the provider/client imposes a real bound before
 messages enter the session mailbox. The core never treats an Erlang mailbox as
 a backpressure mechanism.
 
-Adapter callbacks run in their owning stream worker/session, must return promptly,
-and must never expose credentials or raw provider errors in normalized events.
+The stream worker opens the request and parses transport messages. Keep
+these callbacks prompt and never expose credentials or raw provider errors
+in normalized events. The Server runs `cancel/2` or optional `close/2` in a
+separate cleanup task. Use `cleanup_state/1` to pass just the information
+that task needs. See [cleanup and cancellation](STREAMING_INFERENCE.md#transport-limits-and-cancellation).
 Provider request ids and resume cursors are confidential recovery coordinates,
 not observer or receipt fields. The shared adapter contract can declare
 `:resume`, `:reconcile`, `:incremental_usage` and `:cost_usage`; their use depends

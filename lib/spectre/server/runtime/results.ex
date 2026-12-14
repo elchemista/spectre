@@ -53,7 +53,7 @@ defmodule Spectre.Server.Runtime.Results do
         nil,
         nil,
         [],
-        fn ->
+        fn state ->
           resolve_delivery_reference(state, tag, reference)
         end,
         reply_to: from,
@@ -114,6 +114,11 @@ defmodule Spectre.Server.Runtime.Results do
   def receive_result(state, %{kind: :resolve_delivery} = worker, result, _result_id) do
     complete_delivery(state, worker, result)
   end
+
+  # A detached memory flush has no durable command or inbox entry. The turn
+  # was already checkpointed before its result could reach this callback.
+  def receive_result(state, %{kind: :remember, command_id: nil} = worker, result, _result_id),
+    do: Transitions.worker_result(state, worker, result)
 
   def receive_result(state, %{kind: :remember} = worker, result, _result_id) do
     state = %{state | outbox: Map.delete(state.outbox, Map.get(worker, :command_id))}
@@ -323,7 +328,7 @@ defmodule Spectre.Server.Runtime.Results do
       nil,
       nil,
       [],
-      fn ->
+      fn state ->
         Workers.bridge(state, :resolve_command_result, [
           id,
           reference,
@@ -370,14 +375,16 @@ defmodule Spectre.Server.Runtime.Results do
 
     if is_atom(module) and not is_nil(module) and Code.ensure_loaded?(module) and
          function_exported?(module, :release_command, 3) do
+      context = Workers.service_context(state, nil)
+
       Workers.start(
         %{state | active_command: nil},
         :release_command,
         nil,
         nil,
         [],
-        fn ->
-          Workers.bridge(state, :release_command, [id, Workers.service_context(state, nil), []])
+        fn state ->
+          Workers.bridge(state, :release_command, [id, context, []])
         end,
         detached: true
       )

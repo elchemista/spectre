@@ -6,6 +6,30 @@ minor releases may change public contracts. Patch releases ordinarily preserve t
 [0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
 constraint and opening existing stores.
 
+## 0.5.2
+
+- Require Vettore `~> 0.3.8`; patch releases of 0.3 are still accepted.
+- Reuse canonical encodings of the Server's recent event IDs across saves.
+  Rolling windows update incrementally even with mixed ID lengths. The v1 bytes,
+  ordering, default limits and recovery semantics remain unchanged.
+- Keep coordination indexes and queues out of worker tasks, skip the redundant
+  checkpoint after a detached memory flush, and write disk frames as iodata.
+- Coalesce public stream previews when a local consumer falls behind.
+  Keep the final reply and transport cleanup independent of preview pressure.
+- Profile full and reduced Server windows, Activity churn and slow stream
+  consumers. See [profiling](docs/OTP_PROFILE_0_4.md) for reproduction steps.
+- Add a wall-clock soak profile. It talks to one Agent, streams documents from
+  a local HTTP/SSE model API, answers and cancels streaming Activities, and
+  samples memory, binaries, ETS, ports and GC. It also records live memory
+  after periodic full collections.
+- Support optional `StreamAdapter.cleanup_state/1` and `close/2` callbacks.
+  Adapters can give the guard a compact request handle and release it after
+  a validated completion. Existing adapters retain full-state cancellation.
+- Check delayed HTTP termination and profile concurrent Roots, growing
+  transport state and full disk windows. Soak runs count concurrent pings,
+  sample active mailboxes and fail on leftover resources. Set
+  `SOAK_GC_EVERY=0` to measure automatic GC alone.
+
 ## 0.5.1
 
 - Return the original command ID for an external retry of an Activity's

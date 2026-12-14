@@ -58,6 +58,34 @@ defmodule Spectre.Server.StreamTest do
     refute String.contains?(previews, "<al")
   end
 
+  test "a stalled consumer gets coalesced sanitized previews and the terminal result" do
+    for _ <- 1..256, do: send(self(), :backlog)
+    chunks = ["<think>private</think>" | List.duplicate("abc", 100)]
+    assert {:ok, %Response{text: text}} = stream(chunks, %{preview: :required})
+    assert text == Enum.join(chunks)
+    assert_receive {Spectre.Server, _, {:preview, _, _, public}}
+    assert public == String.duplicate("abc", 100)
+    assert_receive {Spectre.Server, _, {:preview_end, _, _, :completed}}
+    refute_received {Spectre.Server, _, {:preview, _, _, _}}
+  end
+
+  test "buffered public output is discarded on terminal mismatch" do
+    for _ <- 1..256, do: send(self(), :backlog)
+    events = [ProviderEvent.delta("part"), ProviderEvent.completed("other")]
+
+    # Keep the backlog in the consumer mailbox. A transport running here
+    # would consume both the backlog and any previews as unrelated messages.
+    assert {:error, :provider_terminal_text_mismatch} =
+             stream([], %{}, stream_adapter: {Transport, events: events})
+
+    for _ <- 1..256, do: assert_received(:backlog)
+
+    assert_receive {Spectre.Server, _,
+                    {:preview_end, _, _, {:error, :provider_terminal_text_mismatch}}}
+
+    refute_received {Spectre.Server, _, {:preview, _, _, _}}
+  end
+
   test "planning preview requires an explicit public projection" do
     assert {:ok, _} = stream(["hello"], %{planning: true})
     assert previews() == ""

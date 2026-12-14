@@ -12,6 +12,8 @@ defmodule Spectre.Canonical.Value do
   bitstrings, and non-finite floats are never encodable.
   """
 
+  alias Spectre.Canonical.BinaryIndex
+
   @magic "SPCV"
   @version 1
   @digest_algorithm :sha256
@@ -69,6 +71,31 @@ defmodule Spectre.Canonical.Value do
     with {:ok, payload} <- encoded_payload(value, opts) do
       {:ok, IO.iodata_to_binary([@magic, <<@version>>, payload])}
     end
+  end
+
+  # A checkpoint can save the same ordered set many times. Keep one pair of
+  # canonical encodings, keyed by the exact immutable values, in the owner.
+  # No value from the wire or from codec options can supply encoded fragments.
+  @doc false
+  @spec encode_indexed_map(map(), keyword(), {atom(), atom()}, BinaryIndex.t() | nil) ::
+          {:ok, binary(), BinaryIndex.t() | nil} | {:error, reason()}
+  def encode_indexed_map(value, opts, keys, cache) do
+    {cache, fields} = indexed_fields(value, keys, cache)
+
+    with {:ok, payload} <- encoded_payload(value, opts, fields) do
+      {:ok, IO.iodata_to_binary([@magic, <<@version>>, payload]), cache}
+    end
+  end
+
+  @doc false
+  def validate_indexed_map(value, opts, keys, cache) do
+    {_, fields} = indexed_fields(value, keys, cache)
+    validation_result(encoded_payload(value, opts, fields))
+  end
+
+  defp indexed_fields(value, {set_key, order_key}, cache) do
+    cache = BinaryIndex.prepare(Map.fetch!(value, set_key), Map.fetch!(value, order_key), cache)
+    {cache, BinaryIndex.fields(cache, set_key, order_key)}
   end
 
   @doc "Encodes a value or raises `ArgumentError` with the stable failure reason."
@@ -155,9 +182,10 @@ defmodule Spectre.Canonical.Value do
   defp validation_result({:error, _reason} = error), do: error
 
   # Validation shares the exact wire budget without allocating the final binary.
-  defp encoded_payload(value, opts) do
+  defp encoded_payload(value, opts, fields \\ %{}) do
     with {:ok, context} <- context(opts, :gam),
          {:ok, context} <- charge(context, 5),
+         context = Map.put(context, :encoded_fields, fields),
          {:ok, payload, _context} <- encode_term(value, context, [], 0) do
       {:ok, payload}
     end
@@ -387,7 +415,7 @@ defmodule Spectre.Canonical.Value do
     |> Enum.reduce_while({:ok, [], context, 0}, fn {key, item}, {:ok, entries, context, index} ->
       with {:ok, encoded_key, context} <- encode_term(key, context, [{:key, index} | path], depth),
            {:ok, encoded_item, context} <-
-             encode_term(item, context, [{:value, index} | path], depth) do
+             encode_field(key, item, context, [{:value, index} | path], depth) do
         entry = {IO.iodata_to_binary(encoded_key), encoded_item}
         {:cont, {:ok, [entry | entries], context, index + 1}}
       else
@@ -399,6 +427,20 @@ defmodule Spectre.Canonical.Value do
       {:error, _reason} = error -> error
     end
   end
+
+  # Only the two top-level fields qualify. Fall back for custom limits and
+  # for overflow so the codec still reports the exact first offending prefix.
+  defp encode_field(key, item, %{encoded_fields: fields} = context, path, 1)
+       when is_map_key(fields, key) and context.max_depth >= 2 do
+    {count, bytes} = Map.fetch!(fields, key)
+
+    if count <= context.max_collection_size and
+         context.used_bytes + byte_size(bytes) <= context.max_bytes,
+       do: scalar(bytes, context),
+       else: encode_term(item, context, path, 1)
+  end
+
+  defp encode_field(_, item, context, path, depth), do: encode_term(item, context, path, depth)
 
   @spec collection_size(non_neg_integer(), map(), [term()]) :: :ok | {:error, reason()}
   defp collection_size(size, %{max_collection_size: max}, path) do

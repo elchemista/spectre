@@ -1,4 +1,4 @@
-# Spectre public API — 0.5.1
+# Spectre public API — 0.5.2
 
 This manifest lists the public AgentServer, Stack, routing, provider and managed GAM contracts. ExGAM documents the kernel and its record types. See [AgentServer](AGENT_SERVER.md), [Stack tools](STACK_TOOLS.md), [GAM](GAM.md) and the [migration guide](MIGRATING_TO_0_4.md).
 
@@ -143,8 +143,7 @@ Mix project version.
 - `Spectre.Inference.Selector.Default`
 - `Spectre.Inference.StreamAdapter`
   - functions: `validate/2`, `validate/3`
-  - callbacks: `cancel/2`, `capabilities/2`, `handle_transport/2`, `open/2`, `reconcile/3`, `request_transport_item/1`, `resume/3`
-  - callbacks: `conformance_fixture/4`
+  - callbacks: `cancel/2`, `capabilities/2`, `cleanup_state/1`, `close/2`, `conformance_fixture/4`, `handle_transport/2`, `open/2`, `reconcile/3`, `request_transport_item/1`, `resume/3`
 
 - `Spectre.Inference.StreamAdapter.Conformance`
   - functions: `run/3`, `run/4`
@@ -334,7 +333,7 @@ Mix project version.
   - functions: `new/1`, `new/2`
 - `Spectre.Turn.Handler.Request`
 
-## AgentServer, Activities and GAM in 0.5.1
+## AgentServer, Activities and GAM in 0.5.2
 
 - `Spectre.Activity`
   - functions: `complete/2`, `fail/2`

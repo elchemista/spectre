@@ -47,23 +47,183 @@ frequent polling prevents a long idle period.
 
 ### AgentServer Activities
 
-From the Core checkout, run the Activity profile in an isolated VM. Set the
-temporary directory to a physical disk when measuring writes.
+Run each command in its own VM from the Core checkout. For disk measurements
+set `TMPDIR` to a directory on the target filesystem. On some hosts `/tmp`
+is a RAM filesystem.
 
 ```sh
-ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 1024 12
-PROFILE_GC=auto ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 4096 16
 mkdir -p tmp
+ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs turns 100 5
+PROFILE_WINDOW=mixed ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs turns 100 5
+TMPDIR="$PWD/tmp" ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs turns_disk 100 3
+ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 64 12
+PROFILE_WINDOW=small ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs ram 1024 12
 TMPDIR="$PWD/tmp" ERL_FLAGS='+S 2:2' mix run bench/profile_activity.exs disk 16
 ```
 
-The profile starts a real AgentServer, opens a foreground wait, holds two
-provider workers while serving unrelated Root turns, and repeats start/cancel
-in batches. The arguments select the backend, cycles per batch and batch
-count (default 3). Each sample follows 24 timed Root turns and a 100 ms
-settling period. By default the probe collects the observer and additional
-processes before reading memory. `PROFILE_GC=auto` leaves collection to the
-BEAM. The script drains its own lifecycle notifications between cycles.
+`ram` and `disk` open a foreground wait, hold two provider workers while
+serving unrelated Root turns, then repeat start/cancel cycles in batches.
+Each sample follows 24 timed Root turns and 100 ms of settling time.
+`turns` and `turns_disk` fill the real deduplication and history windows
+before measuring batches of Root replies. The numeric arguments give the
+cycles or turns per batch, then the batch count (default 3).
+
+`PROFILE_WINDOW` accepts `default` (history 50, seen IDs 4,096), `mixed`
+(the same limits plus one short external delivery before each timed batch),
+`seen_default` (8 and 4,096) and `small` (8 and 16). The mixed profile
+checks that the external event remains in the window. Keep batches short
+enough for this check. `PROFILE_GC=forced` collects the observer and
+additional processes before memory readings. Automatic GC is the default.
+
+#### Server deduplication window in 0.5.2
+
+Before 0.5.2 each checkpoint encoded the entire membership map and ordered
+list. The Server now caches their v1 encodings. Binary keys sort by encoded
+length first, so a rolling update can search just the relevant length groups.
+The full encoder remains the reference for irregular windows and limit errors.
+
+The original comparison used Elixir 1.20.4 / OTP 29, two schedulers, an
+ephemeral store and automatic GC. Each number is the median of five
+100-turn batches. These runs preceded the mixed-length optimization.
+
+| Window | Root reply p50, 0.5.1 → 0.5.2 | Root reductions per turn, 0.5.1 → 0.5.2 | Root checkpoint |
+| --- | ---: | ---: | ---: |
+| `default` (50 / 4,096) | 60.7 ms → 4.0 ms | 2,647,340 → 153,633 | 337.4 KiB |
+| `seen_default` (8 / 4,096) | 61.9 ms → 3.0 ms | 2,588,093 → 93,653 | 333.5 KiB |
+| `small` (8 / 16) | 1.38 ms → 1.40 ms | 61,286 → 58,902 | 2.8 KiB |
+
+Store updates per Root turn fell from 13 to 12 because a detached memory
+flush no longer writes another revision. At cycle 768 of `ram 64 12`, the
+last batch averaged 36.4 ms and 1,713,332 VM reductions per start/cancel
+cycle on 0.5.1, against 4.1 ms and 166,258 on the initial 0.5.2 build.
+
+The follow-up measurements used the same OTP and scheduler settings on a
+shared host. Values are medians of batch statistics. Disk writes retain the
+existing sync and rename barriers. Timings depend on the host filesystem.
+
+| Full window | Batches × turns | Root p50 | Root p95 | Root reductions/turn |
+| --- | ---: | ---: | ---: | ---: |
+| RAM, UUIDs | 5 × 100 | 4.58 ms | 5.70 ms | 153,256 |
+| RAM, mixed lengths | 5 × 100 | 4.90 ms | 6.60 ms | 158,846 |
+| NVMe, UUIDs | 3 × 100 | 173.68 ms | 188.35 ms | 155,131 |
+
+#### Stream state and slow consumers
+
+```sh
+for state in constant growing legacy; do
+  PROFILE_STREAM_STATE="$state" ERL_FLAGS='+S 2:2' mix run bench/profile_stream.exs 8192 5
+done
+```
+
+A local consumer waits until generation finishes or is cancelled. Each
+successful run verifies the final response and queued public text. Cancellation
+must use the last credit. Each chunk contains 16 bytes. The table shows
+medians over five local runs without network delays.
+
+| Adapter state | Completion | Through cancellation |
+| --- | ---: | ---: |
+| Constant | 72.6 ms | 74.9 ms |
+| Growing, compact `cleanup_state/1` | 84.6 ms | 81.6 ms |
+| Growing, full state sent to the guard | 838.0 ms | 1,039.7 ms |
+
+The cancellation column includes all pulls before the worker is killed.
+The separate `cancel_us` field measures time from interruption to cleanup.
+With 8,192 chunks the stalled consumer queued 257 previews on completion
+and 256 on cancellation. Local queue sampling guides coalescing. It does
+not impose a global mailbox bound.
+
+#### Soak with streaming and Activities
+
+`bench/soak_agent.exs` uses `bench/support/mock_model_api.exs`, an HTTP/1.1
+server on loopback. It streams UTF-8 documents of 3.5, 14.2 and 42.6 KiB
+as Server-Sent Events. The adapter uses `:httpc` with `stream: {:self, :once}`.
+
+```sh
+mkdir -p tmp
+ERL_FLAGS='+S 2:2' mix run bench/soak_agent.exs 30 > tmp/soak.jsonl
+TMPDIR="$PWD/tmp" ERL_FLAGS='+S 2:2' mix run bench/soak_agent.exs 30 disk > tmp/soak-disk.jsonl
+SOAK_GC_EVERY=0 ERL_FLAGS='+S 2:2' mix run bench/soak_agent.exs 10 > tmp/soak-auto.jsonl
+for roots in 10 50 100; do
+  ERL_FLAGS='+S 2:2' mix run bench/soak_agent.exs concurrent "$roots" 3
+done
+```
+
+Each round measures five Root turns. Three ordinary pings and one ping
+during an Activity contribute to `totals.ping`. The concurrent ping is
+also a subset reported as `ping_during_stream`. A streamed generation
+completes the five. Two Activities stream per round, including one that
+waits for input. Every fifth round cancels another Activity mid-stream and
+checks that the client closed its HTTP request. The probe verifies replies,
+terminal preview status and Activity digests.
+
+The probe samples mailboxes during work every 25 ms (`SOAK_MAILBOX_MS`).
+Shorter peaks can escape sampling. It records a JSON row at a round
+boundary every 30 seconds (`SOAK_SAMPLE_SECONDS`) and collects every process
+after every tenth sample (`SOAK_GC_EVERY`). Set this last option to zero
+to disable all forced collections, including teardown. A round crossing
+the deadline is recorded once. The summary skips the first quarter of the
+run by default. Errors or leftover processes, ports, ETS tables, HTTP
+handlers, sessions or unmatched connections fail the run.
+
+**Original 30-minute RAM run.** On OTP 29 with two schedulers, the run
+completed 613 rounds with zero errors. Recounting the original data gives
+3,065 Root turns (2,452 pings and 613 streamed replies), 1,226 streamed
+Activities and 122 cancellations. The server closed 1,962 requests,
+including the warm-up. The table excludes the extra empty row immediately
+after the last forced collection. This leaves 46 samples after 7.5 minutes
+and five live-set measurements. With five points the outer thirds each
+contain one measurement.
+
+| Steady state | First third (median) | Last third (median) | Fitted slope |
+| --- | ---: | ---: | ---: |
+| Live VM memory after full GC | 72.81 MB | 72.40 MB | −1.5 MB/h |
+| Live binary memory after full GC | 2.29 MB | 1.76 MB | −1.9 MB/h |
+| Live Root process memory after full GC | 602,000 B | 602,000 B | +893 B/h |
+| VM memory before periodic collection | 79.43 MB | 78.78 MB | −4.2 MB/h |
+| Linux resident set | 161.7 MB | 160.6 MB | −6.2 MB/h |
+| VM ETS memory | 2.409 MB | 2.409 MB | ≈0 |
+| Live processes | 163 | 163 | 0 |
+
+VM memory before periodic collection ranged from 77.25 to 83.72 MB.
+The three intermediate post-GC Root readings were 973,384 B each. Both
+windows filled, and shutdown left zero extra processes, ports, tables or
+HTTP handlers. The original probe observed at most one queued message
+at round boundaries. That measurement excludes in-flight peaks. This
+single run included forced collections and cannot isolate automatic GC.
+
+**30-minute RAM run with automatic GC only.** With `SOAK_GC_EVERY=0` the
+probe never forced a collection. On OTP 29 with two schedulers it completed
+603 rounds with zero errors: 3,015 Root turns, 1,206 streamed Activities and
+120 mid-stream cancellations. The mock closed all 1,930 requests. After the
+first 7.5 minutes (46 samples), VM memory stayed between 69.9 and 74.0 MB.
+Means over consecutive 4.5-minute blocks were 71.7, 72.2, 72.3, 73.3 and
+72.1 MB, so there was no monotonic growth. Resident memory fell from 156.4 to
+154.0 MB (first and last third medians). ETS memory stayed at 2.40 MB and
+the process count stayed at 164. The Root process varied between 0.99 and
+1.80 MB as the BEAM collected it. The highest sampled mailbox held eight
+messages. Stopping the Root left zero extra processes, ports, ETS tables, HTTP
+handlers or sessions, and VM memory fell to 65.1 MB. The Root's
+`hibernate_after` and `spawn_opt` start options remain the tuning knobs.
+Spectre does not force collections itself.
+
+**Follow-up checks.** Two one-minute RAM runs, one with forced collection
+and one without, each finished 20 rounds, 100 Root turns and four
+cancellations with no errors or leftovers. Both sampled up to six queued
+messages during work. The concurrent profile gives each Root an independent
+consumer and store. After a warm-up ping and a start barrier, each Root
+performs three ping and memo-stream pairs. All 960 measured turns passed.
+
+| Concurrent Roots | Ping p50 | Memo stream p50 | Memo stream p95 |
+| ---: | ---: | ---: | ---: |
+| 10 | 6.6 ms | 155.7 ms | 174.4 ms |
+| 50 | 31.7 ms | 202.9 ms | 226.7 ms |
+| 100 | 66.4 ms | 277.2 ms | 341.2 ms |
+
+The HTTP regression test withholds the final chunk after logical completion.
+It checks both client handler termination and server-observed socket closure.
+The mock supplies a compact request handle and releases it through `close/2`
+or `cancel/2`. A server-side connection count alone can miss a blocked client.
+See [streaming cleanup](STREAMING_INFERENCE.md#releasing-a-completed-transport).
 
 #### Sustained Activity churn on the 0.4.2 development branch
 
