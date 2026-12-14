@@ -126,7 +126,7 @@ defmodule Spectre.MixProject do
         path -> {:ex_gam, path: Path.expand(path, __DIR__)}
       end,
       {:uuid_v7, "~> 0.6.0"},
-      {:vettore, "~> 0.3.7"},
+      {:vettore, "~> 0.3.8"},
       {:ex_doc, "~> 0.40.3", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},

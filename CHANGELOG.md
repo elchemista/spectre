@@ -8,6 +8,7 @@ constraint and opening existing stores.
 
 ## 0.5.2
 
+- Require Vettore `~> 0.3.8`; patch releases of 0.3 are still accepted.
 - Reuse canonical encodings of the Server's recent event IDs across saves.
   Rolling windows update incrementally even with mixed ID lengths. The v1 bytes,
   ordering, default limits and recovery semantics remain unchanged.

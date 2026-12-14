@@ -110,7 +110,7 @@ defmodule SpectreHexReleaseContractTest do
     assert ex_doc_opts[:only] == :dev
     assert ex_doc_opts[:runtime] == false
 
-    assert {:vettore, "~> 0.3.7"} =
+    assert {:vettore, "~> 0.3.8"} =
              Enum.find(config[:deps], &match?({:vettore, _requirement}, &1))
 
     case System.get_env("SPECTRE_EX_GAM_PATH") do
