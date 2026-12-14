@@ -28,19 +28,22 @@ defmodule Spectre.Server.Stream do
         bytes: 0,
         max_bytes: Keyword.get(opts, :max_output_bytes, 1_000_000),
         preview?: preview?,
+        buffered_preview: "",
         context: context,
         generation: prepared.descriptor.id,
         stall_timeout: Keyword.get(opts, :stream_stall_timeout, 30_000)
       }
 
       try do
-        result = loop(state)
-        TransportGuard.finish(guard, result)
-        result
-      after
-        # On exceptions this still releases the transport. If the worker is
-        # killed, its monitored guard performs the same cleanup independently.
-        TransportGuard.finish(guard, {:error, :stream_interrupted})
+        loop(state)
+      catch
+        kind, reason ->
+          TransportGuard.finish(guard, {:error, :stream_interrupted})
+          :erlang.raise(kind, reason, __STACKTRACE__)
+      else
+        result ->
+          TransportGuard.finish(guard, result)
+          result
       end
     end
   end
@@ -90,15 +93,14 @@ defmodule Spectre.Server.Stream do
           message ->
             case state.adapter.handle_transport(message, state.transport) do
               {:ignore, transport} ->
-                TransportGuard.update(state.guard, transport)
-                loop(%{state | transport: transport})
+                loop(update_transport(state, transport))
 
               {:ok, events, transport} ->
-                TransportGuard.update(state.guard, transport)
+                state = update_transport(state, transport)
 
                 with :ok <- ProviderProtocol.validate_batch(events, 128),
                      {:ok, state, terminal} <-
-                       events(%{state | transport: transport, outstanding: false}, events) do
+                       events(%{state | outstanding: false}, events) do
                   if terminal, do: terminal, else: loop(state)
                 end
 
@@ -115,12 +117,16 @@ defmodule Spectre.Server.Stream do
     end
   end
 
+  defp update_transport(state, transport) do
+    guard = TransportGuard.update(state.guard, transport)
+    %{state | guard: guard, transport: transport}
+  end
+
   defp demand(%{outstanding: false} = state) do
     if MapSet.member?(state.capabilities, :pull_transport) do
       case state.adapter.request_transport_item(state.transport) do
         {:ok, transport} ->
-          TransportGuard.update(state.guard, transport)
-          {:ok, %{state | transport: transport, outstanding: true}}
+          {:ok, update_transport(%{state | outstanding: true}, transport)}
 
         {:error, _} = error ->
           error
@@ -164,12 +170,13 @@ defmodule Spectre.Server.Stream do
     else
       with {:ok, clean, sanitizer} <- StreamSanitizer.push(state.sanitizer, chunk),
            {:ok, public, projection} <- PublicProjection.push(state.projection, clean) do
-        emit(state, public)
+        buffered = preview_delta(state, public)
 
         {:ok,
          %{
            state
            | text: state.text <> chunk,
+             buffered_preview: buffered,
              bytes: state.bytes + byte_size(chunk),
              sanitizer: sanitizer,
              projection: projection
@@ -184,7 +191,7 @@ defmodule Spectre.Server.Stream do
          {:ok, finish} <- PublicProjection.finish(projection),
          true <- byte_size(response.text) <= state.max_bytes,
          true <- response.text == state.text or state.text == "" do
-      emit(state, trailing <> finish)
+      emit(state, state.buffered_preview <> trailing <> finish)
       {:ok, state, {:ok, response}}
     else
       false -> {:error, :provider_terminal_text_mismatch}
@@ -193,6 +200,26 @@ defmodule Spectre.Server.Stream do
   end
 
   defp consume(_state, %ProviderEvent{kind: :failed, payload: reason}), do: {:error, reason}
+
+  # A local Root consumer may read much more slowly than a pull adapter.
+  # Coalesce only sanitized public text. Flush on recovery, at the end, or
+  # before retaining more than the generation budget for an expanding projector.
+  defp preview_delta(%{preview?: false}, _text), do: ""
+  defp preview_delta(state, ""), do: state.buffered_preview
+
+  defp preview_delta(%{context: %{consumer: pid} = context} = state, text) when is_pid(pid) do
+    buffered = state.buffered_preview <> text
+
+    if context[:activity_output] != nil or byte_size(buffered) >= state.max_bytes or
+         Spectre.Server.Runtime.Notifications.output_consumer_ready?(pid) do
+      emit(state, buffered)
+      ""
+    else
+      buffered
+    end
+  end
+
+  defp preview_delta(_, _), do: ""
 
   defp emit(
          %{

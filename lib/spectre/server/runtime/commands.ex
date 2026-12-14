@@ -37,9 +37,16 @@ defmodule Spectre.Server.Runtime.Commands do
 
   def execute(state, %Command{kind: :respond, args: [content], opts: opts}, event)
       when is_atom(content) do
-    Workers.start(state, :respond, Keyword.get(opts, :on_result, :respond), event, opts, fn ->
-      Spectre.Server.Services.respond(content, Workers.service_context(state, event), opts)
-    end)
+    Workers.start(
+      state,
+      :respond,
+      Keyword.get(opts, :on_result, :respond),
+      event,
+      opts,
+      fn state ->
+        Spectre.Server.Services.respond(content, Workers.service_context(state, event), opts)
+      end
+    )
   end
 
   def execute(state, %Command{kind: :respond, args: [content], opts: opts}, event) do
@@ -76,7 +83,7 @@ defmodule Spectre.Server.Runtime.Commands do
 
   def execute(state, %Command{kind: kind, args: args, opts: opts}, event)
       when kind in [:generate, :classify, :propose, :call_actor, :delegate, :delegate_route] do
-    Workers.start(state, kind, Keyword.get(opts, :on_result, kind), event, opts, fn ->
+    Workers.start(state, kind, Keyword.get(opts, :on_result, kind), event, opts, fn state ->
       run_command(state, kind, args, opts, event)
     end)
   end
@@ -93,7 +100,7 @@ defmodule Spectre.Server.Runtime.Commands do
   def execute(state, %Command{kind: :start_activity, args: [type, args], opts: opts}, event) do
     state = ActivityBinding.connect(state, :start)
 
-    Workers.start(state, :start_activity, opts[:on_result], event, opts, fn ->
+    Workers.start(state, :start_activity, opts[:on_result], event, opts, fn state ->
       ActivityBinding.start(state, type, args, opts)
     end)
   end
@@ -103,7 +110,7 @@ defmodule Spectre.Server.Runtime.Commands do
     state = ActivityBinding.connect(state, :existing)
     action = if kind == :signal_activity, do: {:signal, hd(args)}, else: :cancel
 
-    Workers.start(state, kind, opts[:on_result], event, opts, fn ->
+    Workers.start(state, kind, opts[:on_result], event, opts, fn state ->
       ActivityBinding.control(state, target, action, opts)
     end)
   end
@@ -121,7 +128,7 @@ defmodule Spectre.Server.Runtime.Commands do
       Keyword.fetch!(opts, :on_result),
       event,
       opts,
-      fn ->
+      fn state ->
         Tool.invoke(state, identity, args, Workers.service_context(state, event))
       end,
       tool_identity: identity
@@ -246,7 +253,7 @@ defmodule Spectre.Server.Runtime.Commands do
         pending.on_result,
         event,
         opts,
-        fn -> run_pending(state, kind, pending, event, opts) end,
+        fn state -> run_pending(state, kind, pending, event, opts) end,
         pending_id: id
       )
     end

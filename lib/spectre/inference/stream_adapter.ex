@@ -20,24 +20,28 @@ defmodule Spectre.Inference.StreamAdapter do
   for the invocation. Spectre rejects hard cost budgets when this capability
   is absent.
 
-  Callbacks run in the session process and therefore must return promptly.
-  Adapters should use asynchronous transport messages instead of blocking
-  `open/2`, `resume/3`, `request_transport_item/1`, or `cancel/2` indefinitely.
-  Orderly shutdown gives `cancel/2` a one-second best-effort window before the
-  session is killed.
+  Transport callbacks run in the generation worker and must return promptly.
+  The Server monitors this worker. Its guard runs one best-effort cleanup
+  callback in a separate task with a five-second timeout. Interrupted or
+  rejected streams use `cancel/2`. A validated completion uses the optional
+  `close/2` with reason `:completed`. Neither callback changes the final reply.
+  Both must tolerate an already released transport.
+
+  After the terminal event Spectre requests no further items. Without
+  `close/2`, release any connection, helper process or unread body before
+  returning the completion. Resources tied to the worker itself must also
+  be released there. An adapter with growing parser state can implement
+  `cleanup_state/1` to send just a small handle to the guard. Both cleanup
+  callbacks then receive this handle instead of the full adapter state.
 
   Provider data is always delivered through the session mailbox. `open/2` and
   `resume/3` run in that session process, so `self()` is the destination an
   asynchronous transport helper must retain. Pull and push capabilities
   describe demand, not an alternative delivery channel.
 
-  The session traps exits so its termination callback can cancel an open
-  provider request. Consequently, a provider helper linked to the session
-  delivers `{:EXIT, pid, reason}` through `handle_transport/2` instead of
-  killing the session. Adapters should prefer monitors when helper death is a
-  protocol failure, or explicitly return `{:ignore, state}` for unrelated or
-  expected exit messages. An ignored helper crash is eventually classified by
-  the provider-stall timeout if no owned transport item arrives.
+  Prefer monitors for transport helpers. Return `{:ignore, state}` for
+  unrelated or expected messages. A helper failure that invalidates the
+  transport should be returned as an error.
 
   `handle_transport/2` must return `{:ignore, state}` only for a mailbox
   message that did not consume the outstanding pull item. A consumed transport
@@ -99,7 +103,17 @@ defmodule Spectre.Inference.StreamAdapter do
               | {:ignore, adapter_state()}
               | {:error, term(), adapter_state()}
 
-  @doc "Requests transport cancellation with the current state and reason."
+  @doc """
+  Optionally extracts a small, process-independent handle for cleanup.
+  This pure, nonblocking function runs after open and every state update.
+  The handle must be sufficient to cancel or close the latest request.
+  """
+  @callback cleanup_state(adapter_state()) :: term()
+
+  @doc "Optionally releases the latest cleanup handle after a validated completion."
+  @callback close(term(), :completed) :: :ok | {:error, term()}
+
+  @doc "Cancels an unfinished transport using the latest cleanup handle or full adapter state."
   @callback cancel(adapter_state(), term()) :: :ok | {:error, term()}
 
   @doc "Optionally resumes an attempt using its saved provider continuation and adapter options."
@@ -128,7 +142,9 @@ defmodule Spectre.Inference.StreamAdapter do
   # Push transports receive provider-owned messages and therefore have no
   # demand callback. Validation still requires this callback for every adapter
   # that declares `:pull_transport`.
-  @optional_callbacks request_transport_item: 1,
+  @optional_callbacks cleanup_state: 1,
+                      close: 2,
+                      request_transport_item: 1,
                       resume: 3,
                       reconcile: 3,
                       conformance_fixture: 4

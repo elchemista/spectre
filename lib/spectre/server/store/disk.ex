@@ -226,7 +226,7 @@ defmodule Spectre.Server.Store.Disk do
 
   defp write(path, bytes) do
     temporary = path <> "." <> Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
-    frame = @magic <> :crypto.hash(:sha256, bytes) <> bytes
+    frame = [@magic, :crypto.hash(:sha256, bytes), bytes]
 
     result =
       with {:ok, io} <-

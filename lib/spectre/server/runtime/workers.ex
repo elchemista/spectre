@@ -77,10 +77,36 @@ defmodule Spectre.Server.Runtime.Workers do
     owner = self()
     ref = make_ref()
 
+    # Closures receive only execution inputs. Capturing the owner would copy
+    # its deduplication index, queues, pending work and private state per task.
+    snapshot =
+      Map.take(state, [
+        :agent,
+        :server,
+        :runtime_pid,
+        :submission_epoch,
+        :identity,
+        :opts,
+        :activity,
+        :activity_connection,
+        :activity_mount_supervisor,
+        :managed_owner,
+        :assigns,
+        :history,
+        :current_flow,
+        :current_scope,
+        :active_command,
+        :consumer,
+        :services,
+        :gam,
+        :tool_bindings,
+        :control
+      ])
+
     {:ok, pid} =
       Task.Supervisor.start_child(
         Spectre.Server.TaskSupervisor,
-        fn -> send(owner, {Runtime, ref, :result, function.()}) end
+        fn -> send(owner, {Runtime, ref, :result, function.(snapshot)}) end
       )
 
     monitor = Process.monitor(pid)

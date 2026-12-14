@@ -1,4 +1,4 @@
-# Verifying Spectre 0.5.1
+# Verifying Spectre 0.5.2
 
 ## Core package checks
 
@@ -14,7 +14,7 @@ deployment responsibilities. Publishing packages is a separate maintainer step.
 ### Compatibility boundaries to exercise
 
 - RAM-only agents work without Ledger or a database.
-- Reopen a copy of a 0.5.0 disk checkpoint with 0.5.1. Verify that a retry of
+- Reopen a copy of a 0.5.0 disk checkpoint with 0.5.2. Verify that a retry of
   a keyed submission returns its original ID, including after the key moves
   to a page. Recover an uncertain Attempt twice and check the effect only
   ran once. [Storage compatibility](COMPATIBILITY.md#upgrading-existing-stores).

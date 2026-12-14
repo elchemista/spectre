@@ -37,16 +37,18 @@ defmodule Spectre.Server.Runtime.Lifecycle do
         PendingLifecycle.command?(state, entry.command)
 
   def execute_entry(state, id, %{lifecycle: lifecycle} = entry) do
+    context = Workers.service_context(state, entry.event)
+
     Workers.start(
       %{state | active_command: id},
       :pending_lifecycle,
       id,
       entry.event,
       [],
-      fn ->
+      fn state ->
         Workers.bridge(state, :record_lifecycle, [
           lifecycle.event,
-          Workers.service_context(state, entry.event),
+          context,
           []
         ])
       end,

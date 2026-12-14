@@ -1,4 +1,4 @@
-# Spectre 0.5.1 documentation
+# Spectre 0.5.2 documentation
 
 The application model is **Stack → Agent → Server**. GAM governs the operations
 the host declares consequential. For a first run, follow one of these paths:

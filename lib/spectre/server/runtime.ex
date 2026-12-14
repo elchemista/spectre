@@ -707,7 +707,7 @@ defmodule Spectre.Server.Runtime do
           mount_output(state, identity, output)
 
         _ ->
-          if Notifications.activity_output_consumer_ready?(state.consumer),
+          if Notifications.output_consumer_ready?(state.consumer),
             do: Notifications.emit(state, {:activity, identity, event})
 
           state

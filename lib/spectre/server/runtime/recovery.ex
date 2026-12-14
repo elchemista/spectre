@@ -151,7 +151,7 @@ defmodule Spectre.Server.Runtime.Recovery do
           opts[:on_result],
           entry.event,
           opts,
-          fn -> Activities.recover_start(coordinator, id, opts[:as]) end
+          fn _state -> Activities.recover_start(coordinator, id, opts[:as]) end
         )
         |> Map.put(:active_command, nil)
 

@@ -72,7 +72,7 @@ defmodule Spectre.Server.Runtime.Reconciliation do
         tag,
         entry.event,
         entry.command.opts,
-        fn ->
+        fn state ->
           Workers.bridge(state, :recover_command, [
             id,
             Workers.service_context(state, entry.event),

@@ -147,7 +147,7 @@ defmodule Spectre.Server.Runtime.Input do
   def prepared_input(state, event), do: prepare_interrupt(state, event)
 
   defp prepare_interrupt(state, event) do
-    Workers.start(state, :interrupt, nil, event, [], fn ->
+    Workers.start(state, :interrupt, nil, event, [], fn state ->
       Spectre.Server.PreRoute.interrupt(
         state.agent,
         event.input,
@@ -228,7 +228,7 @@ defmodule Spectre.Server.Runtime.Input do
   end
 
   def route(state, %{pre_route_done: true} = event) do
-    Workers.start(state, :route, nil, event, [], fn ->
+    Workers.start(state, :route, nil, event, [], fn state ->
       opts = [
         assigns: state.assigns,
         runtime_scope: Keyword.get(state.opts, :runtime_scope),
@@ -246,7 +246,7 @@ defmodule Spectre.Server.Runtime.Input do
   end
 
   def route(state, event) do
-    Workers.start(state, :pre_route, nil, event, [], fn ->
+    Workers.start(state, :pre_route, nil, event, [], fn state ->
       context = Workers.service_context(state, event)
 
       case Spectre.Activity.Chat.interpret(state, event, context) do
@@ -333,7 +333,7 @@ defmodule Spectre.Server.Runtime.Input do
     do: prepared_input(state, event)
 
   def start_input_preparation(state, event) do
-    Workers.start(state, :prepare_input, nil, event, [], fn ->
+    Workers.start(state, :prepare_input, nil, event, [], fn state ->
       prepare_input_result(state, event)
     end)
   end

@@ -6,7 +6,7 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
   transport messages from an isolated fixture. The runner verifies capability
   negotiation, open/resume shape, pull-credit discipline, normalized event
   batches, global provider ordering, UTF-8 reassembly, terminal cardinality,
-  optional cancel or reconcile replies, and mandatory enforcement of the raw
+  optional cleanup and reconcile replies, and mandatory enforcement of the raw
   transport-chunk and parser-residual bounds. Real network flow control,
   cancellation, and credentials remain adapter-owned integration tests.
   """
@@ -40,6 +40,7 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
           },
           required(:terminal) => atom() | nil,
           required(:cancel) => :not_exercised | :accepted | {:error, atom()},
+          required(:close) => :not_exercised | :accepted | {:error, atom()},
           required(:reconcile) => :not_exercised | atom()
         }
 
@@ -51,7 +52,9 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
   `:reconcile_provider_request_id`, `:max_events_per_transport_item`, and
   `:max_delta_bytes`. `:max_transport_chunk_bytes` and
   `:max_parser_residual_bytes` are mandatory adapter bounds with safe defaults.
-  The adapter must implement `StreamAdapter.conformance_fixture/4`; the runner
+  A completed fixture exercises `close/2` when available. `cancel_after?: true`
+  exercises cancellation instead. Both use the optional `cleanup_state/1`.
+  The adapter must implement `StreamAdapter.conformance_fixture/4`. The runner
   supplies an oversized binary and uses the returned fixture to prove both
   bounds through real `handle_transport/2` calls.
   """
@@ -88,7 +91,7 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
          {:ok, protocol} <-
            consume_messages(adapter, adapter_state, capabilities, messages, opts),
          :ok <- require_terminal(protocol, opts),
-         {:ok, cancel} <- maybe_cancel(adapter, protocol.adapter_state, opts),
+         {:ok, cancel, close} <- cleanup(adapter, protocol, opts),
          {:ok, reconcile} <-
            maybe_reconcile(adapter, descriptor, capabilities, adapter_opts, opts) do
       {:ok,
@@ -103,6 +106,7 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
          bound_checks: bound_checks,
          terminal: protocol.terminal,
          cancel: cancel,
+         close: close,
          reconcile: reconcile
        }}
     else
@@ -400,18 +404,42 @@ defmodule Spectre.Inference.StreamAdapter.Conformance do
 
   defp require_terminal(_protocol, _opts), do: :ok
 
-  defp maybe_cancel(adapter, adapter_state, opts) do
-    if Keyword.get(opts, :cancel_after?, false) do
-      reason = Keyword.get(opts, :cancel_reason, :stream_adapter_conformance)
+  defp cleanup(adapter, protocol, opts) do
+    cond do
+      Keyword.get(opts, :cancel_after?, false) ->
+        reason = Keyword.get(opts, :cancel_reason, :stream_adapter_conformance)
 
-      case safe_call(adapter, :cancel, [adapter_state, reason]) do
-        {:ok, :ok} -> {:ok, :accepted}
-        {:ok, {:error, reason}} -> {:ok, {:error, reason_class(reason)}}
-        {:ok, reply} -> failure(:cancel, {:invalid_reply, value_class(reply)})
-        {:error, reason} -> failure(:cancel, reason)
+        with {:ok, result} <- cleanup_call(adapter, :cancel, protocol.adapter_state, reason),
+             do: {:ok, result, :not_exercised}
+
+      protocol.terminal == :completed and function_exported?(adapter, :close, 2) ->
+        with {:ok, result} <- cleanup_call(adapter, :close, protocol.adapter_state, :completed),
+             do: {:ok, :not_exercised, result}
+
+      true ->
+        {:ok, :not_exercised, :not_exercised}
+    end
+  end
+
+  defp cleanup_handle(adapter, state) do
+    if function_exported?(adapter, :cleanup_state, 1) do
+      case safe_call(adapter, :cleanup_state, [state]) do
+        {:ok, _} = handle -> handle
+        {:error, reason} -> failure(:cleanup_state, reason)
       end
     else
-      {:ok, :not_exercised}
+      {:ok, state}
+    end
+  end
+
+  defp cleanup_call(adapter, action, state, reason) do
+    with {:ok, handle} <- cleanup_handle(adapter, state) do
+      case safe_call(adapter, action, [handle, reason]) do
+        {:ok, :ok} -> {:ok, :accepted}
+        {:ok, {:error, reason}} -> {:ok, {:error, reason_class(reason)}}
+        {:ok, reply} -> failure(action, {:invalid_reply, value_class(reply)})
+        {:error, reason} -> failure(action, reason)
+      end
     end
   end
 

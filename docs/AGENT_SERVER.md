@@ -1,4 +1,4 @@
-# Agent, Server and Activities in 0.5.1
+# Agent, Server and Activities in 0.5.2
 
 AgentServer manages GAM automatically. For startup, application callbacks and
 the boundary between application policy and kernel invariants, see
@@ -665,7 +665,7 @@ already committed effect.
 ## Checkpoints and reconciliation
 
 For a 0.4.1 deployment, check for retired mounted checkpoint keys and frozen
-execution records before opening a production store with 0.5.1.
+execution records before opening a production store with 0.5.2.
 [Upgrade errors](MIGRATING_TO_0_4.md#opening-existing-data). For a 0.5.0
 deployment, review the [submission index format](COMPATIBILITY.md#upgrading-existing-stores).
 

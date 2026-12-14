@@ -103,5 +103,44 @@ requests cleanup when the generation worker is interrupted, including abrupt
 worker death. Remote cancellation remains a request to the provider, not proof
 that remote work or an already committed effect was cancelled.
 
+### Releasing a completed transport
+
+The Server stops pulling as soon as the adapter emits a terminal event.
+A trailing SSE marker or HTTP terminator can still be in transit at this
+point. On a validated completion the guard calls optional `close/2` with
+`:completed`. Interrupted streams and rejected completions use `cancel/2`
+with `:stream_interrupted`. The guard runs at most one callback in a separate
+task with a five-second timeout. Cleanup is best effort, may finish after the
+reply and must tolerate a transport that has already closed.
+
+An adapter without `close/2` must release its resources before returning the
+completion. Always release resources that require the owning worker there.
+For clients such as `:httpc`, a request ID is sufficient for another process
+to release the request. An adapter can implement the following callbacks.
+
+```elixir
+@impl true
+def cleanup_state(%{id: id}), do: %{id: id}
+
+@impl true
+def close(%{id: id}, :completed), do: release(id)
+
+@impl true
+def cancel(%{id: id}, _reason), do: release(id)
+
+defp release(id) do
+  :httpc.cancel_request(id)
+  :ok
+end
+```
+
+Keep `cleanup_state/1` pure and inexpensive. It runs after opening and after
+each state update. Both cleanup callbacks receive its return value. The
+guard skips unchanged handles, so an accumulating parser can keep its
+buffers in the worker. Omitting `cleanup_state/1` preserves full-state
+delivery. The conformance runner exercises `close/2` for a completed
+fixture and exercises `cancel/2` when `cancel_after?: true` is set. Verify
+actual socket release separately, including a delayed last HTTP chunk.
+
 The Server checkpoints coordination, not live transport handles. Unfinished
 safe cognitive work may start again after restart. Governed effects reconcile through GAM independently of generation transport state. See [Providers](PROVIDERS.md) for the stream adapter contract and [AgentServer](AGENT_SERVER.md) for recovery.

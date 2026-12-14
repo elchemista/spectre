@@ -1,6 +1,6 @@
 defmodule Spectre.Server.TransportGuardTest do
   use ExUnit.Case, async: true
-  alias Spectre.Server.Stream
+  alias Spectre.Server.{Stream, TransportGuard}
   alias Spectre.Inference.ProviderEvent
 
   defmodule Transport do
@@ -26,7 +26,54 @@ defmodule Spectre.Server.TransportGuardTest do
     end
   end
 
-  defp start_stream(timeout) do
+  defmodule Compact do
+    defdelegate capabilities(profile, opts), to: Transport
+    defdelegate open(descriptor, opts), to: Transport
+    defdelegate request_transport_item(state), to: Transport
+
+    def handle_transport({:chunk, event}, state) do
+      {:ok, [event], Map.merge(state, %{phase: 2, buffer: ["provisional"]})}
+    end
+
+    def cleanup_state(state), do: {state.observer, state.phase}
+
+    def cancel({observer, phase}, :stream_interrupted) do
+      send(observer, {:cancelled, phase})
+      :ok
+    end
+
+    def close({observer, phase}, :completed) do
+      send(observer, {:closed, phase})
+      :ok
+    end
+  end
+
+  test "a killed worker cancels with the latest compact handle and never closes as successful" do
+    worker = start_stream(30_000, Compact)
+    Process.exit(worker, :kill)
+    assert_receive {:cancelled, 2}, 2_000
+    refute_received {:closed, _}
+  end
+
+  test "a valid completion closes just once with the latest handle" do
+    guard = TransportGuard.start(Compact, %{observer: self(), phase: 1}, %{}, "id")
+    guard = TransportGuard.update(guard, %{observer: self(), phase: 3, buffer: ["text"]})
+    TransportGuard.finish(guard, {:ok, :done})
+    TransportGuard.finish(guard, {:error, :stream_interrupted})
+    assert_receive {:closed, 3}, 2_000
+    refute_receive {:cancelled, _}
+    refute_received {:closed, _}
+  end
+
+  test "a projection error preserves the last usable cancellation handle" do
+    guard = TransportGuard.start(Compact, %{observer: self(), phase: 1}, %{}, "id")
+    guard = TransportGuard.update(guard, %{observer: self(), phase: 2})
+    guard = TransportGuard.update(guard, %{buffer: ["missing handle"]})
+    TransportGuard.finish(guard, {:error, :provider_stream_overflow})
+    assert_receive {:cancelled, 2}, 2_000
+  end
+
+  defp start_stream(timeout, adapter \\ Transport) do
     observer = self()
 
     {:ok, worker} =
@@ -39,7 +86,7 @@ defmodule Spectre.Server.TransportGuardTest do
           },
           %{planning: false, preview: :auto},
           %{consumer: observer, runtime: observer, interaction: "input"},
-          stream_adapter: {Transport, observer: observer},
+          stream_adapter: {adapter, observer: observer},
           stream_stall_timeout: timeout
         )
       end)

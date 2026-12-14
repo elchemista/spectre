@@ -78,6 +78,7 @@ defmodule Spectre.Server.Checkpoint do
                        "Elixir.ExGAM." <> name <- [Atom.to_string(module)],
                        into: %{},
                        do: {module, "Elixir.Spectre.GAM." <> name}
+  @indexed_fields {:seen_events, :seen_event_order}
   @codec_options [allowed_structs: @records, struct_tags: @gam_struct_tags]
 
   def load(%{opts: opts} = state) do
@@ -185,7 +186,7 @@ defmodule Spectre.Server.Checkpoint do
       dead_letters: Map.get(projection, :dead_letters, %{}),
       operations: Map.get(projection, :operations, %{}),
       external_submissions: Map.get(projection, :external_submissions, %{}),
-      seen_event_order: Map.get(projection, :seen_event_order, Map.keys(projection.seen_events))
+      seen_event_order: event_order(projection)
     })
   end
 
@@ -247,11 +248,17 @@ defmodule Spectre.Server.Checkpoint do
         {module, store, key} = storage(configuration)
         projection = projection(state)
 
-        with {:ok, bytes} <- encode_value(projection),
+        with {:ok, bytes, cache} <-
+               Value.encode_indexed_map(
+                 projection,
+                 @codec_options,
+                 @indexed_fields,
+                 Map.get(state, :seen_index_cache)
+               ),
              {:ok, bytes} <- protect_payload(bytes, opts, key, state.checkpoint_revision),
              {:ok, revision} <- commit(module, store, key, state.checkpoint_revision, bytes) do
           Spectre.Server.Diagnostics.changed(state, revision)
-          %{state | checkpoint_revision: revision}
+          Map.put(%{state | checkpoint_revision: revision}, :seen_index_cache, cache)
         else
           {:error, reason} -> checkpoint_failure(state, reason)
         end
@@ -419,10 +426,23 @@ defmodule Spectre.Server.Checkpoint do
 
   @doc false
   def validate_state(%{opts: opts} = state, codec_opts \\ []) do
-    if Keyword.get(opts, :checkpoint),
-      do: validate_value(projection(state), Keyword.put_new(codec_opts, :max_bytes, @max_bytes)),
-      else: :ok
+    if Keyword.get(opts, :checkpoint) do
+      options =
+        codec_opts |> Keyword.put_new(:max_bytes, @max_bytes) |> Keyword.merge(@codec_options)
+
+      Value.validate_indexed_map(
+        projection(state),
+        options,
+        @indexed_fields,
+        Map.get(state, :seen_index_cache)
+      )
+    else
+      :ok
+    end
   end
+
+  defp event_order(state),
+    do: Map.get_lazy(state, :seen_event_order, fn -> Map.keys(state.seen_events) end)
 
   defp projection(state) do
     %{
@@ -439,7 +459,7 @@ defmodule Spectre.Server.Checkpoint do
       external_submissions: Map.get(state, :external_submissions, %{}),
       dead_letters: Map.get(state, :dead_letters, %{}),
       operations: project_entries(Map.get(state, :operations, %{})),
-      seen_event_order: Map.get(state, :seen_event_order, Map.keys(state.seen_events)),
+      seen_event_order: event_order(state),
       sequence: state.sequence,
       history: state.history,
       current_flow: state.current_flow,

@@ -54,14 +54,14 @@ defmodule Spectre.Server.Runtime.Notifications do
     if sink = ActivityBinding.output_sink(state), do: Activities.output(sink, event)
   end
 
-  # The consumer does not ACK the public API. Shed lossy Activity output when
-  # a local consumer is behind, independently of Root lifecycle delivery.
-  def activity_output_consumer_ready?(pid) when is_pid(pid) and node(pid) == node() do
+  # Local queue depth guides provisional output only. Reliable lifecycle
+  # events and final replies do not use this sample for admission.
+  def output_consumer_ready?(pid) when is_pid(pid) and node(pid) == node() do
     case Process.info(pid, :message_queue_len) do
       {:message_queue_len, count} -> count < 256
       nil -> false
     end
   end
 
-  def activity_output_consumer_ready?(pid), do: is_pid(pid)
+  def output_consumer_ready?(pid), do: is_pid(pid)
 end

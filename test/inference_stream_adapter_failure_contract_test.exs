@@ -93,8 +93,20 @@ defmodule SpectreInferenceStreamAdapterFailureContractTest.FixtureAdapter do
   defp bound_key(:transport_chunk), do: :max_transport_chunk_bytes
   defp bound_key(:parser_residual), do: :max_parser_residual_bytes
 
+  @impl true
+  def cleanup_state(%{opts: opts, demand: demand}) do
+    if opts[:bad_handle], do: raise("bad handle")
+    {opts, demand}
+  end
+
+  @impl true
+  def close({opts, demand}, :completed) do
+    if opts[:observe_close], do: send(opts[:observe_close], {:closed, demand})
+    Keyword.get(opts, :close_reply, :ok)
+  end
+
   @impl Spectre.Inference.StreamAdapter
-  def cancel(%{opts: opts}, _reason) do
+  def cancel({opts, _demand}, _reason) do
     case Keyword.get(opts, :cancel_reply, :ok) do
       :raise -> raise "cancel fixture failed"
       :throw -> throw(:cancel_fixture_failed)
@@ -593,6 +605,33 @@ defmodule SpectreInferenceStreamAdapterFailureContractTest do
 
     assert_failed(:events, :incomplete_provider_utf8, fn ->
       Conformance.run(@adapter, descriptor(), [{:events, incomplete_events}])
+    end)
+  end
+
+  test "conformance checks compact cleanup and terminal closure independently of cancellation" do
+    messages = [{:events, successful_events()}]
+
+    assert {:ok, %{close: :accepted, cancel: :not_exercised}} =
+             Conformance.run(@adapter, descriptor(), messages,
+               adapter_opts: [observe_close: self()]
+             )
+
+    assert_received {:closed, 1}
+
+    assert {:ok, %{close: :not_exercised, cancel: :accepted}} =
+             Conformance.run(@adapter, descriptor(), messages,
+               cancel_after?: true,
+               adapter_opts: [observe_close: self()]
+             )
+
+    refute_received {:closed, _}
+
+    assert_failed(:close, {:invalid_reply, :bad}, fn ->
+      Conformance.run(@adapter, descriptor(), messages, adapter_opts: [close_reply: :bad])
+    end)
+
+    assert_failed(:cleanup_state, {:callback_exception, :cleanup_state, RuntimeError}, fn ->
+      Conformance.run(@adapter, descriptor(), messages, adapter_opts: [bad_handle: true])
     end)
   end
 
