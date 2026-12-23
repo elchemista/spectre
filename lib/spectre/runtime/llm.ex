@@ -124,6 +124,8 @@ defmodule Spectre.LLM do
     :journal,
     :chat_summary,
     :history_summary,
+    :inference_budget,
+    :activity_inference_budget,
     :chat_history_limit,
     :turn_handlers,
     :input_pipeline,

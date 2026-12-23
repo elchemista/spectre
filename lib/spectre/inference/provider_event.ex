@@ -21,6 +21,7 @@ defmodule Spectre.Inference.ProviderEvent do
     :provider_request_id,
     :usage_quality,
     usage: %Usage{},
+    usage_fields: [],
     metadata: %{}
   ]
 
@@ -44,6 +45,7 @@ defmodule Spectre.Inference.ProviderEvent do
       cursor: Keyword.get(opts, :cursor),
       provider_request_id: Keyword.get(opts, :provider_request_id),
       usage: Usage.new(Keyword.get(opts, :usage)),
+      usage_fields: Usage.reported_fields(Keyword.get(opts, :usage)),
       usage_quality: Keyword.get(opts, :usage_quality),
       metadata: Keyword.get(opts, :metadata, %{})
     }
@@ -64,7 +66,7 @@ defmodule Spectre.Inference.ProviderEvent do
   @doc false
   @spec validate(t()) :: :ok | {:error, term()}
   def validate(%__MODULE__{} = event) do
-    if event.kind in @kinds do
+    if event.kind in @kinds and is_list(event.usage_fields) do
       with :ok <- validate_payload(event),
            :ok <- validate_sequence(event),
            :ok <- validate_metadata(event) do

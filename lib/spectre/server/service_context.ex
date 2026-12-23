@@ -13,7 +13,9 @@ defmodule Spectre.Server.ServiceContext do
     %Spectre.Context{
       agent: context.agent,
       input: Spectre.Input.new(input || ""),
-      state: %Spectre.State{},
+      state: %Spectre.State{
+        data: %{chat_history: context[:history] || [], chat_summary: context[:chat_summary]}
+      },
       route: Map.get(context.routing, :route),
       memory: Map.get(context, :memory),
       assigns: Map.merge(context.assigns, assigns),

@@ -34,6 +34,7 @@ defmodule Spectre.Provider.Call do
   """
 
   alias Spectre.Provider.Failure
+  alias Spectre.Server.InferenceBudget
 
   @default_timeouts %{
     llm: 60_000,
@@ -126,6 +127,12 @@ defmodule Spectre.Provider.Call do
     reference = make_ref()
     callers = [caller | List.wrap(Process.get(:"$callers"))]
     logger_metadata = Logger.metadata()
+    budget = InferenceBudget.binding()
+
+    fun = fn ->
+      InferenceBudget.inherit(budget)
+      fun.()
+    end
 
     {coordinator, monitor} =
       spawn_monitor(fn ->

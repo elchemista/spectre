@@ -10,15 +10,15 @@ defmodule Spectre.Inference.StreamAdapter do
   `:push_transport` is rejected because an Erlang mailbox is not itself a
   backpressure mechanism.
 
-  Normalized usage counters are cumulative for the logical attempt, including
-  after `resume/3`. Spectre passes the durable usage floor in
-  `:resume_usage`; adapters for providers that restart counters locally must
-  add that floor before emitting `ProviderEvent` values.
+  Report cumulative usage for one attempt. AgentServer takes the maximum of
+  each reported counter across events and the terminal payload. Explicit zero
+  counters matter for budget enforcement. AgentServer does not resume a
+  provider stream automatically.
 
-  An adapter declaring `:cost_usage` promises that the cumulative `cost`
-  counter is authoritative under the immutable pricing reference configured
-  for the invocation. Spectre rejects hard cost budgets when this capability
-  is absent.
+  An adapter declaring `:cost_usage` promises an authoritative cumulative cost
+  in the units configured by the host. A Server with a cost budget requires
+  that capability and a reported cost. The provider may already have incurred
+  charges by the time a limit is crossed.
 
   Transport callbacks run in the generation worker and must return promptly.
   The Server monitors this worker. Its guard runs one best-effort cleanup

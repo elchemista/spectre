@@ -362,6 +362,9 @@ defmodule Spectre.Server.ActivityBinding do
         :payload_store,
         :max_steps,
         :activity_idle,
+        :telemetry_handler,
+        :activity_inference_budget,
+        :inference_budget,
         :worker_timeout
       ])
       |> Keyword.merge(

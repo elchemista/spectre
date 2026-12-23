@@ -19,7 +19,9 @@ defmodule Spectre.Server.Runtime.Results do
 
   def timeout_worker(state, ref, worker) do
     if Outbox.governed?(worker.kind) do
-      worker = worker |> Map.put(:timer, nil) |> Map.put(:detached, true)
+      worker =
+        worker |> Map.delete(:started_at) |> Map.put(:timer, nil) |> Map.put(:detached, true)
+
       state = %{state | workers: Map.put(state.workers, ref, worker)}
       uncertain_governed(state, ref, worker, :timeout)
     else
@@ -195,7 +197,12 @@ defmodule Spectre.Server.Runtime.Results do
         uncertain_governed(state, nil, worker, {:result_not_acquired, Tool.bounded(reason)})
 
       {staged, acquired_result} ->
-        staged = Checkpoint.save(staged)
+        # A pass-through pre-route result only starts the replayable router.
+        # Its acquisition and acknowledgement can share a single revision.
+        staged =
+          if safe_worker.kind == :pre_route and result == :cont,
+            do: staged,
+            else: Checkpoint.save(staged)
 
         staged =
           Transitions.worker_result(
@@ -204,7 +211,13 @@ defmodule Spectre.Server.Runtime.Results do
             acquired_result
           )
 
-        staged = staged |> Inbox.acquire_result() |> Checkpoint.save()
+        # Callback acquisition already saves its outbox together with the
+        # consumed inbox entry before executing any commands.
+        staged =
+          if staged.processing_result,
+            do: staged |> Inbox.acquire_result() |> Checkpoint.save(),
+            else: staged
+
         release_worker_journal(staged, worker)
     end
   end

@@ -89,7 +89,7 @@ defmodule Spectre.Server.Memory do
     %Spectre.State{
       current_flow: Map.get(context, :current_flow),
       current_scope: Map.get(context, :current_scope),
-      data: %{chat_history: Map.get(context, :history, [])}
+      data: %{chat_history: Map.get(context, :history, []), chat_summary: context[:chat_summary]}
     }
   end
 

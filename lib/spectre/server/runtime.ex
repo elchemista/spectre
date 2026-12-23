@@ -436,10 +436,15 @@ defmodule Spectre.Server.Runtime do
     {:reply, %{agent: state.agent, ref: ref, consumer?: caller == state.consumer}, state}
   end
 
+  def handle_call({Spectre.Server.InferenceBudget, token, op}, {pid, _}, state) do
+    Spectre.Server.InferenceBudget.handle(state, token, pid, op)
+  end
+
   def handle_call({__MODULE__, :status}, _from, state) do
     {:reply,
      %{
        assigns: state.assigns,
+       inference_usage: if(map_size(state.inference_limits) > 0, do: state.inference_usage),
        busy: not is_nil(state.current),
        pending: Map.values(state.pending),
        queued: :queue.len(state.queue),
@@ -725,6 +730,7 @@ defmodule Spectre.Server.Runtime do
       if Map.has_key?(state.seen_events, id) do
         state
       else
+        Spectre.Server.Metrics.activity(state, event)
         Notifications.emit(state, {:activity, identity, event})
 
         state
@@ -874,6 +880,8 @@ defmodule Spectre.Server.Runtime do
         if worker.monitor, do: Process.demonitor(worker.monitor, [:flush])
         Workers.cancel_timer(worker.timer)
         state = %{state | workers: workers}
+        outcome = if match?({:error, _}, result), do: :error, else: :ok
+        Spectre.Server.Metrics.stop_worker(state, worker, outcome)
         {:noreply, Results.receive_result(state, worker, result) |> Turn.finish()}
     end
   end
@@ -885,6 +893,7 @@ defmodule Spectre.Server.Runtime do
 
       {worker, workers} ->
         state = %{state | workers: workers}
+        Spectre.Server.Metrics.stop_worker(state, worker, :timeout)
         {:noreply, Results.timeout_worker(state, ref, worker) |> Turn.finish()}
     end
   end
@@ -923,6 +932,7 @@ defmodule Spectre.Server.Runtime do
       {ref, worker} ->
         Workers.cancel_timer(worker.timer)
         state = %{state | workers: Map.delete(state.workers, ref)}
+        Spectre.Server.Metrics.stop_worker(state, worker, :exit)
 
         state =
           if Outbox.governed?(worker.kind),

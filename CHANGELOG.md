@@ -6,6 +6,18 @@ minor releases may change public contracts. Patch releases ordinarily preserve t
 [0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
 constraint and opening existing stores.
 
+## 0.5.3
+
+- Reject legacy consent, action hook and session declarations on Server agents.
+  Move policy to managed GAM and Server callbacks. Doctor flags legacy metadata.
+- Honor Agent history limits and rolling summaries. Preserve cumulative stream
+  usage, report inference latency and measure Server work. Add opt-in token
+  and cost budgets per conversation and Activity. Model routing counts toward
+  the budget.
+- Reduce redundant checkpoint writes and compact the local coordination log.
+  **Back up the Domain before upgrading.** Older versions cannot read the
+  new disk log after the first write. See [compatibility](docs/COMPATIBILITY.md).
+
 ## 0.5.2
 
 - Require Vettore `~> 0.3.8`; patch releases of 0.3 are still accepted.

@@ -212,10 +212,34 @@ defmodule Spectre.Server.LifecycleResumeRecoveryTest do
     end
   end
 
-  defp setup_runtime do
+  defp setup_runtime(storage \\ :disk) do
     observer =
       start_supervised!({Agent, fn -> %{hold: nil, shows: [], calls: %{}, events: %{}} end})
 
+    {checkpoint, gate} = checkpoint(storage)
+
+    opts = [
+      agent: Definition,
+      consumer: self(),
+      init_arg: {self(), observer},
+      checkpoint: checkpoint,
+      services: [router: Router],
+      gam: {Bridge, lifecycle: true, test: self(), observer: observer}
+    ]
+
+    {opts, observer, gate}
+  end
+
+  # These timer tests need the close deadline to elapse during a held show.
+  # Keep checkpoint serialization and CAS, but avoid coupling that ordering
+  # to the latency of several syncs on the CI filesystem.
+  defp checkpoint(:memory) do
+    module = Spectre.Server.GAM.Managed.Store
+    store = start_supervised!({module, []})
+    {{module, store, "agent"}, nil}
+  end
+
+  defp checkpoint(:disk) do
     path =
       Path.join(
         System.tmp_dir!(),
@@ -226,16 +250,7 @@ defmodule Spectre.Server.LifecycleResumeRecoveryTest do
     disk = start_supervised!({Spectre.Server.Store.Disk, path: path})
     gate = start_supervised!({Gate, store: disk, test: self()})
 
-    opts = [
-      agent: Definition,
-      consumer: self(),
-      init_arg: {self(), observer},
-      checkpoint: {gate, "agent"},
-      services: [router: Router],
-      gam: {Bridge, lifecycle: true, test: self(), observer: observer}
-    ]
-
-    {opts, observer, gate}
+    {{gate, "agent"}, gate}
   end
 
   defp open(server, input \\ "operate") do
@@ -364,7 +379,7 @@ defmodule Spectre.Server.LifecycleResumeRecoveryTest do
   for owner <- [:runtime, :application] do
     test "a deferred #{owner} close completes once when the in-flight show fails after its wake" do
       owner = unquote(owner)
-      {opts, observer, _gate} = setup_runtime()
+      {opts, observer, _gate} = setup_runtime(:memory)
       {:ok, server} = Spectre.Server.Runtime.start_link(opts)
       id = open(server)
       GenServer.call(server, {:schedule, id, 1_000, owner})
@@ -403,7 +418,7 @@ defmodule Spectre.Server.LifecycleResumeRecoveryTest do
   end
 
   test "a quarantined ignored callback preserves and drains its independent expired close" do
-    {opts, observer, _gate} = setup_runtime()
+    {opts, observer, _gate} = setup_runtime(:memory)
     {:ok, server} = Spectre.Server.Runtime.start_link(opts)
     id = open(server)
     GenServer.call(server, {:schedule, id, 1_000, :application})

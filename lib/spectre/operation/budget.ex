@@ -2,8 +2,9 @@ defmodule Spectre.Operation.Budget do
   @moduledoc """
   Portable limits and consumption counters for one operational loop.
 
-  A missing limit means that dimension is not bounded. Budget checks happen
-  before a Runner is created and again after its committed result.
+  A missing limit leaves that dimension unbounded. The caller owns checks
+  and consumption. For model usage in AgentServer, configure the Server
+  options `:inference_budget` and `:activity_inference_budget`.
   """
 
   alias Spectre.Run.Value, as: RunValue

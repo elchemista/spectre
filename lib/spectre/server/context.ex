@@ -13,6 +13,7 @@ defmodule Spectre.Server.Context do
     `:params`, when present.
   - `activity_mount` and `activity` identify the current mounted Activity or Activity.
     An Activity Context carries its execution reference, key and revision.
+  - `chat_summary` holds the optional rolling summary of evicted turns.
   - `memory` contains the retrieval result attached to the turn. `pending`
     is the focused wait. `Spectre.Server.get_pending/2` reads any known wait.
   - Use `Spectre.Server.assign/3` for portable state and
@@ -32,6 +33,7 @@ defmodule Spectre.Server.Context do
             input: nil,
             routing: %{},
             memory: nil,
+            chat_summary: nil,
             pending: nil,
             pending_by_id: %{},
             commands: [],
@@ -50,6 +52,7 @@ defmodule Spectre.Server.Context do
           input: Spectre.Input.t() | nil,
           routing: map(),
           memory: term(),
+          chat_summary: String.t() | nil,
           pending: map() | nil,
           pending_by_id: map(),
           commands: [struct()],

@@ -1,6 +1,9 @@
 defmodule Spectre.State.Codec do
   @moduledoc """
-  Strict, versioned serialization for durable Spectre state.
+  Legacy serializer for `Spectre.State` documents (versions 2 through 5).
+
+  Kept for consumers of archived state. AgentServer persists its own format
+  with `Spectre.Server.Checkpoint`. The formats are independent.
 
   The codec accepts JSON text or database-style maps with string keys. It
   validates state, effect, and awaitable lifecycle enums and rejects unknown

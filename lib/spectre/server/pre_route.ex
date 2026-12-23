@@ -32,7 +32,7 @@ defmodule Spectre.Server.PreRoute do
       state = %Spectre.State{
         current_flow: context.current_flow,
         current_scope: context.current_scope,
-        data: %{chat_history: context.history}
+        data: %{chat_history: context.history, chat_summary: context[:chat_summary]}
       }
 
       ctx = %Spectre.Context{

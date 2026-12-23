@@ -50,6 +50,16 @@ preview. The normal generated-result continuation is authoritative. Do not
 reconstruct it by concatenating previews, which may deliberately omit content.
 Preview completion means generation finished, not that a proposed action ran.
 
+## Usage and latency
+
+Read `response.inference.usage` and `response.inference.latency_ms` in the
+generated result. Adapters should send cumulative counters on deltas,
+`:usage` events or completion. Spectre keeps the greatest reported value of
+each counter, including the final response payload. Missing counters stay
+absent and reported zeros are preserved. When the provider omits latency,
+the runtime measures elapsed milliseconds. See [production limits](PRODUCTION.md#limit-and-observe-inference)
+for budget and telemetry configuration.
+
 ## Public text and private model output
 
 The stream worker validates provider events and accumulates the generation.

@@ -63,7 +63,9 @@ defmodule Spectre.Server.Services do
 
   defp complete(request, inference, ctx, context) do
     with {:ok, prepared} <- Inference.prepare(ctx.agent, inference, ctx) do
-      Spectre.Server.Stream.run(prepared, request, context, ctx.opts)
+      Inference.stream(prepared, inference, ctx.opts, fn ->
+        Spectre.Server.Stream.run(prepared, request, context, ctx.opts)
+      end)
     end
   end
 

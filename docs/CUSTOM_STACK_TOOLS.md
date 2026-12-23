@@ -19,7 +19,7 @@ An existing Elixir billing client can stay independent of Spectre. Add it as an 
 ## 1. Adapt your existing client
 
 Copy the four Elixir blocks into `invoice_demo.exs` in a project using Spectre
-0.5.2. The first module stands in for your existing SDK. Its draft D1 belongs
+0.5.3. The first module stands in for your existing SDK. Its draft D1 belongs
 to account-7 and is at revision 3 with a total of EUR 24.00. Replace the client
 boundary with calls to your billing system. The supplied client runs locally.
 

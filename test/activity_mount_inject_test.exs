@@ -771,7 +771,9 @@ defmodule SpectreActivityInjectTest do
              %Spectre.Provider.Failure{provider: :prompt, kind: :timeout}}} =
              Spectre.Prompt.build(Agent, :base, ctx,
                inject: required,
-               prompt_timeout: 5
+               # The timeout applies to every injection, including fast template
+               # rendering. Only the deliberately blocked provider should expire.
+               prompt_timeout: 500
              )
 
     optional = [

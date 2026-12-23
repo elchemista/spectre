@@ -45,9 +45,8 @@ defmodule Spectre.Agent do
   Imports the DSL and initializes compile-time metadata for an agent module.
 
   Options are stored as runtime configuration and are later exposed through
-  generated `__spectre_*__` functions. This is why the DSL can stay
-  declarative: all route and policy data is compiled once, then interpreted by
-  the runtime.
+  generated `__spectre_*__` functions. Routes are compiled once. A Server
+  agent uses managed GAM and Server callbacks for action policy.
 
   `server:` points to the callback module. `stack:` opts into installed
   packages. `services:` selects an installation for a behaviour when there
@@ -155,16 +154,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Configures the action adapter and optional action-level protections/hooks.
-
-  Use the block form when the action module should be declared next to its
-  lifecycle policy. This keeps side-effect boundaries visible in the agent file
-  while the actual implementation remains in the action module.
-
-      actions MyApp.ProjectActions do
-        protect :delete_project, with: :confirm_delete
-        after_action :delete_project, on: :delivered, run: :audit_delete
-      end
+  Configures the action adapter. Server-bound agents use managed GAM for
+  consent and Server callbacks for application policy and outcomes.
   """
   @spec actions(Macro.t(), Macro.t()) :: Macro.t()
   defmacro actions(module, opts \\ []) do
@@ -396,9 +387,8 @@ defmodule Spectre.Agent do
   @doc """
   Appends an optional handler to the pre-route turn pipeline.
 
-  Handlers run in declaration order after an already-open Spectre policy and
-  before ordinary routing. They return `:cont` to preserve the pipeline or a
-  typed reply to own the turn. This is a dependency-free integration point for
+  Handlers run in declaration order before ordinary routing. They return
+  `:cont` to preserve the pipeline or a typed reply to own the turn. This is a dependency-free integration point for
   external runtimes; memory, actions, prompts, input, and telemetry retain
   their narrower dedicated boundaries.
 
@@ -510,21 +500,20 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Configures the maximum lifetime for a supervised session.
-
-      shutdown :timer.minutes(30)
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Session lifetime belongs to the Server. Configure an OTP timer in init/2.
   """
   @spec shutdown(Macro.t()) :: Macro.t()
   defmacro shutdown(timeout) do
     quote bind_quoted: [timeout: timeout] do
+      @spectre_explicit_shutdown true
       @spectre_config Keyword.put(@spectre_config, :shutdown, timeout)
     end
   end
 
   @doc """
-  Configures idle timeout for a supervised session.
-
-      idle :timer.minutes(5)
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Use an OTP timeout in the Server for inactivity.
   """
   @spec idle(Macro.t()) :: Macro.t()
   defmacro idle(timeout) do
@@ -534,12 +523,12 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Configures how many completed turns are stored in chat history.
+  Configures the Server chat window, including the current input.
 
       history 50
 
   With `summary:`, turns evicted from the window are folded into a rolling
-  summary kept under `state.data.chat_summary` instead of being dropped. The
+  summary available to callbacks as `ctx.chat_summary`. The
   summarizer receives `(current_summary_or_nil, evicted_entries)` and returns
   the new summary string; on error the previous summary is kept and the
   entries are dropped as before.
@@ -575,10 +564,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Configures the deterministic reply returned when another protected action is
-  requested while an externally resolved approval is still open.
-
-      approval_pending_reply :approval_pending
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Implement the reply in handle_pending/3.
   """
   @spec approval_pending_reply(Macro.t(), Macro.t()) :: Macro.t()
   defmacro approval_pending_reply(prompt, opts \\ []) do
@@ -664,13 +651,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Attaches an action to a policy gate.
-
-  Protection is action-centric rather than prompt-centric on purpose: the same
-  dangerous action can be produced by DSL handlers or by an optional planner
-  inspecting an LLM reply, and it must still pass the same policy.
-
-      protect :delete_account, with: :delete_account_confirmation
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Register the operation with GAM confirm: true. For request-specific restrictions use handle_action/2.
   """
   @spec protect(Macro.t(), Macro.t()) :: Macro.t()
   defmacro protect(action_or_opts, opts \\ []) do
@@ -682,13 +664,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Registers an action lifecycle hook.
-
-  Hooks run after the action execution result is available, which makes them a
-  good place for audit trails, delivery acknowledgements, and integration
-  events that should not affect route selection.
-
-      after_action :delete_account, on: :delivered, run: :audit_delete_account
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Inspect the governed outcome in handle_result/3 for delivery and auditing.
   """
   @spec after_action(Macro.t(), Macro.t()) :: Macro.t()
   defmacro after_action(action, opts) do
@@ -702,19 +679,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Registers a pre-execution guard for an action effect.
-
-  Guards run right before the capability is invoked, after routing, planning,
-  and any policy approval. A guard returning `:allow` lets execution proceed;
-  `{:suppress, reply_text}` cancels the pending effect without invoking the
-  capability and returns a normal reply result carrying that text. Use guards
-  for host-state vetoes that no route or policy can see, such as "this user
-  already has an open draft".
-
-      before_action :create_project, run: {MyApp.Guards, :no_duplicate_draft}
-
-  The guard receives `(action, ctx)` — also accepted as arity 1 (`action`) or
-  a local agent function via an atom. `:all` matches every action.
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Return {:reject, reason} from handle_action/2 for a veto.
   """
   @spec before_action(Macro.t(), Macro.t()) :: Macro.t()
   defmacro before_action(action, opts) do
@@ -822,19 +788,8 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares a policy gate for a pending action effect.
-
-  A policy is a small deterministic router used only while an action effect is
-  waiting for approval. It bypasses normal routing so a confirmation such as
-  "yes" is interpreted as a policy response instead of a generic user intent.
-
-      policy :delete_account_confirmation do
-        request :confirm_delete_account
-        accept :delete_confirmed, regex: ~r/^yes, delete$/i
-        reject :delete_rejected, regex: ~r/^no$/i
-        otherwise ask: :confirm_delete_account_retry
-        attempts 3, then: :cancel_pending
-      end
+  Legacy definition metadata. AgentServer rejects this declaration.
+  Use handle_action/2 with managed GAM and handle_pending/3 for conversation policy.
   """
   @spec policy(Macro.t(), Macro.t()) :: Macro.t()
   defmacro policy(name, do: block) do

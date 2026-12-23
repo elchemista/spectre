@@ -20,6 +20,7 @@ defmodule Spectre.Agent.Compiler do
             "Mounted Activities inherit the Agent router and cannot configure :arbitrator"
     end
 
+    Module.put_attribute(module, :spectre_explicit_shutdown, Keyword.has_key?(opts, :shutdown))
     setup_module!(module, config, router, kind, id, version)
   end
 
@@ -68,7 +69,14 @@ defmodule Spectre.Agent.Compiler do
     metadata = compile_metadata(module)
     definition = compile_definition(module, metadata)
 
+    explicit_shutdown = Module.get_attribute(module, :spectre_explicit_shutdown)
+
+    if metadata.config[:server], do: validate_server!(definition, explicit_shutdown)
+
     quote do
+      @doc false
+      def __spectre_explicit_shutdown__, do: unquote(explicit_shutdown)
+
       @doc false
       def __spectre_definition__, do: unquote(Macro.escape(definition))
 
@@ -117,6 +125,57 @@ defmodule Spectre.Agent.Compiler do
       end
     end
   end
+
+  @doc false
+  def validate_server!(definition, explicit_shutdown \\ :auto) do
+    declarations = unsupported(definition, explicit_shutdown)
+
+    if declarations != [] do
+      raise ArgumentError,
+            "unsupported AgentServer declarations #{inspect(declarations)} on #{inspect(definition.owner)}. " <>
+              "Use handle_action/2 and GAM confirm: true for consent, handle_result/3 for hooks, " <>
+              "handle_pending/3 for approval replies and OTP timers for session lifetime."
+    end
+
+    :ok
+  end
+
+  def unsupported(definition, explicit_shutdown \\ :auto) do
+    mounted =
+      Enum.flat_map(definition.activity_mounts, fn mount ->
+        unsupported_local(Definition.fetch!(mount.module), :auto)
+      end)
+
+    Enum.uniq(unsupported_local(definition, explicit_shutdown) ++ mounted)
+  end
+
+  defp unsupported_local(d, :auto) do
+    # The legacy config includes a default even without a declaration.
+    explicit =
+      function_exported?(d.owner, :__spectre_explicit_shutdown__, 0) and
+        d.owner.__spectre_explicit_shutdown__()
+
+    unsupported_local(d, explicit)
+  end
+
+  defp unsupported_local(d, explicit_shutdown) do
+    for {name, present} <- [
+          protect: d.protections != [],
+          policy: d.policies != %{},
+          before_action: d.before_actions != [],
+          after_action: d.after_actions != [] or Enum.any?(d.rules, &inline_hook?/1),
+          approval_pending_reply: Keyword.has_key?(d.config, :approval_pending_reply),
+          idle: Keyword.has_key?(d.config, :idle),
+          shutdown: explicit_shutdown or Keyword.get(d.config, :shutdown, 600_000) != 600_000
+        ],
+        present,
+        do: name
+  end
+
+  defp inline_hook?(%{handler: {:action, _, opts}}) when is_list(opts),
+    do: Keyword.get(opts, :hooks, []) != []
+
+  defp inline_hook?(_), do: false
 
   @spec compile_metadata(module()) :: map()
   defp compile_metadata(module) do

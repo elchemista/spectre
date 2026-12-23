@@ -1,4 +1,4 @@
-# Declarative Agent DSL in 0.5.2
+# Declarative Agent DSL in 0.5.3
 
 Use DSL for declarations and ordinary Elixir for behavior. The Stack declares
 installed capabilities, the Agent declares recognition, and the Server contains
@@ -163,11 +163,20 @@ is a prompt chosen by the application. It is not an implicit framework callback.
 The unmatched clause can inspect `ctx.routing.reason` and distinguish ambiguity,
 no match and recognition failure.
 
-The Server has no policy DSL requirement. Implement pending policy in
-`handle_pending/3` and continuations in `handle_result/3`; use native OTP callbacks
-for actor messages and timers. Installed tool helpers are generated from Stack
+Server agents reject legacy `protect`, `policy`, `before_action` and `after_action`
+declarations. Configure `gam: [operations: %{wipe: [confirm: true]}]` to require
+consent and implement `handle_action/2` for application authorization. Use
+`handle_result/3` to react to outcomes. Replace `approval_pending_reply` with
+`handle_pending/3` and use OTP timers for `idle` and `shutdown`. Installed tool helpers are generated from Stack
 descriptors, not imported from satellite modules. See [AgentServer](AGENT_SERVER.md),
 [Stack tools](STACK_TOOLS.md) and [Pending lifecycle](PENDING_LIFECYCLE.md).
+
+The Agent declaration `history 50, summary: {MyApp.Chat, :compact}` keeps
+50 entries including the current input. A Server `history_limit:` overrides
+this window. At zero, the window and summary are disabled. The summarizer
+receives the previous summary or `nil` and the evicted entries. Return a
+bounded UTF-8 string promptly. The previous summary survives an exception
+or invalid result. Read the checkpointed summary from `ctx.chat_summary`.
 
 ## Migrating route bodies
 

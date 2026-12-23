@@ -42,6 +42,7 @@ defmodule Spectre.Server.Runtime.Workers do
       event_sequence: if(event, do: Map.get(event, :sequence)),
       routing: ActivityMounts.routing(state, event),
       history: state.history,
+      chat_summary: Map.get(state, :chat_summary),
       memory: if(event, do: Map.get(event, :memory)),
       current_flow: state.current_flow,
       current_scope: state.current_scope,
@@ -75,6 +76,16 @@ defmodule Spectre.Server.Runtime.Workers do
 
   def start(state, kind, tag, event, opts, function, extra \\ []) do
     owner = self()
+    started_at = Spectre.Server.Metrics.now()
+
+    Spectre.Server.Metrics.emit(
+      state,
+      [:worker, :start],
+      %{active: map_size(state.workers) + 1},
+      %{kind: kind}
+    )
+
+    budget_token = if map_size(Map.get(state, :inference_limits, %{})) > 0, do: make_ref()
     ref = make_ref()
 
     # Closures receive only execution inputs. Capturing the owner would copy
@@ -93,6 +104,7 @@ defmodule Spectre.Server.Runtime.Workers do
         :managed_owner,
         :assigns,
         :history,
+        :chat_summary,
         :current_flow,
         :current_scope,
         :active_command,
@@ -106,7 +118,10 @@ defmodule Spectre.Server.Runtime.Workers do
     {:ok, pid} =
       Task.Supervisor.start_child(
         Spectre.Server.TaskSupervisor,
-        fn -> send(owner, {Runtime, ref, :result, function.(snapshot)}) end
+        fn ->
+          if budget_token, do: Spectre.Server.InferenceBudget.bind(owner, budget_token)
+          send(owner, {Runtime, ref, :result, function.(snapshot)})
+        end
       )
 
     monitor = Process.monitor(pid)
@@ -121,6 +136,7 @@ defmodule Spectre.Server.Runtime.Workers do
       Map.merge(
         %{
           kind: kind,
+          started_at: started_at,
           tag: tag,
           event: event,
           pid: pid,
@@ -132,6 +148,7 @@ defmodule Spectre.Server.Runtime.Workers do
       )
 
     worker = Map.put(worker, :command_id, state.active_command)
+    worker = if budget_token, do: Map.put(worker, :budget_token, budget_token), else: worker
 
     worker =
       if state.activity,

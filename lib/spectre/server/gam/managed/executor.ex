@@ -83,13 +83,36 @@ defmodule Spectre.Server.GAM.Managed.Executor do
     case Content.act(opts[:payload_store], act, opts[:domain_ref]) do
       {:ok, act} ->
         case prepare_effect(act, opts) do
-          {:ok, effect, context} -> Effect.execute(effect, act.consequence["payload"], context)
-          {:error, reason} -> {:error, :definitive_no_effect, reason}
+          {:ok, effect, context} ->
+            execute_effect(effect, act, context, opts)
+
+          {:error, reason} ->
+            {:error, :definitive_no_effect, reason}
         end
 
       {:error, reason} ->
         {:error, :definitive_no_effect, reason}
     end
+  end
+
+  defp execute_effect(effect, act, context, opts) do
+    started = Spectre.Server.Metrics.now()
+    result = Effect.execute(effect, act.consequence["payload"], context)
+
+    outcome =
+      case result do
+        {:ok, _} -> :succeeded
+        {:error, status, _} -> status
+      end
+
+    Spectre.Telemetry.emit(
+      [:server, :effect, :stop],
+      %{duration_us: Spectre.Server.Metrics.elapsed(started)},
+      %{outcome: outcome},
+      opts
+    )
+
+    result
   end
 
   @spec prepare_effect(GAM.Act.t(), keyword()) :: {:ok, Effect.t(), map()} | {:error, term()}

@@ -1,10 +1,33 @@
-# Compatibility in Spectre 0.5.2
+# Compatibility in Spectre 0.5.3
 
 For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver). A Root checkpoint, a mounted continuation and canonical GAM history have separate recovery contracts.
 
+## Moving from 0.5.2
+
+Server-bound Agents now reject `protect`, `policy`, `before_action`,
+`after_action`, `idle`, `shutdown` and `approval_pending_reply`. These declarations
+had no Server enforcement. A late Server binding checks the same metadata on
+startup. Review [the DSL migration](DSL.md#migrating-route-bodies) before deploying.
+
+**Back up the entire Domain before the first write.** The local coordination
+store reads older `SPSS1` snapshots. The first successful mutation replaces
+one with an `SPSL1` log that older Spectre releases cannot read, even with
+`submission_hot_keys: :infinity`. Keep a single writer per path. The log syncs
+each changed key and replaces the file with a compact snapshot after 64
+appends or before exceeding twice the configured payload budget plus framing.
+Recovery discards a partial final append. This includes a plausible last record
+that reads as all zeros or has zero-filled trailing sectors after a power loss.
+Zeroing the same bytes after a successful write is indistinguishable and can
+also roll back the last record. Other checksum errors stop startup. Keep free
+space for both the log and the replacement file.
+
+Rollback requires restoring a coherent pre-upgrade backup and reconciling
+external work. This change applies to the local coordination file only.
+Canonical GAM history keeps its own storage format.
+
 ## Upgrading existing stores
 
-Existing Stack packages declaring `~> 0.5.0` accept 0.5.2. Keep the same
+Existing Stack packages declaring `~> 0.5.0` accept 0.5.3. Keep the same
 identity, operation configuration and storage when reopening a Domain.
 Test recovery on a copy before changing operation authority. Ordinary tasks
 require no new configuration.
