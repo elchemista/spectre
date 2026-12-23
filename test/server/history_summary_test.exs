@@ -10,6 +10,13 @@ defmodule Spectre.Server.HistorySummaryTest do
     end
   end
 
+  defmodule SummaryModel do
+    def complete(_, _) do
+      send(Probe, :summary_model_called)
+      {:ok, %{text: "folded", usage: %{total_tokens: 4, cost: 1}}}
+    end
+  end
+
   defmodule App do
     use Spectre.Server, prompt_root: "test/fixtures/canonical_prompts"
 
@@ -33,6 +40,28 @@ defmodule Spectre.Server.HistorySummaryTest do
 
       receive do
         {:summary, value} -> value
+        :call_model -> summarize(turns)
+      end
+    end
+
+    defp summarize([turn]) do
+      {:ok, plan} = Spectre.Prompt.Plan.compose(turn.user, [], [:agent])
+
+      ctx = %Spectre.Context{
+        agent: __MODULE__,
+        input: Spectre.Input.new(turn.user),
+        state: %Spectre.State{}
+      }
+
+      request = Spectre.Inference.Request.for_response(plan, ctx, model: SummaryModel)
+
+      case Spectre.Inference.complete(__MODULE__, request, ctx) do
+        {:ok, response} ->
+          response.text
+
+        {:error, reason} ->
+          send(Probe, {:summary_error, reason})
+          nil
       end
     end
 
@@ -76,6 +105,26 @@ defmodule Spectre.Server.HistorySummaryTest do
     send(worker, {:summary, "folded"})
     assert_receive {:turn, "two", "folded"}, 3_000
     assert history(pid) == ["two"]
+  end
+
+  test "Inference.complete/3 in the summarizer spends the Server budget and stops at the limit" do
+    pid = start(inference_budget: [max_tokens: 4])
+    first_turn(pid)
+
+    assert {:ok, _} = Server.input(pid, "two")
+    assert_receive {:fold, worker, nil, ["one"]}, 3_000
+    send(worker, :call_model)
+    assert_receive :summary_model_called, 3_000
+    assert_receive {:turn, "two", "folded"}, 3_000
+    assert %{total_tokens: 4, cost: 1} = Server.status(pid).inference_usage
+
+    assert {:ok, _} = Server.input(pid, "three")
+    assert_receive {:fold, next_worker, "folded", ["two"]}, 3_000
+    send(next_worker, :call_model)
+    assert_receive {:summary_error, {:inference_budget_exceeded, :tokens}}, 3_000
+    assert_receive {:turn, "three", "folded"}, 3_000
+    refute_received :summary_model_called
+    assert %{total_tokens: 4, cost: 1} = Server.status(pid).inference_usage
   end
 
   test "a summarizer timeout keeps the previous summary and continues the turn" do
