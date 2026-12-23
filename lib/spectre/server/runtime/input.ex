@@ -118,46 +118,70 @@ defmodule Spectre.Server.Runtime.Input do
   defp begin_input(state, %{target_activity: _} = event), do: prepared_input(state, event)
 
   defp begin_input(state, event) do
-    entries = state.history ++ [%{id: event.id, user: event.input.text, assistant: ""}]
-    limit = Keyword.get(state.opts, :history_limit, 50)
-    {evicted, history} = Enum.split(entries, max(length(entries) - limit, 0))
-    summary = summarize(state, evicted, limit)
+    history = state.history ++ [%{id: event.id, user: event.input.text, assistant: ""}]
     Spectre.Server.Metrics.emit(state, [:turn, :start], %{queued: :queue.len(state.queue)}, %{})
 
-    state =
-      Map.merge(state, %{
-        current: event,
-        history: history,
-        chat_summary: summary,
-        turn_started_at: Spectre.Server.Metrics.now()
-      })
-
-    if Map.has_key?(event, :activity_mount_dispatch),
-      do: prepared_input(state, event),
-      else: start_input_preparation(state, event)
+    state
+    |> Map.merge(%{
+      current: event,
+      history: history,
+      turn_started_at: Spectre.Server.Metrics.now()
+    })
+    |> start_input_preparation(event)
   end
 
-  defp summarize(state, [], _), do: Map.get(state, :chat_summary)
-  defp summarize(_state, _, 0), do: nil
+  # Entries over the limit stay in the checkpointed history until their fold
+  # finishes. A restart or cancellation can then fold them again.
+  defp evicted(state) do
+    limit = Keyword.get(state.opts, :history_limit, 50)
+    Enum.take(state.history, max(length(state.history) - limit, 0))
+  end
 
-  defp summarize(state, evicted, _) do
+  defp summarizer(state) do
+    if Keyword.get(state.opts, :history_limit, 50) > 0 and
+         function_exported?(state.agent, :__spectre_config__, 0),
+       do: state.agent.__spectre_config__()[:history_summary]
+  end
+
+  defp start_summary(state, event, evicted, summarizer) do
     current = Map.get(state, :chat_summary)
+    opts = [evicted: Enum.map(evicted, & &1.id)]
 
-    config =
-      if function_exported?(state.agent, :__spectre_config__, 0),
-        do: state.agent.__spectre_config__(),
-        else: []
+    Workers.start(state, :summarize, nil, event, opts, fn _state ->
+      summarize(summarizer, current, evicted)
+    end)
+  end
 
+  defp summarize(summarizer, current, evicted) do
     result =
-      case config[:history_summary] do
-        {m, f} -> apply(m, f, [current, evicted])
+      case summarizer do
+        {module, function} -> apply(module, function, [current, evicted])
         fun when is_function(fun, 2) -> fun.(current, evicted)
-        _ -> current
       end
 
-    if is_binary(result) and String.valid?(result), do: result, else: current
+    if is_binary(result) and String.valid?(result),
+      do: {:ok, result},
+      else: {:error, :invalid_chat_summary}
   catch
-    _, _ -> Map.get(state, :chat_summary)
+    _, _ -> {:error, :chat_summary_failed}
+  end
+
+  @doc false
+  def summarized(state, %{event: event, opts: opts}, result) do
+    evicted = Keyword.fetch!(opts, :evicted)
+
+    summary =
+      case result do
+        {:ok, summary} -> summary
+        _ -> Map.get(state, :chat_summary)
+      end
+
+    state
+    |> Map.merge(%{
+      history: Enum.reject(state.history, &(&1.id in evicted)),
+      chat_summary: summary
+    })
+    |> prepare_input(event)
   end
 
   def prepared_input(state, %{activity_mount_dispatch: key} = event) do
@@ -369,13 +393,31 @@ defmodule Spectre.Server.Runtime.Input do
     Workers.cancel_timer(worker.timer)
   end
 
-  def start_input_preparation(state, %{activity_mount_dispatch: _} = event),
-    do: prepared_input(state, event)
-
   def start_input_preparation(state, %{target_activity: _} = event),
     do: prepared_input(state, event)
 
   def start_input_preparation(state, event) do
+    case {evicted(state), summarizer(state)} do
+      {[], _} ->
+        prepare_input(state, event)
+
+      {evicted, nil} ->
+        state = %{state | history: Enum.drop(state.history, length(evicted))}
+
+        state =
+          if state.history == [], do: Map.put(state, :chat_summary, nil), else: state
+
+        prepare_input(state, event)
+
+      {evicted, summarizer} ->
+        start_summary(state, event, evicted, summarizer)
+    end
+  end
+
+  defp prepare_input(state, %{activity_mount_dispatch: _} = event),
+    do: prepared_input(state, event)
+
+  defp prepare_input(state, event) do
     Workers.start(state, :prepare_input, nil, event, [], fn state ->
       prepare_input_result(state, event)
     end)

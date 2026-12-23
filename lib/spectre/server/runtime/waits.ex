@@ -27,7 +27,9 @@ defmodule Spectre.Server.Runtime.Waits do
     state
   end
 
-  def publish_input_wait(state, _pending), do: state
+  # Its timer worker keeps the command outstanding. Save the original deadline
+  # now, since other work may delay the next checkpoint.
+  def publish_input_wait(state, _pending), do: Checkpoint.save(state)
 
   def suspend(state, id) do
     pending = Map.fetch!(state.pending, id)
