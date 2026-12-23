@@ -15,8 +15,11 @@ one with an `SPSL1` log that older Spectre releases cannot read, even with
 `submission_hot_keys: :infinity`. Keep a single writer per path. The log syncs
 each changed key and replaces the file with a compact snapshot after 64
 appends or before exceeding twice the configured payload budget plus framing.
-An incomplete last append is discarded on recovery. A corrupt complete record
-stops startup. Keep free space for both the log and the replacement file.
+Recovery discards a partial final append. This includes a plausible last record
+that reads as all zeros or has zero-filled trailing sectors after a power loss.
+Zeroing the same bytes after a successful write is indistinguishable and can
+also roll back the last record. Other checksum errors stop startup. Keep free
+space for both the log and the replacement file.
 
 Rollback requires restoring a coherent pre-upgrade backup and reconciling
 external work. This change applies to the local coordination file only.

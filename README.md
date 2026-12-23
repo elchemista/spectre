@@ -84,6 +84,10 @@ Run `mix deps.get` and commit `mix.lock`. Spectre installs ExGAM `~> 0.1.2`
 automatically. [Installation](docs/INSTALLATION.md#upgrading-gam-to-exgam)
 explains how to update an application that still locks ExGAM 0.1.1.
 
+**Upgrading an existing store? Back up the whole Domain first.** After its first
+write, 0.5.3 stores local coordination data in a format that 0.5.2 cannot read.
+[Backup and rollback](docs/COMPATIBILITY.md#moving-from-052).
+
 **Upgrading from 0.5.0?** Existing tasks need no new settings. Review
 [checkpoint compatibility](docs/COMPATIBILITY.md#upgrading-existing-stores)
 before deploying to a persistent store.

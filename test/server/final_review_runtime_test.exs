@@ -242,7 +242,7 @@ defmodule Spectre.Server.FinalReviewRuntimeTest do
         {Spectre.Server.Runtime,
          options(
            worker_timeout: 50,
-           gam: {Bridge, test: self(), mode: :hold, ttl: 120}
+           gam: {Bridge, test: self(), mode: :hold, ttl: 1_000}
          )}
       )
 

@@ -436,8 +436,8 @@ defmodule Spectre.Server.Runtime do
     {:reply, %{agent: state.agent, ref: ref, consumer?: caller == state.consumer}, state}
   end
 
-  def handle_call({Spectre.Server.InferenceBudget, ref, op}, {pid, _}, state) do
-    Spectre.Server.InferenceBudget.handle(state, ref, pid, op)
+  def handle_call({Spectre.Server.InferenceBudget, token, op}, {pid, _}, state) do
+    Spectre.Server.InferenceBudget.handle(state, token, pid, op)
   end
 
   def handle_call({__MODULE__, :status}, _from, state) do

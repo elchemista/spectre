@@ -2,6 +2,7 @@ defmodule Spectre.Server.InferenceAccountingTest do
   use ExUnit.Case, async: false
   alias Spectre.Inference.ProviderEvent
   alias Spectre.Server
+  alias Spectre.Server.InferenceBudget
   alias __MODULE__, as: Probe
 
   defmodule Model do
@@ -108,6 +109,36 @@ defmodule Spectre.Server.InferenceAccountingTest do
     end
   end
 
+  defmodule Classifier do
+    def complete(_, _) do
+      send(Probe, :classifier_called)
+      nested = Spectre.Server.InferenceBudget.run(fn -> {:error, :nested_call_started} end)
+      send(Probe, {:nested, nested})
+      {:ok, %{text: "PRICE", usage: %{input_tokens: 60, output_tokens: 10, cost: 1}}}
+    end
+  end
+
+  defmodule RoutedApp do
+    use Spectre.Server
+
+    def handle_flow(key, _, ctx) do
+      send(Probe, {:routed, key})
+      respond(ctx, "handled")
+    end
+  end
+
+  defmodule RoutedAgent do
+    use Spectre.Agent, server: RoutedApp, telemetry_handler: {Probe, :observe_agent}
+    model(Classifier)
+    router(via: [:regex, :llm_classifier], semantic_cache?: false)
+
+    flow :shop do
+      on(:PRICE, regex: ~r/^price$/)
+      on(:OTHER, regex: ~r/^other$/)
+    end
+  end
+
+  def observe_agent(event, _, _), do: send(Probe, {:agent_event, event})
   def observe(event, measurements, metadata), do: send(Probe, {event, measurements, metadata})
 
   setup do
@@ -123,7 +154,8 @@ defmodule Spectre.Server.InferenceAccountingTest do
           consumer: self(),
           identity: %{subject: "fixture"},
           telemetry_handler: {Probe, :observe}
-        ] ++ opts
+        ]
+        |> Keyword.merge(opts)
       )
 
     on_exit(fn -> Spectre.Test.Processes.stop(pid) end)
@@ -197,6 +229,72 @@ defmodule Spectre.Server.InferenceAccountingTest do
     assert {:error, {:inference_budget_exceeded, :cost}} = request(restored, "sync")
     assert_receive {:summary, "stream handled"}
     refute_received :model_called
+  end
+
+  test "routing keeps the Agent's telemetry handler when the Server supplies none" do
+    pid = start_supervised!({Server, agent: RoutedAgent, consumer: self()})
+    assert {:ok, _} = Server.input(pid, "how much is it")
+    assert_receive {:routed, {:shop, :PRICE}}, 3000
+    assert_received {:agent_event, [:spectre, :inference, :stop]}
+  end
+
+  test "model routing spends the same budget and reports to the Server's handler" do
+    pid = start(agent: RoutedAgent, inference_budget: [max_tokens: 70])
+    assert {:ok, _} = Server.input(pid, "how much is it")
+    assert_receive {:routed, {:shop, :PRICE}}, 3000
+    assert_receive {Server, ^pid, {:response, _, "handled", _}}, 3000
+    assert_received :classifier_called
+    assert_received {:nested, {:error, :inference_budget_busy}}
+
+    assert_receive {[:spectre, :inference, :stop],
+                    %{input_tokens: 60, output_tokens: 10, cost: 1}, %{purpose: _}}
+
+    refute_received {:agent_event, [:spectre, :inference, :stop]}
+    assert %{total_tokens: 70, cost: 1, unavailable: false} = Server.status(pid).inference_usage
+
+    assert {:ok, _} = Server.input(pid, "how much is it now")
+    assert_receive {Server, ^pid, {:response, _, "handled", _}}, 3000
+    refute_received :classifier_called
+    assert %{total_tokens: 70} = Server.status(pid).inference_usage
+
+    # Local rules need no inference and keep working at the limit.
+    assert {:ok, _} = Server.input(pid, "other")
+    assert_receive {:routed, {:shop, :OTHER}}, 3000
+    refute_received :classifier_called
+  end
+
+  test "only the meter owner can release it and a dead provider permits a retry" do
+    token = make_ref()
+    {provider, monitor} = spawn_monitor(fn -> Process.sleep(:infinity) end)
+
+    state = %{
+      workers: %{make_ref() => %{budget_token: token}},
+      inference_usage: InferenceBudget.empty(),
+      inference_limits: %{max_tokens: 4}
+    }
+
+    assert {:reply, :ok, state} = InferenceBudget.handle(state, token, provider, :begin)
+
+    assert {:reply, :ok, state} =
+             InferenceBudget.handle(state, token, provider, {:progress, %{total_tokens: 2}, nil})
+
+    assert {:reply, {:error, :invalid_inference_meter}, ^state} =
+             InferenceBudget.handle(state, token, self(), :release)
+
+    Process.exit(provider, :kill)
+    assert_receive {:DOWN, ^monitor, :process, ^provider, :killed}, 2_000
+
+    assert {:reply, :ok, state} = InferenceBudget.handle(state, token, self(), :begin)
+
+    assert {:reply, :ok, state} =
+             InferenceBudget.handle(
+               state,
+               token,
+               self(),
+               {:finish, %{total_tokens: 2}, :provider}
+             )
+
+    assert state.inference_usage.total_tokens == 4
   end
 
   test "activity budget is isolated from root and uses the same telemetry handler" do

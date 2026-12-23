@@ -260,17 +260,18 @@ defmodule Spectre.Server.Runtime.Input do
 
   def route(state, %{pre_route_done: true} = event) do
     Workers.start(state, :route, nil, event, [], fn state ->
-      opts = [
-        assigns: state.assigns,
-        runtime_scope: Keyword.get(state.opts, :runtime_scope),
-        current_flow: state.current_flow,
-        current_scope: state.current_scope,
-        state_data: %{
-          chat_history: Enum.reject(state.history, &(&1.id == event.id)),
-          chat_summary: state[:chat_summary]
-        },
-        stack_runtime: Keyword.get(state.opts, :stack_runtime)
-      ]
+      opts =
+        [
+          assigns: state.assigns,
+          runtime_scope: Keyword.get(state.opts, :runtime_scope),
+          current_flow: state.current_flow,
+          current_scope: state.current_scope,
+          state_data: %{
+            chat_history: Enum.reject(state.history, &(&1.id == event.id)),
+            chat_summary: state[:chat_summary]
+          },
+          stack_runtime: Keyword.get(state.opts, :stack_runtime)
+        ] ++ Keyword.take(state.opts, [:telemetry_handler])
 
       case Map.get(state.services, :router) do
         nil -> Spectre.Server.Router.route(state.agent, event.input, opts)

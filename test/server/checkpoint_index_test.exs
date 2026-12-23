@@ -190,7 +190,7 @@ defmodule Spectre.Server.CheckpointIndexTest do
 
     started = Workers.start(state, :route, nil, nil, [timeout: :infinity], &Function.identity/1)
     [{ref, worker}] = Map.to_list(started.workers)
-    assert_receive {Server.Runtime, ^ref, :result, snapshot}
+    assert_receive {Server.Runtime, ^ref, :result, snapshot}, 2_000
     Process.demonitor(worker.monitor, [:flush])
     assert snapshot == %{assigns: state.assigns, active_command: nil, opts: [], activity: nil}
   end

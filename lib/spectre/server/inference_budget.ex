@@ -3,9 +3,20 @@ defmodule Spectre.Server.InferenceBudget do
 
   alias Spectre.Inference.Usage
 
-  # Only the owning Runtime mutates counters. The worker reference never enters
-  # adapter options, an outbox command or a checkpoint.
+  # Provider processes get a separate token, never the worker result reference.
+  # Only the owning Runtime mutates counters.
   def bind(owner, ref), do: Process.put(__MODULE__, {owner, ref})
+
+  # Provider boundaries run callbacks in a separate process. They carry the
+  # binding along so nested inference stays on the original worker's account.
+  def binding, do: Process.get(__MODULE__)
+
+  def inherit(nil), do: :ok
+
+  def inherit({owner, ref}) do
+    bind(owner, ref)
+    :ok
+  end
 
   def limits(opts) do
     limits = Keyword.get(opts, :inference_budget, [])
@@ -40,7 +51,13 @@ defmodule Spectre.Server.InferenceBudget do
 
   defp run_metered(binding, fun) do
     with :ok <- call(binding, :begin) do
-      finish(binding, fun.())
+      try do
+        finish(binding, fun.())
+      catch
+        kind, reason ->
+          call(binding, :release)
+          :erlang.raise(kind, reason, __STACKTRACE__)
+      end
     end
   end
 
@@ -71,40 +88,53 @@ defmodule Spectre.Server.InferenceBudget do
   defp call({owner, ref}, operation),
     do: GenServer.call(owner, {__MODULE__, ref, operation}, :infinity)
 
-  def handle(state, ref, pid, operation) do
-    case Map.get(state.workers, ref) do
-      %{pid: ^pid} = worker -> apply_operation(state, ref, worker, operation)
-      _ -> {:reply, {:error, :stale_inference_worker}, state}
+  # A provider may start a call for its worker, but only that caller can
+  # report progress or release the meter. Completed workers lose their token.
+  def handle(state, token, pid, operation) when is_reference(token) do
+    case Enum.find(state.workers, fn {_, w} -> w[:budget_token] == token end) do
+      nil -> {:reply, {:error, :stale_inference_worker}, state}
+      {ref, worker} -> apply_operation(state, ref, worker, pid, operation)
     end
   end
 
-  defp apply_operation(state, ref, worker, :begin) do
-    # Do not let two simultaneous requests spend the same remaining allowance.
-    busy = Enum.any?(state.workers, fn {_, w} -> Map.has_key?(w, :meter) end)
+  def handle(state, _, _, _), do: {:reply, {:error, :stale_inference_worker}, state}
+
+  defp apply_operation(state, ref, worker, pid, :begin) do
+    # A timeout can kill a provider before it releases the meter. A retry
+    # may replace that dead caller, never an inference still in progress.
+    busy =
+      Enum.any?(state.workers, fn
+        {_, %{meter: {caller, _}}} -> Process.alive?(caller)
+        _ -> false
+      end)
 
     case check(state, :admission) do
+      :ok when busy ->
+        {:reply, {:error, :inference_budget_busy}, state}
+
       :ok ->
-        if busy do
-          {:reply, {:error, :inference_budget_busy}, state}
-        else
-          {:reply, :ok, put_in(state.workers[ref], Map.put(worker, :meter, %Usage{}))}
-        end
+        {:reply, :ok, put_in(state.workers[ref], Map.put(worker, :meter, {pid, %Usage{}}))}
 
       error ->
         {:reply, error, state}
     end
   end
 
-  defp apply_operation(state, ref, worker, :release),
+  defp apply_operation(state, ref, %{meter: {pid, _}} = worker, pid, op),
+    do: update_meter(state, ref, worker, op)
+
+  defp apply_operation(state, _, _, _, _), do: {:reply, {:error, :invalid_inference_meter}, state}
+
+  defp update_meter(state, ref, worker, :release),
     do: {:reply, :ok, put_in(state.workers[ref], Map.delete(worker, :meter))}
 
-  defp apply_operation(state, _, _, {:capabilities, cost?}) do
+  defp update_meter(state, _, _, {:capabilities, cost?}) do
     if not cost? and Map.has_key?(state.inference_limits, :max_cost),
       do: {:reply, {:error, :cost_usage_required}, state},
       else: {:reply, :ok, state}
   end
 
-  defp apply_operation(state, ref, %{meter: previous} = worker, {kind, counters, quality})
+  defp update_meter(state, ref, %{meter: {pid, previous}} = worker, {kind, counters, quality})
        when kind in [:progress, :finish] do
     usage = Usage.merge(previous, counters)
     totals = state.inference_usage
@@ -121,13 +151,15 @@ defmodule Spectre.Server.InferenceBudget do
         unavailable: totals.unavailable or missing
     }
 
-    worker = if kind == :finish, do: Map.delete(worker, :meter), else: %{worker | meter: usage}
+    worker =
+      if kind == :finish, do: Map.delete(worker, :meter), else: %{worker | meter: {pid, usage}}
+
     state = put_in(state.workers[ref], worker)
     state = %{state | inference_usage: totals}
     {:reply, check(state, :consumption), state}
   end
 
-  defp apply_operation(state, _, _, _), do: {:reply, {:error, :invalid_inference_meter}, state}
+  defp update_meter(state, _, _, _), do: {:reply, {:error, :invalid_inference_meter}, state}
 
   defp tokens(u), do: max(u.total_tokens, u.input_tokens + u.output_tokens)
 

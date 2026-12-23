@@ -12,7 +12,8 @@ constraint and opening existing stores.
   Move policy to managed GAM and Server callbacks. Doctor flags legacy metadata.
 - Honor Agent history limits and rolling summaries. Preserve cumulative stream
   usage, report inference latency and measure Server work. Add opt-in token
-  and cost budgets per conversation and Activity.
+  and cost budgets per conversation and Activity. Model routing counts toward
+  the budget.
 - Reduce redundant checkpoint writes and compact the local coordination log.
   **Back up the Domain before upgrading.** Older versions cannot read the
   new disk log after the first write. See [compatibility](docs/COMPATIBILITY.md).

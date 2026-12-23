@@ -6,8 +6,10 @@ defmodule Spectre.Server.Store.Disk do
   mutations append one synced record. Compaction replaces the file atomically
   after 64 records or before the log exceeds twice the snapshot budget plus
   framing. Older SPSS1 snapshots upgrade on the first successful write.
-  A partial append is truncated to the last complete frame on reopen. A bad
-  checksum, invalid sequence or malformed complete frame fails startup.
+  A partial append is truncated to the last complete frame on reopen. This
+  includes a plausible final frame with zero-filled trailing sectors. This
+  pattern cannot distinguish an interrupted write from later zeroing of the
+  same bytes. Other checksum errors and invalid sequences stop startup.
 
   Values are portable data. CAS revisions never repeat after deletion or
   restart. Keep one owner per file on a local filesystem. A failed durability
@@ -23,6 +25,8 @@ defmodule Spectre.Server.Store.Disk do
   @magic "SPSL1"
   @frame_header 44
   @max_updates 64
+  @sector 512
+  @min_zero_run 16
   @default_max_bytes 16 * 1_024 * 1_024
 
   @spec child_spec(keyword()) :: Supervisor.child_spec()
@@ -214,8 +218,10 @@ defmodule Spectre.Server.Store.Disk do
 
   defp frame(bytes) do
     size = byte_size(bytes)
-    [<<"SPF1", size::32, Bitwise.bnot(size)::32>>, :crypto.hash(:sha256, bytes), bytes]
+    [frame_prefix(size), :crypto.hash(:sha256, bytes), bytes]
   end
+
+  defp frame_prefix(size), do: <<"SPF1", size::32, Bitwise.bnot(size)::32>>
 
   defp sync_record(io, record) do
     with :ok <- :file.write(io, record), do: :file.sync(io)
@@ -304,7 +310,17 @@ defmodule Spectre.Server.Store.Disk do
     end
   end
 
-  defp next_frame(<<"SPF1", rest::binary>>, _) when byte_size(rest) < 8, do: :partial
+  defp next_frame(<<"SPF1", size::32, rest::binary>> = tail, max) when byte_size(rest) < 4 do
+    if size > 0 and size <= max and String.starts_with?(frame_prefix(size), tail),
+      do: :partial,
+      else: :invalid
+  end
+
+  defp next_frame(<<"SPF1", rest::binary>>, max) when byte_size(rest) < 4 do
+    minimum = :binary.decode_unsigned(rest) * Integer.pow(256, 4 - byte_size(rest))
+    if minimum <= max, do: :partial, else: :invalid
+  end
+
   defp next_frame(tail, _) when tail in ["S", "SP", "SPF"], do: :partial
   defp next_frame(_, _), do: :invalid
 
@@ -332,12 +348,51 @@ defmodule Spectre.Server.Store.Disk do
       :partial ->
         {:ok, entries, seq, offset, count}
 
+      reason when reason in [false, :invalid] ->
+        if torn_tail?(frames, offset, max, seq + 1),
+          do: {:ok, entries, seq, offset, count},
+          else: :invalid
+
       _ ->
         :invalid
     end
   end
 
   defp replay(_, _, _, _, _, _), do: :invalid
+
+  # The file length may reach disk before the data. Infer the final frame's
+  # length from EOF and require every surviving prefix byte to agree with it.
+  defp torn_tail?(frames, offset, max, sequence) do
+    size = byte_size(frames)
+    payload = size - @frame_header
+    boundary = @sector - rem(offset, @sector)
+
+    if payload > overhead(sequence) and payload <= max do
+      prefix = frame_prefix(payload)
+      last = div(offset + size - @min_zero_run, @sector) * @sector - offset
+
+      cond do
+        # A partial first sector may have lost the entire append.
+        :binary.first(frames) == 0 ->
+          zeros?(frames, 0)
+
+        # A sector boundary can split even the length or its complement.
+        boundary < byte_size(prefix) and zeros?(frames, boundary) ->
+          binary_part(frames, 0, boundary) == binary_part(prefix, 0, boundary)
+
+        # A few zeros at the end can be legitimate sequence bytes.
+        true ->
+          last >= boundary and String.starts_with?(frames, prefix) and zeros?(frames, last)
+      end
+    else
+      false
+    end
+  end
+
+  defp zeros?(bytes, from) do
+    length = byte_size(bytes) - from
+    binary_part(bytes, from, length) == :binary.copy(<<0>>, length)
+  end
 
   defp valid_delta?(nil, key, entries, _), do: Map.has_key?(entries, key)
   defp valid_delta?(%{revision: seq, value: _} = entry, _, _, seq), do: map_size(entry) == 2

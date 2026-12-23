@@ -85,7 +85,7 @@ defmodule Spectre.Server.Runtime.Workers do
       %{kind: kind}
     )
 
-    metered = map_size(Map.get(state, :inference_limits, %{})) > 0
+    budget_token = if map_size(Map.get(state, :inference_limits, %{})) > 0, do: make_ref()
     ref = make_ref()
 
     # Closures receive only execution inputs. Capturing the owner would copy
@@ -119,7 +119,7 @@ defmodule Spectre.Server.Runtime.Workers do
       Task.Supervisor.start_child(
         Spectre.Server.TaskSupervisor,
         fn ->
-          if metered, do: Spectre.Server.InferenceBudget.bind(owner, ref)
+          if budget_token, do: Spectre.Server.InferenceBudget.bind(owner, budget_token)
           send(owner, {Runtime, ref, :result, function.(snapshot)})
         end
       )
@@ -148,6 +148,7 @@ defmodule Spectre.Server.Runtime.Workers do
       )
 
     worker = Map.put(worker, :command_id, state.active_command)
+    worker = if budget_token, do: Map.put(worker, :budget_token, budget_token), else: worker
 
     worker =
       if state.activity,
