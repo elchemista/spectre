@@ -63,13 +63,35 @@ defmodule Spectre.Server.Runtime.Bootstrap do
   def initial_state(opts) do
     agent = Keyword.fetch!(opts, :agent)
     Code.ensure_loaded!(agent)
+
+    if function_exported?(agent, :__spectre_definition__, 0) do
+      Spectre.Agent.Compiler.validate_server!(agent.__spectre_definition__())
+    end
+
     server = Keyword.get(opts, :server) || server_binding(agent)
     Code.ensure_loaded!(server)
     opts = Keyword.merge(server_options(server), opts)
+
+    opts = history_options(agent, opts)
     Spectre.Server.Contracts.validate_configuration!(server)
     Spectre.Server.PermissionDiagnostics.validate_options!(agent, opts)
     {attachment, opts} = Keyword.pop(opts, :managed_attachment)
     {activity, opts} = Keyword.pop(opts, :activity)
+
+    opts =
+      if activity || opts[:activity_mount] do
+        Keyword.put(
+          opts,
+          :inference_budget,
+          Keyword.get(opts, :activity_inference_budget, opts[:inference_budget] || [])
+        )
+      else
+        opts
+      end
+
+    Spectre.Server.InferenceBudget.limits(
+      inference_budget: Keyword.get(opts, :activity_inference_budget, [])
+    )
 
     state =
       agent
@@ -80,6 +102,17 @@ defmodule Spectre.Server.Runtime.Bootstrap do
 
     validate_initial_state!(state)
     Map.put(state, :tool_bindings, Tool.bindings!(state))
+  end
+
+  defp history_options(agent, opts) do
+    config =
+      if function_exported?(agent, :__spectre_config__, 0),
+        do: agent.__spectre_config__(),
+        else: []
+
+    limit = Keyword.get(opts, :history_limit, Keyword.get(config, :history, 50)) || 0
+    unless is_integer(limit) and limit >= 0, do: raise(ArgumentError, "invalid history_limit")
+    Keyword.put(opts, :history_limit, limit)
   end
 
   @spec setup_managed_gam(map(), Managed.attachment() | nil) :: map()
@@ -211,6 +244,9 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       control: make_ref(),
       sequence: 0,
       history: [],
+      chat_summary: nil,
+      inference_usage: Spectre.Server.InferenceBudget.empty(),
+      inference_limits: Spectre.Server.InferenceBudget.limits(opts),
       current_flow: nil,
       current_scope: nil,
       outbox: %{},

@@ -199,6 +199,32 @@ defmodule Spectre.Inference do
   @spec complete(module(), Request.t(), Spectre.Context.t()) ::
           {:ok, Response.t()} | {:error, term()}
   def complete(agent, %Request{} = request, %Spectre.Context{} = ctx) when is_atom(agent) do
+    Spectre.Server.InferenceBudget.run(fn -> complete_request(agent, request, ctx) end)
+  end
+
+  @doc false
+  def stream(prepared, request, opts, transport) do
+    selection = prepared.selection
+    emit_selection(selection, request, opts)
+    started = System.monotonic_time()
+
+    case Spectre.Server.InferenceBudget.run(transport) do
+      {:ok, response} ->
+        response = normalize_response(response, selection, elapsed_ms(started))
+        emit_stop(response, request, opts, :ok)
+        {:ok, response}
+
+      {:error, reason} = error ->
+        emit_failure(selection, request, opts, reason)
+        error
+    end
+  catch
+    kind, reason ->
+      emit_failure(prepared.selection, request, opts, :stream_interrupted)
+      :erlang.raise(kind, reason, __STACKTRACE__)
+  end
+
+  defp complete_request(agent, request, ctx) do
     with :ok <- validate_request(request) do
       {selector, selector_opts} = selector(agent)
       profiles = Keyword.get(selector_opts, :profiles, [])
@@ -423,8 +449,8 @@ defmodule Spectre.Inference do
 
   defp normalize_response(reply, selection, latency_ms) when is_map(reply) do
     reply
-    |> Map.put_new(:selection, selection)
-    |> Map.put_new(:latency_ms, latency_ms)
+    |> Map.put(:selection, reply[:selection] || selection)
+    |> Map.put(:latency_ms, reply[:latency_ms] || latency_ms)
     |> Response.new()
   end
 
@@ -714,10 +740,19 @@ defmodule Spectre.Inference do
   defp emit_stop(response, request, opts, outcome) do
     Spectre.Telemetry.emit(
       [:inference, :stop],
-      %{latency_ms: response.latency_ms || 0},
+      usage_measurements(response),
       safe_selection_metadata(response.selection, request, outcome),
       opts
     )
+  end
+
+  defp usage_measurements(response) do
+    usage = Spectre.Inference.Usage.new(response.usage)
+
+    for key <- [:input_tokens, :output_tokens, :total_tokens, :cost],
+        Map.has_key?(response.usage, key) or Map.has_key?(response.usage, Atom.to_string(key)),
+        into: %{latency_ms: response.latency_ms || 0},
+        do: {key, Map.fetch!(usage, key)}
   end
 
   @spec emit_failure(Selection.t(), Request.t(), keyword(), term()) :: :ok

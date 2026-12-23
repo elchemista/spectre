@@ -700,6 +700,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
       mind: Mind,
       executors: [
         {Executor,
+         telemetry_handler: get_in(opts, [:options, :telemetry_handler]),
          managed: owner,
          payload_store: opts[:payload_store],
          domain_ref: host.refs.domain,

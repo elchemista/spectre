@@ -137,6 +137,7 @@ defmodule Spectre.Server.Checkpoint do
          {:ok, saved} <- decode_snapshot(binary),
          {:ok, projection} <- migrate_if_needed(saved, state),
          :ok <- validate(projection, state),
+         :ok <- validate_summary(projection[:chat_summary]),
          :ok <- Spectre.Server.Contracts.validate_assigns(state.server, projection.assigns),
          projection = restore_projection(state.agent, projection),
          :ok <- Spectre.Server.Contracts.validate_retained(state.server, projection) do
@@ -183,6 +184,11 @@ defmodule Spectre.Server.Checkpoint do
         queue: :queue.from_list(projection.queue)
     }
     |> Map.merge(%{
+      inference_usage:
+        Spectre.Server.InferenceBudget.validate!(
+          Map.get(projection, :inference_usage, Spectre.Server.InferenceBudget.empty())
+        ),
+      chat_summary: Map.get(projection, :chat_summary),
       dead_letters: Map.get(projection, :dead_letters, %{}),
       operations: Map.get(projection, :operations, %{}),
       external_submissions: Map.get(projection, :external_submissions, %{}),
@@ -246,6 +252,7 @@ defmodule Spectre.Server.Checkpoint do
 
       configuration ->
         {module, store, key} = storage(configuration)
+        started = Spectre.Server.Metrics.now()
         projection = projection(state)
 
         with {:ok, bytes, cache} <-
@@ -255,12 +262,32 @@ defmodule Spectre.Server.Checkpoint do
                  @indexed_fields,
                  Map.get(state, :seen_index_cache)
                ),
+             size = byte_size(bytes),
              {:ok, bytes} <- protect_payload(bytes, opts, key, state.checkpoint_revision),
              {:ok, revision} <- commit(module, store, key, state.checkpoint_revision, bytes) do
+          Spectre.Server.Metrics.emit(
+            state,
+            [:checkpoint, :stop],
+            %{
+              duration_us: Spectre.Server.Metrics.elapsed(started),
+              bytes: size,
+              stored_bytes: byte_size(bytes)
+            },
+            %{outcome: :ok}
+          )
+
           Spectre.Server.Diagnostics.changed(state, revision)
           Map.put(%{state | checkpoint_revision: revision}, :seen_index_cache, cache)
         else
-          {:error, reason} -> checkpoint_failure(state, reason)
+          {:error, reason} ->
+            Spectre.Server.Metrics.emit(
+              state,
+              [:checkpoint, :stop],
+              %{duration_us: Spectre.Server.Metrics.elapsed(started)},
+              %{outcome: :error}
+            )
+
+            checkpoint_failure(state, reason)
         end
     end
   end
@@ -467,7 +494,20 @@ defmodule Spectre.Server.Checkpoint do
       current: project_event(state.current),
       queue: Enum.map(:queue.to_list(state.queue), &project_event/1)
     }
+    |> optional(:chat_summary, Map.get(state, :chat_summary), nil)
+    |> optional(
+      :inference_usage,
+      Map.get(state, :inference_usage, Spectre.Server.InferenceBudget.empty()),
+      Spectre.Server.InferenceBudget.empty()
+    )
   end
+
+  defp optional(map, _, default, default), do: map
+  defp optional(map, key, value, _), do: Map.put(map, key, value)
+
+  defp validate_summary(nil), do: :ok
+  defp validate_summary(value) when is_binary(value), do: :ok
+  defp validate_summary(_), do: {:error, :invalid_chat_summary}
 
   defp storage({store, key}), do: {Disk, store, key}
   defp storage({module, store, key}) when is_atom(module), do: {module, store, key}

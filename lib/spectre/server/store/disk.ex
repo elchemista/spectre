@@ -1,23 +1,17 @@
 defmodule Spectre.Server.Store.Disk do
   @moduledoc """
-  Single-owner, versioned local snapshot store for Server coordination.
+  Single-owner, versioned coordination log.
 
-  Each mutation persists a checksummed canonical snapshot, syncs its temporary
-  file, atomically renames it, and syncs the containing directory before reply.
-  A failed durability barrier stops the owner: callers must reopen and inspect
-  the recovered state instead of assuming the write was absent.
+  The first write installs a checksummed snapshot by atomic rename. Subsequent
+  mutations append one synced record. Compaction replaces the file atomically
+  after 64 records or before the log exceeds twice the snapshot budget plus
+  framing. Older SPSS1 snapshots upgrade on the first successful write.
+  A partial append is truncated to the last complete frame on reopen. A bad
+  checksum, invalid sequence or malformed complete frame fails startup.
 
-  Values must be portable data, without structs, processes, references or
-  functions. A checkpoint adapter must explicitly encode its application state.
-  Store an inbox and checkpoint together in one value to acquire them atomically.
-  CAS revisions avoid lost updates between checkpoint writers. This is a local
-  filesystem adapter, not a distributed transaction or a multi-host file lock.
-  Revisions never repeat after deletion, including across restart. Capacity
-  failures return `:store_capacity_exceeded` without acquiring a partial write.
-
-  A mutation rewrites this bounded snapshot. Prefer one store per conversation
-  or small coordination group; high-volume shared installations should provide
-  an append-log or transactional `Spectre.Server.Store` implementation.
+  Values are portable data. CAS revisions never repeat after deletion or
+  restart. Keep one owner per file on a local filesystem. A failed durability
+  barrier stops the owner. Reopen and inspect the recovered state before retrying.
   """
   use GenServer
   @behaviour Spectre.Server.Store
@@ -26,7 +20,9 @@ defmodule Spectre.Server.Store.Disk do
   alias ExGAM.Ledger.Store.Disk.FileIO
   alias Spectre.Server.Store.Page
 
-  @magic "SPSS1"
+  @magic "SPSL1"
+  @frame_header 44
+  @max_updates 64
   @default_max_bytes 16 * 1_024 * 1_024
 
   @spec child_spec(keyword()) :: Supervisor.child_spec()
@@ -66,13 +62,19 @@ defmodule Spectre.Server.Store.Disk do
          :ok <- FileIO.ensure_directory(Path.dirname(path)),
          {:ok, owner_key} <- owner_key(path),
          :yes <- :global.register_name(owner_key, self()),
-         {:ok, entries, sequence} <- read(path, max_bytes) do
+         {:ok, entries, sequence, log_size, count} <- read(path, max_bytes) do
+      sizes = Map.new(entries, fn {key, value} -> {key, entry_size(key, value)} end)
+
       {:ok,
        %{
          path: path,
          max_bytes: max_bytes,
          entries: entries,
          sequence: sequence,
+         sizes: sizes,
+         entries_size: Enum.sum(Map.values(sizes)),
+         log_size: log_size,
+         updates: count,
          index: Page.index(Map.keys(entries))
        }}
     else
@@ -124,7 +126,7 @@ defmodule Spectre.Server.Store.Disk do
   def handle_call({:delete, key, expected}, _from, state) do
     case Map.get(state.entries, key) do
       %{revision: ^expected} ->
-        persist(state, Map.delete(state.entries, key), :ok, Page.delete(state.index, key))
+        persist(state, key, nil, :ok, Page.delete(state.index, key))
 
       _ ->
         {:reply, {:error, :conflict}, state}
@@ -136,27 +138,103 @@ defmodule Spectre.Server.Store.Disk do
 
   defp commit(state, key, value, index) do
     revision = state.sequence + 1
-    entries = Map.put(state.entries, key, %{revision: revision, value: value})
-    persist(state, entries, {:ok, revision}, index)
+    persist(state, key, %{revision: revision, value: value}, {:ok, revision}, index)
   end
 
-  defp persist(state, entries, reply, index) do
+  defp snapshot(entries, sequence), do: %{version: 2, entries: entries, sequence: sequence}
+
+  # Canonical v1 maps have fixed-width counts. The size of an entry is
+  # independent of its position. Include the current sequence in the overhead.
+  defp overhead(sequence), do: byte_size(Value.encode!(snapshot(%{}, sequence)))
+
+  defp entry_size(key, entry),
+    do:
+      byte_size(Value.encode!(snapshot(%{key => entry}, 0), max_bytes: 0xFFFF_FFFF)) - overhead(0)
+
+  defp persist(state, key, entry, reply, index) do
     sequence = state.sequence + 1
+    delta = snapshot(%{key => entry}, sequence)
 
-    case Value.encode(%{version: 2, entries: entries, sequence: sequence},
-           max_bytes: state.max_bytes
-         ) do
-      {:ok, bytes} ->
-        case write(state.path, bytes) do
-          :ok -> {:reply, reply, %{state | entries: entries, sequence: sequence, index: index}}
-          {:error, reason} -> {:stop, {:store_write_failed, reason}, {:error, reason}, state}
-        end
+    with {:ok, bytes} <- Value.encode(delta, max_bytes: state.max_bytes),
+         size = if(entry, do: byte_size(bytes) - overhead(sequence), else: 0),
+         total = state.entries_size - Map.get(state.sizes, key, 0) + size,
+         true <- total + overhead(sequence) <= state.max_bytes do
+      entries = update_entry(state.entries, key, entry)
+      sizes = update_entry(state.sizes, key, if(entry, do: size))
 
-      {:error, {:canonical_value_too_large, _used, _limit}} ->
+      case store_record(state, bytes, entries, sequence) do
+        {:ok, log_size, updates} ->
+          {:reply, reply,
+           %{
+             state
+             | entries: entries,
+               sequence: sequence,
+               index: index,
+               sizes: sizes,
+               entries_size: total,
+               log_size: log_size,
+               updates: updates
+           }}
+
+        {:error, reason} ->
+          {:stop, {:store_write_failed, reason}, {:error, reason}, state}
+      end
+    else
+      false ->
+        {:reply, {:error, :store_capacity_exceeded}, state}
+
+      {:error, {:canonical_value_too_large, _, _}} ->
         {:reply, {:error, :store_capacity_exceeded}, state}
 
       {:error, reason} ->
         {:reply, {:error, {:nonportable_store_value, reason}}, state}
+    end
+  end
+
+  defp update_entry(map, key, nil), do: Map.delete(map, key)
+  defp update_entry(map, key, value), do: Map.put(map, key, value)
+
+  defp store_record(state, bytes, entries, sequence) do
+    size = state.log_size + @frame_header + byte_size(bytes)
+
+    if state.log_size == 0 or state.updates >= @max_updates or size > log_limit(state.max_bytes) do
+      with {:ok, snapshot} <-
+             Value.encode(snapshot(entries, sequence), max_bytes: state.max_bytes),
+           :ok <- write(state.path, snapshot) do
+        {:ok, byte_size(@magic) + @frame_header + byte_size(snapshot), 0}
+      end
+    else
+      with :ok <- append(state.path, state.log_size, frame(bytes)) do
+        {:ok, size, state.updates + 1}
+      end
+    end
+  end
+
+  defp log_limit(max), do: 2 * max + 2 * @frame_header + byte_size(@magic)
+
+  defp frame(bytes) do
+    size = byte_size(bytes)
+    [<<"SPF1", size::32, Bitwise.bnot(size)::32>>, :crypto.hash(:sha256, bytes), bytes]
+  end
+
+  defp sync_record(io, record) do
+    with :ok <- :file.write(io, record), do: :file.sync(io)
+  end
+
+  defp append(path, offset, record) do
+    with {:ok, %File.Stat{type: :regular, size: ^offset}} <- File.lstat(path),
+         {:ok, io} <- :file.open(String.to_charlist(path), [:raw, :binary, :read, :write]) do
+      result =
+        case :file.position(io, :eof) do
+          {:ok, ^offset} -> sync_record(io, record)
+          _ -> {:error, :unexpected_store_length}
+        end
+
+      close = :file.close(io)
+      with :ok <- result, do: close
+    else
+      {:ok, _} -> {:error, :unexpected_store_length}
+      {:error, _} = error -> error
     end
   end
 
@@ -170,26 +248,109 @@ defmodule Spectre.Server.Store.Disk do
   end
 
   defp read(path, max_bytes) do
+    limit = log_limit(max_bytes)
+
     case File.lstat(path) do
       {:error, :enoent} ->
-        {:ok, %{}, 0}
+        {:ok, %{}, 0, 0, 0}
 
-      {:ok, %File.Stat{type: :regular, size: size}} when size <= max_bytes + 37 ->
-        with {:ok, <<@magic, digest::binary-size(32), bytes::binary>>} <- File.read(path),
-             true <- :crypto.hash(:sha256, bytes) == digest,
-             {:ok, snapshot} <- Value.decode(bytes, max_bytes: max_bytes),
-             {:ok, entries, sequence} <- restore_snapshot(snapshot),
+      {:ok, %File.Stat{type: :regular, size: size}} when size <= limit ->
+        with {:ok, bytes} <- File.read(path),
+             {:ok, entries, seq, offset, count} <- decode_log(bytes, max_bytes),
+             :ok <- Value.validate(snapshot(entries, seq), max_bytes: max_bytes),
+             :ok <- repair_tail(path, size, offset),
              :ok <- FileIO.durability_barrier(path, Path.dirname(path)) do
-          {:ok, entries, sequence}
+          {:ok, entries, seq, offset, count}
         else
           _ -> {:error, :invalid_store_snapshot}
         end
 
-      {:ok, _stat} ->
+      {:ok, _} ->
         {:error, :invalid_store_snapshot}
 
       {:error, reason} ->
         {:error, {:store_read_failed, reason}}
+    end
+  end
+
+  defp decode_log(<<"SPSS1", digest::binary-size(32), bytes::binary>>, max) do
+    with true <- :crypto.hash(:sha256, bytes) == digest,
+         {:ok, snapshot} <- Value.decode(bytes, max_bytes: max),
+         {:ok, entries, seq} <- restore_snapshot(snapshot) do
+      {:ok, entries, seq, 0, 0}
+    end
+  end
+
+  defp decode_log(<<@magic, frames::binary>>, max) do
+    with {:ok, snapshot, rest} <- next_frame(frames, max),
+         {:ok, entries, seq} <- restore_snapshot(snapshot) do
+      replay(rest, max, entries, seq, 0, byte_size(@magic) + byte_size(frames) - byte_size(rest))
+    end
+  end
+
+  defp decode_log(_, _), do: :invalid
+
+  defp next_frame(<<"SPF1", size::32, check::32, body::binary>>, max)
+       when size > 0 and size <= max and size + check == 0xFFFF_FFFF do
+    case body do
+      <<digest::binary-size(32), bytes::binary-size(^size), rest::binary>> ->
+        with true <- :crypto.hash(:sha256, bytes) == digest,
+             {:ok, value} <- Value.decode(bytes, max_bytes: max) do
+          {:ok, value, rest}
+        end
+
+      _ ->
+        :partial
+    end
+  end
+
+  defp next_frame(<<"SPF1", rest::binary>>, _) when byte_size(rest) < 8, do: :partial
+  defp next_frame(tail, _) when tail in ["S", "SP", "SPF"], do: :partial
+  defp next_frame(_, _), do: :invalid
+
+  defp replay("", _, entries, seq, count, offset), do: {:ok, entries, seq, offset, count}
+
+  defp replay(frames, max, entries, seq, count, offset) when count < @max_updates do
+    case next_frame(frames, max) do
+      {:ok, %{version: 2, entries: delta, sequence: next}, rest}
+      when next === seq + 1 and map_size(delta) == 1 ->
+        [{key, entry}] = Map.to_list(delta)
+
+        if valid_delta?(entry, key, entries, next) do
+          replay(
+            rest,
+            max,
+            update_entry(entries, key, entry),
+            next,
+            count + 1,
+            offset + byte_size(frames) - byte_size(rest)
+          )
+        else
+          :invalid
+        end
+
+      :partial ->
+        {:ok, entries, seq, offset, count}
+
+      _ ->
+        :invalid
+    end
+  end
+
+  defp replay(_, _, _, _, _, _), do: :invalid
+
+  defp valid_delta?(nil, key, entries, _), do: Map.has_key?(entries, key)
+  defp valid_delta?(%{revision: seq, value: _} = entry, _, _, seq), do: map_size(entry) == 2
+  defp valid_delta?(_, _, _, _), do: false
+
+  defp repair_tail(_, _, 0), do: :ok
+  defp repair_tail(_, size, size), do: :ok
+
+  defp repair_tail(path, _, offset) do
+    with {:ok, io} <- :file.open(String.to_charlist(path), [:raw, :binary, :read, :write]) do
+      result = with {:ok, ^offset} <- :file.position(io, offset), do: :file.truncate(io)
+      close = :file.close(io)
+      with :ok <- result, do: close
     end
   end
 
@@ -226,7 +387,7 @@ defmodule Spectre.Server.Store.Disk do
 
   defp write(path, bytes) do
     temporary = path <> "." <> Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
-    frame = [@magic, :crypto.hash(:sha256, bytes), bytes]
+    frame = [@magic, frame(bytes)]
 
     result =
       with {:ok, io} <-

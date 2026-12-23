@@ -215,6 +215,7 @@ defmodule Spectre.Doctor do
             safe("agent.executor_egress", fn -> executor_egress_check(definition) end),
             safe("agent.reply_sanitization", fn -> reply_sanitization_check(definition) end)
           ] ++
+            legacy_checks(definition) ++
             server_checks(definition) ++ RouterAdapterDiagnostics.checks(definition, router_opts)
 
         {checks, definition}
@@ -303,6 +304,20 @@ defmodule Spectre.Doctor do
     end
   end
 
+  defp legacy_checks(definition) do
+    case Spectre.Agent.Compiler.unsupported(definition) do
+      [] ->
+        []
+
+      declarations ->
+        [
+          check(:warning, "agent.legacy_declarations", :unsupported_server_declarations, %{
+            declarations: declarations
+          })
+        ]
+    end
+  end
+
   defp planner_action_protection_check(%Definition{owner: agent}) do
     protections = Definition.protections(agent)
 
@@ -316,9 +331,9 @@ defmodule Spectre.Doctor do
 
         if unprotected == [] do
           check(
-            :ok,
+            :skipped,
             "agent.planner_action_protection",
-            :planner_actions_protected,
+            :gam_policy_requires_runtime_configuration,
             %{planner_action_count: length(specs)}
           )
         else

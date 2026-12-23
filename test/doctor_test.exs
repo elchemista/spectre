@@ -258,7 +258,7 @@ defmodule SpectreDoctorTest do
 
     assert {:ok, bounded} = Doctor.run(agent: SpectreDoctorTest.BoundedSecurityAgent)
 
-    assert %{status: :ok, code: :planner_actions_protected} =
+    assert %{status: :skipped, code: :gam_policy_requires_runtime_configuration} =
              find(bounded, "agent.planner_action_protection")
 
     assert %{status: :ok, code: :planner_action_schemas_bounded} =

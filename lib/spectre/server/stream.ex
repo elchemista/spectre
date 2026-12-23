@@ -1,12 +1,16 @@
 defmodule Spectre.Server.Stream do
   @moduledoc false
   alias Spectre.Inference.{ProviderEvent, ProviderProtocol, StreamAdapter, StreamSanitizer}
-  alias Spectre.Server.{PublicProjection, TransportGuard}
+  alias Spectre.Inference.Usage
+  alias Spectre.Server.{InferenceBudget, PublicProjection, TransportGuard}
 
   def run(prepared, request, context, opts) do
+    started_at = System.monotonic_time(:millisecond)
+
     with {:ok, adapter, adapter_opts} <- stream_binding(opts),
          {:ok, capabilities} <-
            StreamAdapter.validate(adapter, prepared.selection.level, adapter_opts),
+         :ok <- InferenceBudget.stream_capabilities(capabilities),
          {:ok, preview?} <- preview(request, opts),
          {:ok, projection} <- PublicProjection.open(Keyword.get(opts, :public_projection)),
          {:ok, sanitizer} <- StreamSanitizer.new(opts),
@@ -25,6 +29,10 @@ defmodule Spectre.Server.Stream do
         projection: projection,
         sequence: nil,
         started: false,
+        started_at: started_at,
+        usage: %Usage{},
+        usage_fields: [],
+        usage_quality: nil,
         bytes: 0,
         max_bytes: Keyword.get(opts, :max_output_bytes, 1_000_000),
         preview?: preview?,
@@ -154,9 +162,25 @@ defmodule Spectre.Server.Stream do
         | sequence: ProviderProtocol.next_sequence(state.sequence, event.provider_sequence)
       }
 
-      consume(state, event)
+      usage = Usage.merge(state.usage, event.usage)
+      fields = Enum.uniq(event.usage_fields ++ state.usage_fields)
+
+      with :ok <- progress(state.usage, usage) do
+        consume(
+          %{
+            state
+            | usage: usage,
+              usage_fields: fields,
+              usage_quality: event.usage_quality || state.usage_quality
+          },
+          event
+        )
+      end
     end
   end
+
+  defp progress(usage, usage), do: :ok
+  defp progress(_previous, usage), do: InferenceBudget.progress(usage)
 
   defp consume(%{started: true}, %ProviderEvent{kind: :started}),
     do: {:error, :duplicate_provider_started}
@@ -186,13 +210,18 @@ defmodule Spectre.Server.Stream do
   end
 
   defp consume(state, %ProviderEvent{kind: :completed, payload: response}) do
-    with {:ok, clean, _sanitizer} <- StreamSanitizer.finish(state.sanitizer),
+    usage = Usage.merge(state.usage, response.usage)
+
+    with :ok <- progress(state.usage, usage),
+         {:ok, clean, _sanitizer} <- StreamSanitizer.finish(state.sanitizer),
          {:ok, trailing, projection} <- PublicProjection.push(state.projection, clean),
          {:ok, finish} <- PublicProjection.finish(projection),
          true <- byte_size(response.text) <= state.max_bytes,
          true <- response.text == state.text or state.text == "" do
       emit(state, state.buffered_preview <> trailing <> finish)
-      {:ok, state, {:ok, response}}
+      latency = response.latency_ms || System.monotonic_time(:millisecond) - state.started_at
+      response = %{response | latency_ms: latency}
+      {:ok, state, {:ok, merge_usage(response, state)}}
     else
       false -> {:error, :provider_terminal_text_mismatch}
       {:error, _} = error -> error
@@ -200,6 +229,36 @@ defmodule Spectre.Server.Stream do
   end
 
   defp consume(_state, %ProviderEvent{kind: :failed, payload: reason}), do: {:error, reason}
+
+  defp merge_usage(response, state) do
+    values = Usage.merge(state.usage, response.usage)
+    # An empty counter struct is also the default on events with no usage.
+    # Preserve the distinction between absent data and a reported zero.
+    counters =
+      Enum.reduce(Usage.to_map(values), response.usage, fn {key, value}, acc ->
+        string = Atom.to_string(key)
+
+        cond do
+          Map.has_key?(acc, string) ->
+            acc |> Map.delete(string) |> Map.put(key, value)
+
+          value > 0 or key in state.usage_fields or Map.has_key?(acc, key) ->
+            Map.put(acc, key, value)
+
+          true ->
+            acc
+        end
+      end)
+
+    quality = state.usage_quality
+
+    metadata =
+      if quality,
+        do: Map.put_new(response.metadata, :usage_quality, quality),
+        else: response.metadata
+
+    %{response | usage: counters, metadata: metadata}
+  end
 
   # A local Root consumer may read much more slowly than a pull adapter.
   # Coalesce only sanitized public text. Flush on recovery, at the end, or

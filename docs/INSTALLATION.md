@@ -22,13 +22,13 @@ Git, see [Install from Git](#install-from-git).
 ```elixir
 defp deps do
   [
-    {:spectre, "~> 0.5.2"}
+    {:spectre, "~> 0.5.3"}
   ]
 end
 ```
 
 Add the companion packages your Stack installs. Check that each package's
-declared Spectre constraint includes `0.5.2`. Commit `mix.lock` to keep
+declared Spectre constraint includes `0.5.3`. Commit `mix.lock` to keep
 dependency versions reproducible.
 [Stack tools](STACK_TOOLS.md) and each package's installation guide cover configuration.
 
@@ -46,7 +46,7 @@ the originating version before starting a fresh session. [Migration and recovery
 
 ## Upgrading GAM to ExGAM
 
-Spectre 0.5.2 requires `{:ex_gam, "~> 0.1.2"}` and manages the Domain for the
+Spectre 0.5.3 requires `{:ex_gam, "~> 0.1.2"}` and manages the Domain for the
 AgentServer. If your application still locks ExGAM 0.1.1, run
 `mix deps.update spectre ex_gam` after updating your Spectre requirement.
 Recovery uses `ExGAM.attempt_history/2` to read a single Attempt in its Scope.

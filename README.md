@@ -1,7 +1,7 @@
 # Spectre
 
 [![Hex package version](https://img.shields.io/hexpm/v/spectre)](https://hex.pm/packages/spectre)
-[![Documentation for 0.5.2](https://img.shields.io/badge/docs-0.5.2-2563eb)](docs/START_HERE.md)
+[![Documentation for 0.5.3](https://img.shields.io/badge/docs-0.5.3-2563eb)](docs/START_HERE.md)
 [![CI on main](https://github.com/elchemista/spectre/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/elchemista/spectre/actions/workflows/ci.yml?query=branch%3Amain)
 [![Elixir requirement](https://img.shields.io/badge/Elixir-~%3E%201.19-4B275F)](docs/INSTALLATION.md)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
@@ -77,7 +77,7 @@ use the Act and its attempt history to reconcile that send before trying again.
 Requires Elixir `~> 1.19`.
 
 ```elixir
-{:spectre, "~> 0.5.2"}
+{:spectre, "~> 0.5.3"}
 ```
 
 Run `mix deps.get` and commit `mix.lock`. Spectre installs ExGAM `~> 0.1.2`
@@ -401,7 +401,7 @@ connects website inspection, drafting, refusal and failure handling.
 | Measure memory, mailbox growth and Root responsiveness | [Reproduce the OTP profiles](docs/OTP_PROFILE_0_4.md) |
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |
 
-The [documentation index](docs/START_HERE.md) links the full 0.5.2 reference.
+The [documentation index](docs/START_HERE.md) links the full 0.5.3 reference.
 Applications moving from Instance or Run should follow the [migration guide](docs/COMPATIBILITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) ·

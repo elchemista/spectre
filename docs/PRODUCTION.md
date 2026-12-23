@@ -31,7 +31,49 @@ Keep portable state in assigns and process handles in private state. Shared mode
 browser, Repo and other clients belong to supervised Stack resources. Provider
 calls and tools run in workers; application OTP callbacks should return promptly.
 
+## Limit and observe inference
+
+```elixir
+Spectre.Server.start_link(
+  agent: MyApp.Agent,
+  consumer: self(),
+  inference_budget: [max_tokens: 40_000, max_cost: 200],
+  activity_inference_budget: [max_tokens: 4_000]
+)
+```
+
+Both limits are optional. Cost uses the units reported by your provider.
+Keep units consistent across models. Each Activity gets independent counters
+and inherits the Root limits unless `activity_inference_budget` replaces them.
+Use `[]` to disable a budget. Inspect `Spectre.Server.status(pid).inference_usage`
+for the recorded totals. Usage is saved with the next Server checkpoint.
+
+Budgeting covers Spectre inference calls in Server workers. Only one metered
+inference per owner can run at once. Concurrent calls return
+`:inference_budget_busy`. A call may finish exactly at a limit. Further calls
+and results over the limit return `{:inference_budget_exceeded, :tokens}` or
+`{:inference_budget_exceeded, :cost}`. A missing required counter blocks further
+inference with `:inference_usage_unavailable`. A cost-limited stream requires
+`:cost_usage` before opening.
+
+These checks depend on provider reporting. A bill can exceed a limit before
+the next usage event. Crashes before a checkpoint, unreported work and direct
+calls to an external client can escape accounting. Configure provider limits
+as well for a billing ceiling.
+
+Use `:telemetry` or pass `telemetry_handler: {MyApp.Metrics, :record}` to the
+Server. The handler receives event, measurements and metadata. Under
+`[:spectre, :server]`, subscribe to `[:turn, :start]`, `[:turn, :stop]`,
+`[:queue]`, `[:worker, :start]`, `[:worker, :stop]`, `[:checkpoint, :stop]`,
+`[:activity]` and `[:effect, :stop]`. Durations use `duration_us`. Successful
+checkpoint measurements include `bytes`. Queue samples report `depth` and
+`limit`. The inference event `[:spectre, :inference, :stop]` reports
+`latency_ms` and available token and cost counters.
+
 ## Persist coherent state
+
+Review [disk compatibility and rollback](COMPATIBILITY.md#moving-from-052)
+before allowing the new release to write an existing local store.
 
 Choose one coherent setup for canonical GAM history, coordination records and
 Server checkpoints:
@@ -53,7 +95,7 @@ existing namespace with changed identity or operation policy. Upgrading database
 projection schemas requires an application migration; selecting Ledger does not
 convert an old disk history.
 
-When upgrading to 0.5.2, drain running effects and rehearse recovery against a
+When upgrading to 0.5.3, drain running effects and rehearse recovery against a
 backup that includes the [submission pages](COMPATIBILITY.md#upgrading-existing-stores). Check the Root definition fingerprint and exercise each persisted
 mount. A legacy-only mount key produces an explicit incompatibility error. [Upgrade a durable AgentServer](INSTALLATION.md#upgrading-a-durable-agentserver).
 

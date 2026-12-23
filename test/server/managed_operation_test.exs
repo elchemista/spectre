@@ -115,6 +115,20 @@ defmodule Spectre.Server.ManagedOperationTest do
     {:ok, _} = Server.decide(server, nil, ref, :confirm)
   end
 
+  test "managed effect telemetry reports an outcome without exposing arguments" do
+    recipient = self()
+    handler = fn event, measures, metadata -> send(recipient, {event, measures, metadata}) end
+
+    server =
+      start_supervised!({Server, opts([operations: %{task: []}], telemetry_handler: handler)})
+
+    assert {:ok, _} = GAM.submit(server, :task, %{secret: "private"})
+    assert_receive {[:spectre, :server, :effect, :stop], %{duration_us: elapsed}, meta}, 5000
+    assert elapsed >= 0
+    assert meta == %{outcome: :succeeded}
+    assert_receive {:result, {:governed, _}}, 5000
+  end
+
   test "ordinary tasks have no counter, even when a separate optional meter is exhausted" do
     server =
       start_supervised!(

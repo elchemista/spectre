@@ -23,6 +23,7 @@ defmodule Spectre.Server.Runtime.Input do
     waiting? = busy? or queued?
 
     if waiting? and :queue.len(state.queue) >= state.queue_limit do
+      Spectre.Server.Metrics.queue(state, :rejected)
       {:reply, {:error, :busy}, state}
     else
       event =
@@ -53,6 +54,7 @@ defmodule Spectre.Server.Runtime.Input do
             do: %{state | queue: :queue.in(event, state.queue)},
             else: begin_input(state, event)
 
+        Spectre.Server.Metrics.queue(state, if(waiting?, do: :queued, else: :accepted))
         if pump?, do: send(self(), {Runtime, state.control, :pump})
         {:reply, {:ok, event.id}, Checkpoint.save(state)}
 
@@ -116,17 +118,46 @@ defmodule Spectre.Server.Runtime.Input do
   defp begin_input(state, %{target_activity: _} = event), do: prepared_input(state, event)
 
   defp begin_input(state, event) do
-    history =
-      Enum.take(
-        state.history ++ [%{id: event.id, user: event.input.text, assistant: ""}],
-        -Keyword.get(state.opts, :history_limit, 50)
-      )
+    entries = state.history ++ [%{id: event.id, user: event.input.text, assistant: ""}]
+    limit = Keyword.get(state.opts, :history_limit, 50)
+    {evicted, history} = Enum.split(entries, max(length(entries) - limit, 0))
+    summary = summarize(state, evicted, limit)
+    Spectre.Server.Metrics.emit(state, [:turn, :start], %{queued: :queue.len(state.queue)}, %{})
 
-    state = %{state | current: event, history: history}
+    state =
+      Map.merge(state, %{
+        current: event,
+        history: history,
+        chat_summary: summary,
+        turn_started_at: Spectre.Server.Metrics.now()
+      })
 
     if Map.has_key?(event, :activity_mount_dispatch),
       do: prepared_input(state, event),
       else: start_input_preparation(state, event)
+  end
+
+  defp summarize(state, [], _), do: Map.get(state, :chat_summary)
+  defp summarize(_state, _, 0), do: nil
+
+  defp summarize(state, evicted, _) do
+    current = Map.get(state, :chat_summary)
+
+    config =
+      if function_exported?(state.agent, :__spectre_config__, 0),
+        do: state.agent.__spectre_config__(),
+        else: []
+
+    result =
+      case config[:history_summary] do
+        {m, f} -> apply(m, f, [current, evicted])
+        fun when is_function(fun, 2) -> fun.(current, evicted)
+        _ -> current
+      end
+
+    if is_binary(result) and String.valid?(result), do: result, else: current
+  catch
+    _, _ -> Map.get(state, :chat_summary)
   end
 
   def prepared_input(state, %{activity_mount_dispatch: key} = event) do
@@ -234,7 +265,10 @@ defmodule Spectre.Server.Runtime.Input do
         runtime_scope: Keyword.get(state.opts, :runtime_scope),
         current_flow: state.current_flow,
         current_scope: state.current_scope,
-        state_data: %{chat_history: Enum.reject(state.history, &(&1.id == event.id))},
+        state_data: %{
+          chat_history: Enum.reject(state.history, &(&1.id == event.id)),
+          chat_summary: state[:chat_summary]
+        },
         stack_runtime: Keyword.get(state.opts, :stack_runtime)
       ]
 
@@ -264,8 +298,13 @@ defmodule Spectre.Server.Runtime.Input do
 
   defp pump_next(state) do
     case :queue.out(state.queue) do
-      {:empty, _} -> state
-      {{:value, event}, queue} -> begin_input(%{state | queue: queue}, event)
+      {:empty, _} ->
+        state
+
+      {{:value, event}, queue} ->
+        state = %{state | queue: queue}
+        Spectre.Server.Metrics.queue(state, :dequeued)
+        begin_input(state, event)
     end
   end
 
@@ -291,7 +330,10 @@ defmodule Spectre.Server.Runtime.Input do
          if(Turn.event_id(worker.event) == id, do: Map.put(worker, :detached, true), else: worker)}
       end)
 
-    Enum.each(cancelled, &stop_cancelled_worker/1)
+    Enum.each(cancelled, fn {_, worker} = entry ->
+      Spectre.Server.Metrics.stop_worker(state, worker, :cancelled)
+      stop_cancelled_worker(entry)
+    end)
 
     Notifications.emit(state, {:cancelled, id})
 

@@ -2,9 +2,8 @@ defmodule Spectre.ActionProtection do
   @moduledoc """
   Matches action effects against agent `protect` declarations.
 
-  Protection is action-centric. A dangerous action must be protected whether it
-  came from a deterministic DSL `action/2` handler or from an optional planner
-  inspecting an LLM reply.
+  This is a legacy metadata query. AgentServer rejects these declarations.
+  Use managed GAM and `handle_action/2` to enforce authorization at runtime.
   """
 
   alias Spectre.Action

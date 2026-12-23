@@ -239,6 +239,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
 
     ctx = %Context{
       agent: state.agent,
+      chat_summary: state[:chat_summary],
       session: state.submission_epoch,
       assigns: state.assigns,
       private: state.private,

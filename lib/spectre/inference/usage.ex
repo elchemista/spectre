@@ -30,6 +30,16 @@ defmodule Spectre.Inference.Usage do
     attrs |> Map.take(@fields) |> then(&struct(__MODULE__, &1)) |> validate!()
   end
 
+  @doc false
+  def reported_fields(nil), do: []
+  def reported_fields(fields) when is_list(fields), do: reported_fields(Map.new(fields))
+
+  def reported_fields(fields) when is_map(fields) do
+    Enum.filter(@fields, fn key ->
+      Map.has_key?(fields, key) or Map.has_key?(fields, Atom.to_string(key))
+    end)
+  end
+
   @doc "Merges cumulative updates by keeping the greater value of each counter."
   @spec merge(t(), t() | map() | keyword() | nil) :: t()
   def merge(%__MODULE__{} = current, update) do

@@ -26,6 +26,16 @@ defmodule Spectre.Server.Runtime.Turn do
     if busy do
       state
     else
+      Spectre.Server.Metrics.emit(
+        state,
+        [:turn, :stop],
+        %{
+          duration_us: Spectre.Server.Metrics.elapsed(state[:turn_started_at]),
+          queued: :queue.len(state.queue)
+        },
+        %{}
+      )
+
       if state.opts[:notify_turn_completion], do: Notifications.emit(state, {:turn_finished, id})
       send(self(), {Runtime, state.control, :pump})
 
