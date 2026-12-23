@@ -73,6 +73,9 @@ defmodule Spectre.Server.Runtime.Transitions do
   def apply_result(state, %{kind: :pre_route, event: event}, {:error, reason}),
     do: Callbacks.conversation(state, :handle_result, [:pre_route, {:error, reason}], event)
 
+  def apply_result(state, %{kind: :summarize} = worker, result),
+    do: Input.summarized(state, worker, result)
+
   def apply_result(state, %{kind: :prepare_input, event: event}, {:ok, input, memory}) do
     event =
       event |> Map.put(:input, input) |> Map.put(:memory, memory) |> Map.put(:phase, :routing)

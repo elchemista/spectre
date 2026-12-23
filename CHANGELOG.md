@@ -17,6 +17,9 @@ constraint and opening existing stores.
 - Reduce redundant checkpoint writes and compact the local coordination log.
   **Back up the Domain before upgrading.** Older versions cannot read the
   new disk log after the first write. See [compatibility](docs/COMPATIBILITY.md).
+- Run the history summarizer in a worker with the Server's `worker_timeout`.
+  Keep the original `await_reply` deadline when the Server restarts while other
+  work from the same callback is still running.
 
 ## 0.5.2
 
