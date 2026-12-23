@@ -175,13 +175,17 @@ The Agent declaration `history 50, summary: {MyApp.Chat, :compact}` keeps
 50 entries including the current input. A Server `history_limit:` overrides
 this window. At zero, the window and summary are disabled. The summarizer
 receives the previous summary or `nil` and the evicted entries. Return a
-bounded UTF-8 string. The summarizer runs in a Server worker before the turn is
-routed, so it may call a model. Its Spectre inference calls count toward
-`inference_budget`. The turn waits for it, up to the Server's `worker_timeout`.
+bounded UTF-8 string. The summarizer runs in a Server worker before routing.
+The turn waits for it up to the Server's `worker_timeout`.
 On an exception, timeout or invalid result, the previous summary is kept and the
 evicted entries are dropped. A restart or cancellation before it finishes can
 run it again with the same entries. Read the checkpointed summary from
 `ctx.chat_summary`.
+
+If the summarizer calls a model, use `Spectre.Inference.complete/3` directly
+in the worker to count usage toward the Server's optional
+[`inference_budget`](PRODUCTION.md#limit-and-observe-inference). Direct calls
+to `Spectre.LLM.complete/2` bypass the budget, even when the limit is reached.
 
 ## Migrating route bodies
 

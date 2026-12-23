@@ -48,8 +48,14 @@ and inherits the Root limits unless `activity_inference_budget` replaces them.
 Use `[]` to disable a budget. Inspect `Spectre.Server.status(pid).inference_usage`
 for the recorded totals. Usage is saved with the next Server checkpoint.
 
-Budgeting covers Spectre inference calls in Server workers, including the
-router's `:llm_classifier`. At the limit, local routing rules keep working.
+The budget covers built-in generation and streaming, the router's
+`:llm_classifier` and calls to `Spectre.Inference.complete/3` in Server workers.
+Use `Spectre.Inference.complete/3` in a history summarizer to share the
+Server's token and cost limits. Direct calls to `Spectre.LLM.complete/2`
+leave the counters unchanged and can still reach the provider after the
+budget is exhausted.
+
+At the limit, local routing rules keep working.
 Only one metered inference per owner can run at once. Concurrent calls return
 `:inference_budget_busy`. A call may finish exactly at a limit. Further calls
 and results over the limit return `{:inference_budget_exceeded, :tokens}` or
