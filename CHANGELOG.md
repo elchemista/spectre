@@ -17,6 +17,8 @@ constraint and opening existing stores.
   Failed attempts to resume or explain an entry report `{:entry_denied, reason}`.
   See [resuming an entry request](docs/PENDING_LIFECYCLE.md#resuming-an-entry-request).
 - Finish synchronously handled mounted routes so the next input can run.
+- Monitor Server workers before service code starts. A provider that exits
+  immediately now reports its original exit reason instead of `:noproc`.
 - Opt local Agent flows into conversational navigation. A Server can enter,
   suspend and resume topics while keeping the original route and GAM scope.
   The bounded stack and application assigns survive checkpoint recovery.
