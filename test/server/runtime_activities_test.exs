@@ -88,6 +88,8 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
 
     def handle_result(:read, {:ok, document}, ctx), do: complete(ctx, document)
 
+    def handle_result(:subtask, {:ok, %{ref: child}}, ctx), do: assign(ctx, :subtask, child)
+
     def handle_result(:publish, {:governed, %{outcome: %{status: :succeeded}}}, ctx),
       do: complete(ctx, :ordinary_publication)
 
@@ -744,7 +746,13 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
 
     assert :queued = GenServer.call(root, {:work, :all_children, :spawn, [on_result: :started]})
     assert_receive {:start_result, {:ok, %{ref: parent}}}, @timeout
-    assert_receive {Server, ^root, {:activity, %{parent: ^parent}, :started}}, @timeout
+
+    assert_receive {Server, ^root, {:activity, %{parent: ^parent, ref: child}, :started}},
+                   @timeout
+
+    # The coordinator can announce the child before the parent commits the start result.
+    parent_pid = activity_pid(root, parent)
+    assert eventually(fn -> Server.status(parent_pid).assigns[:subtask] == child end)
   end
 
   test "a request scope can only narrow the host tool scope" do
