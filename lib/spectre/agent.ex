@@ -694,6 +694,35 @@ defmodule Spectre.Agent do
   end
 
   @doc """
+  Sets the default policy for entering routes and navigable topics on a
+  Server-bound Agent.
+
+  `:free` (the default) uses ordinary dispatch. `:governed` requires Managed GAM
+  admission. `:confirm` also requires the user's decision on a Presentation.
+  Override the default with `entry_policy:` on a flow, nested flow or rule.
+
+      entry_policy :free
+
+      flow :booking, entry_policy: :governed do
+        on :availability, regex: ~r/^availability$/
+        on :cancellation, regex: ~r/^cancel booking$/, entry_policy: :confirm
+      end
+
+  Here `:availability` inherits `:governed` and only `:cancellation` asks the
+  user. Inspect the effective policies with `mix spectre.routes MyApp.Agent --tree`.
+  Approval covers one entry. A governed effect proposed inside the handler
+  still requires its own authority.
+  """
+  @spec entry_policy(Macro.t()) :: Macro.t()
+  defmacro entry_policy(value) do
+    policy = eval_value(value, __CALLER__)
+
+    quote do
+      @spectre_config [{:entry_policy, unquote(Macro.escape(policy))} | @spectre_config]
+    end
+  end
+
+  @doc """
   Declares route rules that belong to a conversation flow.
 
   Flow names are stored on routes and can be used by stateful applications to
@@ -724,7 +753,10 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares a flow with optional conversational navigation and extension options.
+  Declares a flow with optional entry, navigation and extension options.
+
+  Set `entry_policy:` to override the Agent or parent flow's default. Routes
+  and nested flows inherit this value unless they override it. See `entry_policy/1`.
 
   For a Server-bound Agent, opt in with `navigation: [description: "Prices",
   prompt: :pricing]` on a top-level flow. The default `:replace` mode switches

@@ -258,6 +258,7 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       inference_limits: InferenceBudget.limits(opts),
       current_flow: nil,
       navigation: initial_navigation(agent, activity, opts),
+      entry_policies: Spectre.Agent.EntryPolicy.catalog(agent),
       current_scope: nil,
       outbox: %{},
       inbox: %{},

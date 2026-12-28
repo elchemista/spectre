@@ -3,7 +3,7 @@ defmodule Spectre.Server.Runtime.Navigation do
 
   alias Spectre.Flow.{Navigation, Port}
   alias Spectre.Flow.Navigation.Decoder
-  alias Spectre.Server.Runtime.{Results, Turn}
+  alias Spectre.Server.Runtime.{Entry, Results, Turn}
 
   def catalog(agent) do
     if function_exported?(agent, :__spectre_config__, 0),
@@ -87,10 +87,14 @@ defmodule Spectre.Server.Runtime.Navigation do
       opts: opts
     }
 
-    {state, result} = apply_move(state, move, event)
-    # Stage the new topic and the result in one inbox checkpoint. Recovery
-    # dispatches this saved result, never a second push for the same command.
-    Results.receive_result(state, worker, result)
+    case apply_move(state, move, event) do
+      {state, {:request, policy, destination}} ->
+        Entry.navigate(state, worker, policy, move, destination)
+
+      {state, result} ->
+        # Stage the new topic and the result in one inbox checkpoint.
+        Results.receive_result(state, worker, result)
+    end
   end
 
   defp apply_move(%{navigation: nil} = state, _, _), do: {state, {:error, :navigation_disabled}}
@@ -104,16 +108,35 @@ defmodule Spectre.Server.Runtime.Navigation do
         {state, {:error, :pending_in_foreground}}
 
       true ->
-        topic = %{topic | attempted: id}
-
-        case Navigation.transition(topic, move, visible(state, event)) do
-          {:ok, next} -> {%{state | navigation: next}, {:navigated, next.active}}
-          {:error, _} = error -> {%{state | navigation: topic}, error}
-        end
+        plan_move(%{state | navigation: %{topic | attempted: id}}, move, event)
     end
   end
 
   defp apply_move(state, _, _), do: {state, {:error, :stale_navigation}}
+
+  defp plan_move(state, move, event) do
+    case Navigation.transition(state.navigation, move, visible(state, event)) do
+      {:ok, next} ->
+        policy = Entry.navigation_policy(state, next.active)
+
+        if policy == :free or next == state.navigation,
+          do: {%{state | navigation: next}, {:navigated, next.active}},
+          else: {state, {:request, policy, next.active}}
+
+      {:error, _} = error ->
+        {state, error}
+    end
+  end
+
+  def resume_entry(state, event, %{"action" => move, "destination" => target, "policy" => policy}) do
+    with ^policy <- Entry.navigation_policy(state, target),
+         {:ok, %{active: ^target} = next} <-
+           Navigation.transition(state.navigation, move, visible(state, event)) do
+      {:ok, %{next | attempted: event.id}}
+    else
+      _ -> {:error, :stale_entry}
+    end
+  end
 
   def generate(%{navigation: nil}, _, _, _, _), do: {:error, :navigation_disabled}
 

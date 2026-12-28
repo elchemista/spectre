@@ -99,6 +99,9 @@ defmodule Spectre.Server.Command do
 
   defp validate_args(:classify, [_input], opts), do: timeout(opts)
 
+  defp validate_args(:propose, [{:spectre, :entry, _}, _], _opts),
+    do: {:error, :reserved_entry_operation}
+
   defp validate_args(:propose, [name, args], opts)
        when (is_atom(name) or is_binary(name) or is_tuple(name)) and is_map(args),
        do:

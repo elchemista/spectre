@@ -6,6 +6,7 @@ the host declares consequential. For a first run, follow one of these paths:
 | Build | Run from the Spectre checkout | What to look for |
 | --- | --- | --- |
 | A deterministic agent | `mix run docs/examples/agent_server_quickstart.exs` | A local rule selects a route. The caller matches the reply to the input's interaction ID. |
+| A refund form that requires approval | `mix run docs/examples/entry_policies.exs` | Inspect the route tree, then [approve or reject entry](EXAMPLES.md#approve-or-reject-route-entry) in the terminal. |
 | Model-backed chat with a reusable Flow | `mix run docs/examples/core_agents/run.exs` | A model fixture answers open chat. A Stack tool answers a document lookup. |
 | A booking interrupted by a policy question | `mix run docs/examples/navigation/run.exs` | A response model [navigates flows](ROUTING.md#conversational-flow-navigation) while one Server retains the passenger count. |
 | A desk with two active cases | `mix run docs/examples/parcel_support.exs` | An application-defined graph selects the case type. The same Root serves chat while two Activities run. |
@@ -31,6 +32,7 @@ or the [0.3 migration](MIGRATING_TO_0_4.md#port-a-legacy-application).
 | Task | Guide |
 | --- | --- |
 | Recognize input and train classifiers | [Routing](ROUTING.md), [Training](TRAINING.md), [Evaluation](EVALUATION.md) |
+| Govern route entry and topic changes | [Set policies on Agents, flows and routes](ROUTING.md#entry-policies), [Present the request to a user](MANAGED_GAM.md#present-consent-through-the-trusted-consumer) |
 | Implement custom providers and adapters | [Behaviours and adapters](BEHAVIOURS.md) |
 | Implement callbacks and asynchronous work | [Callback reference](SERVER_CALLBACKS.md), [Server](AGENT_SERVER.md), [API](API.md), [DSL](DSL.md) |
 | Combine open chat with supervised work | [Chat and Directive](../README.md#open-chat-with-directive-missions), [Activities](AGENT_SERVER.md#run-a-background-activity), [Runnable examples](EXAMPLES.md) |
@@ -56,7 +58,7 @@ or `MyApp.Documents` with a module in your application. Use
 | `mix spectre.gen.agent MyApp.Agent` | Generates Agent and Server modules and a test. Preview file paths with `--dry-run`. |
 | `mix spectre.gen.installable MyApp.Documents` | Creates a Stack-installable module and a test that compiles its bindings in a Stack. |
 | `mix spectre.doctor --agent MyApp.Agent --strict` | Validates the compiled Agent, Server and Stack contracts. Strict mode fails on warnings. Use `--format json` for automation. [Diagnostics](DIAGNOSTICS.md). |
-| `mix spectre.routes MyApp.Agent --json` | Lists declared routes, eligible scopes and handler destinations. `--json` switches from terminal text to machine-readable output. |
+| `mix spectre.routes MyApp.Agent --tree` | Show the [route tree with inherited entry policies](ROUTING.md#entry-policies). Omit the flag for handler destinations or use `--json` for machine-readable routes. |
 | `mix spectre.eval MyApp.Agent test/fixtures/routes.jsonl` | Runs a labeled routing fixture. The result checks the expected route and classifier policy. [Evaluation](EVALUATION.md). |
 | `mix spectre.intent_dataset.export MyApp.Agent priv/intents.jsonl` | Writes reviewed examples to JSONL. Use `--source all` to include declared or offline examples and `--include-unverified` to include unreviewed rows. |
 | `mix spectre.intent_dataset.embed MyApp.Agent input.jsonl vectors.jsonl` | Uses the Agent's configured embedder to create an offline vector dataset from labeled rows. |

@@ -67,6 +67,7 @@ use the Act and its attempt history to reconcile that send before trying again.
 | What you want to change | What you implement | Example |
 | --- | --- | --- |
 | How the agent recognizes a request | Configure local rules, embeddings or classifiers in the Agent. A Router Adapter can contribute scores from your own Elixir code. | [Extend routing with a small decision graph](docs/ROUTING.md#implement-a-decision-graph-in-your-application) |
+| When the agent can change context | Set an entry policy for the Agent, a flow or one route. | [Ask before opening a refund form](#control-entry-to-routes-and-topics) |
 | How it answers | Return a fixed reply or ask a configured model to generate one. Both use the same Server callback. | [Local rules and model-backed chat](docs/EXAMPLES.md#chat-and-reusable-documents-flow) |
 | What can run concurrently | Start Activities with independent state and execution references. The Root can receive their messages, signal one and cancel another. | [Run two parcel cases](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation) |
 | Which capabilities other agents can reuse | Package a tool, a Flow or an Activity type and install it in a Stack. | [Wrap an existing invoice client](docs/CUSTOM_STACK_TOOLS.md) |
@@ -195,13 +196,50 @@ Run `mix run docs/examples/core_agents/run.exs` to try this with a local
 provider fixture. The same script adds a Documents Flow whose lookup uses a
 tool and otherwise falls back to chat. [Modules and prompt](docs/EXAMPLES.md#chat-and-reusable-documents-flow).
 
+## Control entry to routes and topics
+
+An agent can answer pricing questions freely, check booking access through
+GAM and ask the user before opening a refund form. Try all three from this
+checkout with `mix run docs/examples/entry_policies.exs`. The demo prints the
+route tree and asks you to type `yes` or `no`. It never issues a refund.
+
+Set the default in the Agent. Each flow inherits its parent’s policy, and a
+single route can override it.
+
+```elixir
+entry_policy :free
+
+flow :booking, entry_policy: :governed do
+  on :availability, regex: ~r/^availability$/
+  on :cancellation, regex: ~r/^cancel booking$/, entry_policy: :confirm
+end
+
+flow :payments, entry_policy: :confirm do
+  on :refund, regex: ~r/^refund$/
+end
+```
+
+| Policy | Before the handler runs or the topic changes |
+| --- | --- |
+| `:free` (default) | The usual routing and navigation checks apply. |
+| `:governed` | GAM must authorize entry. |
+| `:confirm` | GAM also waits for the user's approval through your application's consumer. |
+
+Run `mix spectre.routes MyApp.Agent --tree` with your Agent module to see the
+effective policy on every branch. Entry approval covers one selection.
+A subsequent operation such as sending money still needs its own authority.
+[Full example and route tree](docs/ROUTING.md#entry-policies) ·
+[Consumer and terminal demo](docs/EXAMPLES.md#approve-or-reject-route-entry) ·
+[Upgrading a persistent Domain](docs/COMPATIBILITY.md#moving-from-053).
+
 ## Conversational flow navigation
 
 A single Server can switch from booking to pet policies and resume the
 booking with the same passenger count. Declare destinations with `navigation:`
 on each eligible flow. The response model can request a move, and your Server
 decides whether to call `navigate/3`. Spectre checks the destination against
-the current input and allows one attempt per turn. GAM permissions stay unchanged.
+the current input, applies the destination flow's entry policy and allows
+one attempt per turn.
 
 Run `mix run docs/examples/navigation/run.exs` to try the booking example with
 its own JSON decoder. It runs without a classifier or Kinetic. The

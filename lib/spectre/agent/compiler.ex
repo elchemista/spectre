@@ -1,7 +1,7 @@
 defmodule Spectre.Agent.Compiler do
   @moduledoc false
 
-  alias Spectre.Agent.{Navigation, Options, Rules}
+  alias Spectre.Agent.{EntryPolicy, Navigation, Options, Rules}
   alias Spectre.Definition
   alias Spectre.Definition.Validator
   alias Spectre.Extension
@@ -32,6 +32,7 @@ defmodule Spectre.Agent.Compiler do
     Module.register_attribute(module, :spectre_config, persist: false)
     Module.register_attribute(module, :spectre_named_classifiers, persist: false)
     Module.register_attribute(module, :spectre_rules, accumulate: true, persist: false)
+    Module.register_attribute(module, :spectre_flow_entries, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_navigation, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_exposed_flows, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_policies, accumulate: true, persist: false)
@@ -69,6 +70,7 @@ defmodule Spectre.Agent.Compiler do
   def compile(module) do
     metadata = compile_metadata(module)
     definition = compile_definition(module, metadata)
+    entry_policies = EntryPolicy.build(definition)
 
     explicit_shutdown = Module.get_attribute(module, :spectre_explicit_shutdown)
 
@@ -80,6 +82,9 @@ defmodule Spectre.Agent.Compiler do
 
       @doc false
       def __spectre_definition__, do: unquote(Macro.escape(definition))
+
+      @doc false
+      def __spectre_entry_policies__, do: unquote(Macro.escape(entry_policies))
 
       @doc false
       def __spectre_config__, do: unquote(Macro.escape(metadata.config))
@@ -219,6 +224,7 @@ defmodule Spectre.Agent.Compiler do
         config
       end
 
+    config = EntryPolicy.compile!(module, config, rules)
     config = Navigation.compile!(module, config, local_rules)
     router = Rules.compile_router!(module)
 

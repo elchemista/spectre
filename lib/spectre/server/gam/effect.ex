@@ -20,7 +20,7 @@ defmodule Spectre.Server.GAM.Effect do
           required(:partition) => [atom()],
           required(:schema_hash) => binary() | nil,
           required(:config) => map(),
-          required(:installation) => Spectre.Stack.Installation.t(),
+          required(:installation) => Spectre.Stack.Installation.t() | nil,
           required(:contract_ref) => binary(),
           optional(atom()) => term()
         }
@@ -41,7 +41,13 @@ defmodule Spectre.Server.GAM.Effect do
 
   @doc "Resolves an operation to its explicitly registered execution adapter."
   @spec resolve(module(), term(), map(), map()) :: {:ok, t()} | {:error, term()}
-  def resolve(agent, operation, metadata \\ %{}, _context \\ %{}) do
+  def resolve(agent, operation, metadata \\ %{}, context \\ %{})
+
+  def resolve(_agent, {:spectre, :entry, mode}, _metadata, _context)
+      when mode in [:governed, :confirm],
+      do: Spectre.Server.GAM.Entry.resolve(mode)
+
+  def resolve(agent, operation, metadata, _context) do
     with {:ok, catalog} <- catalog(agent),
          {:ok, effect} <- fetch_effect(catalog, operation),
          :ok <- validate_metadata(effect, metadata),

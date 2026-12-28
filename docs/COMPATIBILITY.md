@@ -4,6 +4,13 @@ For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATI
 
 ## Moving from 0.5.3
 
+[Entry policies](ROUTING.md#entry-policies) default to `:free`. The
+`entry_policy` option is now reserved for the DSL. Enabling or removing
+`:governed` or `:confirm` changes the registered entry operations and hence
+the authority fingerprint of a persistent Domain. Plan an explicit migration
+before changing that set. Existing free Agents keep their operation set.
+The routes task adds `--tree` and a JSON `entry_policy` field.
+
 Conversational navigation is opt-in. The `navigation:` option on a flow or
 generation is now reserved for this feature. Agents without a catalog omit
 navigation from checkpoints. An older projection without a navigation field

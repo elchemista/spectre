@@ -3,7 +3,7 @@ defmodule Spectre.Agent.Rules do
 
   import Spectre.Agent.AST, only: [calls: 1, eval_opts: 2, eval_value: 2]
 
-  alias Spectre.Agent.{Actions, Options}
+  alias Spectre.Agent.{Actions, EntryPolicy, Options}
   alias Spectre.Definition
   alias Spectre.Extension
   alias Spectre.Flow.Port
@@ -32,7 +32,10 @@ defmodule Spectre.Agent.Rules do
   @spec compile_router!(module()) :: keyword()
   def compile_router!(module) do
     router = Module.get_attribute(module, :spectre_router) || []
-    RouterAdapterCompiler.compile_router!(module, router, @consumed_rule_option_keys)
+
+    RouterAdapterCompiler.compile_router!(module, router, [
+      :entry_policy | @consumed_rule_option_keys
+    ])
   end
 
   @spec flow_exposures!(term()) :: [{term(), :only | {:scope, atom()}}]
@@ -114,6 +117,7 @@ defmodule Spectre.Agent.Rules do
     if Keyword.has_key?(flow_opts, :navigation),
       do: raise(ArgumentError, "navigation is supported only on top-level flows")
 
+    flow_opts = EntryPolicy.flow_options!(caller.module, path, flow_opts)
     {local_defaults, flow_opts} = Keyword.pop(flow_opts, :defaults, [])
     defaults = Keyword.merge(inherited_defaults, local_defaults)
 

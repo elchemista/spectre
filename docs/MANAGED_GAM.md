@@ -25,7 +25,14 @@ In `gam.operations`, the pair `{:kinetic, :send_email}` names a registered
 host operation and `confirm: true` requires consent for every invocation.
 The allowlist and each mount's restrictions determine the available
 consequences. Starting without `gam:` creates an ephemeral boundary with
-an empty effect allowlist.
+no application effects enabled.
+
+When an Agent declares [entry policies](ROUTING.md#entry-policies), Managed
+GAM registers the required entry operations automatically. Leave them out
+of `gam.operations`. A successful entry permits one route dispatch or topic
+change. Operations proposed by the handler still need their own registration
+and authorization. Check [Domain compatibility](COMPATIBILITY.md#moving-from-053)
+before changing the set of entry modes on a persistent Agent.
 
 Supply identity from the authenticated application transport. Accepted keys are
 `subject`, `conversation`, `task`, `tenant`, `org` and `organization`, using
@@ -152,9 +159,16 @@ Root's `server` handle to acknowledge and decide. Render
 call `Spectre.Server.presented(server, presentation_ref)` after actual
 rendering. After the human makes a separate choice, call
 `Spectre.Server.decide(server, activity_mount_or_nil, presentation_ref, :confirm | :reject)`.
-Pass the mount ID for an Activity and `nil` for Root or Activity consent. Only
-the configured consumer can use these root APIs. GAM checks the exact
+Pass the mount ID for consent opened inside a mounted Activity. Use `nil`
+for the Root, including a route that will delegate to a mount after approval,
+and for on-demand Activity consent. Only the configured consumer can use
+these root APIs. GAM checks the exact
 presentation, pending target and one-use proof during the decision.
+
+The [terminal example](EXAMPLES.md#approve-or-reject-route-entry) shows the
+full exchange for a request to enter a route. After `decide/4` returns
+`{:ok, decision_id}`, match the response to `decision_id`. On approval the
+handler receives the original input, such as `"refund"`.
 
 Text-based input can use `handle_pending/3` with `confirm_pending`,
 `reject_pending` and `explain_pending`. The configured interpreter and original

@@ -161,6 +161,7 @@ jobs:
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.agent/server_agent_test.exs.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.installable/installable.ex.eex"
           test -f "$RUNNER_TEMP/hex-package/priv/templates/spectre.gen.installable/installable_test.exs.eex"
+          test -f "$RUNNER_TEMP/hex-package/docs/examples/entry_policies.exs"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/run.exs"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/core_agents.exs"
           test -f "$RUNNER_TEMP/hex-package/docs/examples/core_agents/prompts/chat.text.heex"

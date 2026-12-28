@@ -8,6 +8,12 @@ constraint and opening existing stores.
 
 ## 0.5.4
 
+- Configure `entry_policy` on Agents, flows and routes. Free entry remains
+  the default. Managed GAM can govern entry or require a human decision
+  before dispatch or navigation. See [entry policies](docs/ROUTING.md#entry-policies).
+- Inspect inherited policies with `mix spectre.routes MyApp.Agent --tree`
+  or read the new `entry_policy` field with `--json`.
+- Finish synchronously handled mounted routes so the next input can run.
 - Opt local Agent flows into conversational navigation. A Server can enter,
   suspend and resume topics while keeping the original route and GAM scope.
   The bounded stack and application assigns survive checkpoint recovery.

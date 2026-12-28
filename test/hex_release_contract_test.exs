@@ -39,6 +39,7 @@ defmodule SpectreHexReleaseContractTest do
     priv/templates/spectre.gen.installable/installable_test.exs.eex
   )
   @public_package_assets ~w(
+    docs/examples/entry_policies.exs
     docs/examples/navigation/run.exs
     docs/examples/navigation/prompts/chat.text.heex
     docs/examples/navigation/prompts/booking.text.heex

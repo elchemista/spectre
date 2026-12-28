@@ -1166,6 +1166,7 @@ defmodule Spectre.Server.Runtime do
     upgraded =
       state
       |> Map.put(:tool_bindings, Tool.bindings!(state))
+      |> Map.put(:entry_policies, Spectre.Agent.EntryPolicy.catalog(state.agent))
       |> Checkpoint.refresh_fingerprint()
 
     with :ok <- Checkpoint.validate_hot_upgrade(state, upgraded),

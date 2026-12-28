@@ -170,6 +170,14 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     end
   end
 
+  defmodule EntryAgent do
+    use Spectre.Agent, stack: Stack, server: App
+
+    flow :test, entry_policy: :confirm do
+      on(:protected, regex: ~r/^send$/, protected: true)
+    end
+  end
+
   defmodule PauseConfirmation do
     def init(opts), do: opts
 
@@ -243,6 +251,33 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   defp presentation do
     assert_receive {Server.GAM.Managed, _managed, {:presentation, material}}, 5_000
     material["presentation_ref"]
+  end
+
+  test "entry approval never confirms an effect proposed by its handler" do
+    server =
+      start_supervised!(
+        {Server,
+         agent: EntryAgent,
+         consumer: self(),
+         identity: %{subject: "entry"},
+         gam: [operations: %{deliver: []}]}
+      )
+
+    assert {:ok, _} = Server.input(server, "send")
+    entry = presentation()
+    assert :ok = Server.presented(server, entry)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+    assert {:ok, _} = Server.decide(server, nil, entry, :confirm)
+
+    effect = presentation()
+    refute effect == entry
+    assert :ok = Server.presented(server, effect)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+    assert {:error, _} = Server.decide(server, nil, entry, :confirm)
+    refute_received {:effect, _, _}
+    assert {:ok, _} = Server.decide(server, nil, effect, :confirm)
+    assert_receive {:effect, %{body: "send"}, _}, 5_000
+    assert_receive {:completed, {:governed, %{outcome: %{status: :succeeded}}}}, 5_000
   end
 
   test "public startup always owns GAM and anonymous agents do not collide" do

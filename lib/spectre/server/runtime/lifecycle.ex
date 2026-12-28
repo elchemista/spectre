@@ -139,6 +139,19 @@ defmodule Spectre.Server.Runtime.Lifecycle do
     state |> Inbox.acquire_result() |> Checkpoint.save() |> Waits.reconcile_close_timers()
   end
 
+  def callback(state, %{expiry_result: tag, event: %{entry_request: _}} = entry, %{
+        status: :applied
+      }) do
+    reason = if entry[:policy_closed], do: :closed_by_policy, else: :expired
+
+    Spectre.Server.Runtime.Entry.complete(
+      state,
+      Map.put(entry, :tag, tag),
+      nil,
+      {:consent, reason}
+    )
+  end
+
   def callback(state, %{expiry_result: tag, policy_closed: true} = entry, %{
         status: :applied
       }),

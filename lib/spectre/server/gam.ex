@@ -667,6 +667,9 @@ defmodule Spectre.Server.GAM do
   end
 
   @spec activity_mount_authority(map(), term()) :: :ok | {:error, term()}
+  defp activity_mount_authority(%{entry_policy: mode}, {:spectre, :entry, mode}), do: :ok
+  defp activity_mount_authority(_, {:spectre, :entry, _}), do: {:error, :reserved_entry_operation}
+
   defp activity_mount_authority(%{activity_mount: %{governed: allowed}}, operation) do
     if operation in allowed,
       do: :ok,

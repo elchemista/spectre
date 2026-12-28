@@ -288,6 +288,134 @@ Write the two continuation clauses to generate a reply or start a mission.
 That call supplies a decision within the current callback path. It does not
 invoke a route or start an Activity on its own. [Runnable Directive example](EXAMPLES.md).
 
+## Entry policies
+
+Try `mix run docs/examples/entry_policies.exs` from the Spectre checkout.
+The [terminal demo](EXAMPLES.md#approve-or-reject-route-entry) prints the
+tree below, checks booking access and asks before opening a refund form.
+
+Set `entry_policy` on a Server-bound Agent to choose how Spectre enters a
+matched route or changes conversation topic. A flow inherits the Agent default
+and a nested flow inherits its parent. An explicit `on` or `interrupt` option
+overrides the inherited value for that route.
+
+| Policy | What happens before entry |
+| --- | --- |
+| `:free` (default) | Spectre applies the normal routing and navigation checks. |
+| `:governed` | Managed GAM must admit the request and issue a permit for this entry. |
+| `:confirm` | The consumer must also show the exact GAM Presentation and obtain the user's approval. |
+
+### Declare and inspect the routes
+
+In your own Mix project, put the Agent in `lib/my_app/yacht_agent.ex`.
+The [complete script](examples/entry_policies.exs) includes the matching
+`MyApp.YachtServer` callbacks and a terminal consumer.
+
+```elixir
+defmodule MyApp.YachtAgent do
+  use Spectre.Agent, server: MyApp.YachtServer
+  router strategies: [:regex], log_decisions: false
+
+  entry_policy :free
+
+  flow :information do
+    on :prices, regex: ~r/^prices$/
+    on :services, regex: ~r/^services$/
+  end
+
+  flow :booking, entry_policy: :governed do
+    on :availability, regex: ~r/^availability$/
+    on :reservation, regex: ~r/^reserve$/
+    on :cancellation, regex: ~r/^cancel booking$/, entry_policy: :confirm
+  end
+
+  flow :payments, entry_policy: :confirm do
+    on :checkout, regex: ~r/^pay$/
+    on :refund, regex: ~r/^refund$/
+  end
+end
+```
+
+Run `mix spectre.routes MyApp.YachtAgent --tree` in the project containing
+that module. The task reads compiled declarations without starting a Server.
+
+```text
+MyApp.YachtAgent
+ ├── information       free
+ │   ├── prices        free
+ │   └── services      free
+ ├── booking           governed
+ │   ├── availability  governed
+ │   ├── reservation   governed
+ │   └── cancellation  confirm
+ └── payments          confirm
+     ├── checkout      confirm
+     └── refund        confirm
+```
+
+Both `booking` and `payments` contain routes that ask for approval.
+`booking` requires it only for `cancellation`, while `payments` passes
+`:confirm` to every child. To inspect handler keys, omit `--tree`. For
+automation, use `--json` to read each route's `entry_policy` and `protected`
+fields. [Inspect routes and callbacks](DIAGNOSTICS.md).
+
+### Choose what needs approval
+
+Each matched dispatch checks the route's policy, even for another request in
+the same flow. Recognition alone never opens a consent request. When using
+`navigate/3`, the runtime checks the destination flow, including a topic
+resumed by `:leave` or `:resume`. Returning to chat uses the Agent default.
+An unchanged topic and preference need no new permit. Declare `navigation:`
+separately to make a flow available to `navigate/3`.
+
+Mounted routes inherit the Agent default unless the Activity supplies its own
+default or a more specific policy. A match at the Root is checked before
+delegation. Input sent directly to the mount is checked there. Each permit
+covers a single selection. The registered effects and their own confirmation
+rules, including `protected: true`, still apply independently.
+
+For example, use the following declaration inside `flow :payments` to let a
+user open a refund form freely and require confirmation when the handler
+proposes a governed operation.
+
+```elixir
+on :refund, regex: ~r/^refund$/, entry_policy: :free, protected: true
+```
+
+Changing the override to `:confirm` would ask twice, once to enter the
+route and once for the operation. Neither setting registers a refund
+operation or grants the authority to move money.
+
+### Handle a decision
+
+Managed GAM registers the required entry operations automatically. No Stack
+adapter or extra Server callback is needed. Use the existing
+[consumer protocol](MANAGED_GAM.md#present-consent-through-the-trusted-consumer)
+to render the request, acknowledge it with `presented/2` and submit the
+decision with `decide/4`. A Root request uses `nil` even if it would dispatch
+to a mount. A request opened inside a mount uses that mount's ID.
+
+Until admission, Spectre keeps the previous topic and routing preference and
+does not call the destination handler. On approval, the handler receives the
+original input under the decision interaction ID. Navigation continues with
+`{:navigated, name}`. A refusal or expiry leaves the context in place. The
+Server can handle `{:error, {:entry_denied, reason}}` in `handle_result/3`
+under `:entry` for routes or the navigation continuation tag for moves.
+
+For example, the Server can customize the response to a refusal.
+
+```elixir
+def handle_result(:entry, {:error, {:entry_denied, :rejected}}, ctx),
+  do: respond(ctx, "We'll stay here.")
+
+def handle_result(tag, result, ctx), do: super(tag, result, ctx)
+```
+
+The permit records authorization to enter. It makes no claim about the result
+of the handler. Changes to the set of governed entry modes affect durable
+Domain authority. See [compatibility](COMPATIBILITY.md#moving-from-053)
+before upgrading a stored Agent.
+
 ## Conversational flow navigation
 
 Run `mix run docs/examples/navigation/run.exs` for a [boat reservation with a
@@ -366,6 +494,11 @@ in a callback for the current input. The default continuation tag is
 empty pops, stacks beyond eight suspended topics and moves
 during a foreground wait. Errors arrive as `{:error, reason}`. A second move
 in the same interaction returns `{:error, :navigation_limit}`.
+
+The [entry policy](#entry-policies) belongs to the destination. For example,
+when leaving a help topic resumes a booking flow with `entry_policy: :confirm`,
+the user sees a request to return to booking. A refusal keeps help active
+and preserves the suspended booking.
 
 At eight suspended topics the menu hides destinations requiring another push.
 Replacements and resumes remain available. If an ordinary route selects a new

@@ -51,6 +51,17 @@ registered effects. Parse consolidated output once; partial streaming tokens are
 not executable proposals. See [Stack tools](docs/STACK_TOOLS.md) and
 [Actions](docs/ACTIONS.md).
 
+## Route entry and approval
+
+Set `entry_policy :free` (the default), `:governed` (GAM admission) or
+`:confirm` (GAM and user approval) on the Agent. Override with `entry_policy:`
+on a flow, nested flow, `on` or `interrupt`. Inspect the result with
+`mix spectre.routes MyApp.SupportAgent --tree`. A route refusal reaches
+`handle_result(:entry, {:error, {:entry_denied, reason}}, ctx)`. A refused
+`navigate/3` uses its own continuation tag. Keep effect approval separate
+with `protected: true` or an operation policy.
+[Entry policies](docs/ROUTING.md#entry-policies) · [Terminal demo](docs/EXAMPLES.md#approve-or-reject-route-entry).
+
 ## Conversational flow navigation
 
 Use `navigation: [description: text, prompt: ref]` on a local Agent flow.

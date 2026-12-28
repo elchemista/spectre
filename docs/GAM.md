@@ -25,6 +25,11 @@ services without automatically asking the user for permission at every step.
 Your Server then proposes a concrete consequence with a subject, object and
 arguments; that proposal enters the host's GAM binding.
 
+To govern entry itself, set [`entry_policy`](ROUTING.md#entry-policies) on
+the Agent, a flow or an individual route. The runtime checks the selected
+destination before dispatch. A permit for entry leaves all effect requirements
+in force.
+
 This default is not a universal exemption for model calls or reads. The host
 may declare protected-data access, disclosure, resource consumption, model use,
 presentation or delegation part of its governed surface. Those transitions

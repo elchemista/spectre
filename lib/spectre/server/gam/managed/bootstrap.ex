@@ -11,7 +11,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   alias ExGAM.Ledger.Store.ETS, as: LedgerETS
   alias ExGAM.Scope.Opening
   alias Spectre.GAM.History
-  alias Spectre.Server.GAM.{Effect, Managed}
+  alias Spectre.Server.GAM.{Effect, Entry, Managed}
 
   alias Spectre.Server.GAM.Managed.{
     Approval,
@@ -49,6 +49,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
          :ok <- configuration(opts),
          :ok <- coherent_storage(opts),
          operations when is_map(operations) <- Keyword.get(opts, :operations, %{}),
+         {:ok, operations} <- Entry.operations(opts[:agent], operations),
          {:ok, effects} <- effects(opts[:agent], operations),
          {:ok, opts} <- Limits.configure(opts, effects),
          :ok <- validate_approvers(opts, effects),

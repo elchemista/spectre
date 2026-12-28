@@ -39,6 +39,14 @@ defmodule Spectre.Server.Runtime.Callbacks do
       when steps >= limit,
       do: ActivityControl.finish(state, {:failed, :step_limit})
 
+  # A bridge failure can report an uncertain result before admission. Only
+  # the original worker retains the request for a possible late result.
+  def conversation(state, callback, args, %{entry_request: request} = event) do
+    event = Map.delete(event, :entry_request)
+    event = if request["action"] == :route, do: %{event | routing: %{}}, else: event
+    conversation(state, callback, args, event)
+  end
+
   def conversation(state, callback, args, event) do
     state =
       if state.activity && !state.opts[:activity_mount],

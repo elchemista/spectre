@@ -661,6 +661,9 @@ defmodule Spectre.Server do
       navigate(ctx, {:resume, :booking})
       navigate(ctx, :leave)
 
+  The destination's `Spectre.Agent.entry_policy/1` or flow override applies
+  before the topic changes. On refusal the continuation receives
+  `{:error, {:entry_denied, reason}}` with the previous topic still active.
   See `Spectre.Flow.Navigation` for stack semantics.
   """
   @spec navigate(Context.t(), Navigation.move(), keyword()) :: Context.t()

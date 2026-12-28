@@ -43,7 +43,7 @@ Mix project version.
 - `Spectre.ActionProtection`
   - functions: `protected_by/2`, `protected_by/3`
 - `Spectre.Agent`
-  - macros: `expose/1`
+  - macros: `entry_policy/1`, `expose/1`
   - macros: `pre_route_handler/1`, `pre_route_handler/2`, `pre_route_handlers/1`
   - macros: `classifier/3`, `intent_dataset/1`, `intent_dataset/2`
   - macros: `__using__/1`, `action_planner/1`, `action_planner/2`, `action_provider/2`, `action_provider/3`, `actions/1`, `actions/2`, `actions/3`, `after_action/2`, `approval_pending_reply/1`, `approval_pending_reply/2`, `arbitrator/1`, `arbitrator/2`, `before_action/2`, `classifier/1`, `classifier/2`, `embedding/1`, `embedding/2`, `fail/1`, `fail/2`, `flow/2`, `flow/3`, `history/1`, `history/2`, `idle/1`, `inject/1`, `inject/2`, `input_pipeline/1`, `interrupt/2`, `interrupt/3`, `journal/1`, `journal/2`, `memory/1`, `model/1`, `model/2`, `operation/2`, `operation/3`, `policy/2`, `protect/1`, `protect/2`, `requires_action/1`, `requires_action/2`, `requires_operation/1`, `requires_operation/2`, `requires_tool/1`, `requires_tool/2`, `router/1`, `shutdown/1`, `activity/1`, `activity/2`, `state/1`, `turn_handler/1`, `turn_handler/2`, `turn_handlers/1`

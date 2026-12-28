@@ -6,6 +6,7 @@ defmodule Spectre.MixProject do
   @homepage_url "https://spectre.guide"
   @example_files ~w(
     docs/examples/agent_server_quickstart.exs
+    docs/examples/entry_policies.exs
     docs/examples/parcel_support.exs
     docs/examples/outreach_agent.exs
     docs/examples/external_approval.exs

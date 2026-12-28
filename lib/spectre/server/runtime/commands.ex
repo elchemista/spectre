@@ -18,6 +18,7 @@ defmodule Spectre.Server.Runtime.Commands do
 
   alias Spectre.Server.Runtime.{
     ActivityControl,
+    Entry,
     Input,
     Lifecycle,
     Navigation,
@@ -279,6 +280,7 @@ defmodule Spectre.Server.Runtime.Commands do
   defp run_command(state, :delegate_route, [id], _opts, event) do
     dispatch = %{
       key: event.routing.route_key,
+      parent_control: state.control,
       routing: event.routing,
       memory: Map.get(event, :memory),
       received_at: event.received_at
@@ -304,6 +306,7 @@ defmodule Spectre.Server.Runtime.Commands do
     context =
       state
       |> Workers.service_context(event)
+      |> Entry.context(event, operation)
       |> Map.put(:external_submission, Keyword.get(opts, :external_submission))
 
     Workers.bridge(state, :propose, [operation, args, context, opts])

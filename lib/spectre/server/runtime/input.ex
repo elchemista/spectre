@@ -120,6 +120,7 @@ defmodule Spectre.Server.Runtime.Input do
         do:
           event
           |> Map.put(:activity_mount_dispatch, dispatch.key)
+          |> Map.put(:entry_checked, checked_by_parent?(state, dispatch))
           |> Map.put(:routing, dispatch.routing)
           |> Map.put(:memory, Map.get(dispatch, :memory))
           |> Map.put(:received_at, Map.get(dispatch, :received_at, event.received_at)),
@@ -127,6 +128,11 @@ defmodule Spectre.Server.Runtime.Input do
 
     if invocation, do: Map.put(event, :delegated, true), else: event
   end
+
+  defp checked_by_parent?(state, %{parent_control: token}) when is_reference(token),
+    do: match?({_, ^token}, state.opts[:activity_mount_parent])
+
+  defp checked_by_parent?(_, _), do: false
 
   # A checkpoint made before direct delivery can still contain an addressed answer.
   defp begin_input(state, %{target_activity: _} = event), do: prepared_input(state, event)
@@ -432,8 +438,9 @@ defmodule Spectre.Server.Runtime.Input do
     end
   end
 
+  # A preselected mount can reply synchronously, with no worker left to finish its turn.
   defp prepare_input(state, %{activity_mount_dispatch: _} = event),
-    do: prepared_input(state, event)
+    do: prepared_input(state, event) |> Turn.finish()
 
   defp prepare_input(state, event) do
     Workers.start(state, :prepare_input, nil, event, [], fn state ->

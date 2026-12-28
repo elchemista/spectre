@@ -9,8 +9,14 @@ ledger, permission system or workflow engine.
 
 ```sh
 mix spectre.doctor --agent MyApp.SupportAgent --strict
+mix spectre.routes MyApp.SupportAgent --tree
 mix spectre.routes MyApp.SupportAgent --json
 ```
+
+The tree shows the [entry policy](ROUTING.md#entry-policies) for each flow
+and route. Global interrupts appear under `(global)` and each mount has its
+own branch. JSON reports `entry_policy` separately from `protected`. The latter
+concerns confirmation of effects proposed from a route.
 
 Doctor checks the required callbacks of the declared root and mounted Activity
 Servers without starting them or invoking their callbacks. The routing JSON names
