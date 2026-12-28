@@ -800,6 +800,7 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
     present(root, ref, presentation)
 
     child = activity_pid(root, ref)
+    monitor = Process.monitor(child)
     assert :ok = :sys.suspend(child)
 
     try do
@@ -813,6 +814,8 @@ defmodule Spectre.Server.RuntimeActivitiesTest do
                     {:activity, %{ref: ^ref}, {:completed, :ordinary_publication}}},
                    @timeout
 
+    # Completion can reach the Root before the child saves its final checkpoint.
+    assert_receive {:DOWN, ^monitor, :process, ^child, :normal}, @timeout
     assert [%{status: :succeeded}] = publication_outcomes(root)
   end
 
