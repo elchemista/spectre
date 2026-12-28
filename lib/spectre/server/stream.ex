@@ -14,8 +14,7 @@ defmodule Spectre.Server.Stream do
          {:ok, preview?} <- preview(request, opts),
          {:ok, projection} <- PublicProjection.open(Keyword.get(opts, :public_projection)),
          {:ok, sanitizer} <- StreamSanitizer.new(opts),
-         {:ok, transport, _metadata} <-
-           adapter.open(prepared.descriptor, open_opts(prepared, adapter_opts, opts)) do
+         {:ok, transport} <- open(adapter, prepared, adapter_opts, opts) do
       guard = TransportGuard.start(adapter, transport, context, prepared.descriptor.id)
 
       state = %{
@@ -53,6 +52,15 @@ defmodule Spectre.Server.Stream do
           TransportGuard.finish(guard, result)
           result
       end
+    end
+  end
+
+  # Never let a malformed open reply masquerade as a completed inference.
+  defp open(adapter, prepared, adapter_opts, opts) do
+    case adapter.open(prepared.descriptor, open_opts(prepared, adapter_opts, opts)) do
+      {:ok, transport, metadata} when is_map(metadata) -> {:ok, transport}
+      {:error, _} = error -> error
+      _ -> {:error, :invalid_stream_open}
     end
   end
 

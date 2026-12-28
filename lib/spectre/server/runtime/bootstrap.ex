@@ -97,11 +97,18 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       agent
       |> new_state(server, opts)
       |> Map.put(:activity, activity)
+      |> Map.put(:navigation, initial_navigation(agent, activity, opts))
       |> Map.put(:managed_hosted, not is_nil(attachment))
       |> setup_managed_gam(attachment)
 
     validate_initial_state!(state)
     Map.put(state, :tool_bindings, Tool.bindings!(state))
+  end
+
+  defp initial_navigation(agent, activity, opts) do
+    unless activity || opts[:activity_mount] || opts[:runtime_scope] not in [:agent, nil] do
+      agent |> Spectre.Server.Runtime.Navigation.catalog() |> Spectre.Flow.Navigation.initial()
+    end
   end
 
   defp history_options(agent, opts) do
@@ -248,6 +255,7 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       inference_usage: Spectre.Server.InferenceBudget.empty(),
       inference_limits: Spectre.Server.InferenceBudget.limits(opts),
       current_flow: nil,
+      navigation: nil,
       current_scope: nil,
       outbox: %{},
       inbox: %{},

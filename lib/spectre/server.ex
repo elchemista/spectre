@@ -642,9 +642,29 @@ defmodule Spectre.Server do
   `timeout:` bounds the worker. `on_result:` selects the continuation tag and
   defaults to `:generate`. The built-in service returns
   `{:generated, %{text: text, proposals: proposals}}` or an error.
+
+  With `navigation: MyDecoder`, the prompt also receives `@navigation`.
+  The worker disables previews and passes the final output to a
+  `Spectre.Flow.Navigation.Decoder`. A control returns `{:navigate, move}`
+  instead of public text. This option requires `planning: false`.
   """
   @spec generate(Context.t(), atom() | String.t(), keyword()) :: Context.t()
   def generate(ctx, prompt, opts \\ []), do: command(ctx, :generate, [prompt], opts)
+
+  @doc """
+  Requests a local conversation topic change. Use this command alone in
+  the current interaction. The continuation receives `{:navigated, name}`
+  or `{:error, reason}`. The default tag is `:navigate`.
+
+      navigate(ctx, {:enter, "booking"}, on_result: :moved)
+      navigate(ctx, {:resume, :booking})
+      navigate(ctx, :leave)
+
+  See `Spectre.Flow.Navigation` for stack semantics.
+  """
+  @spec navigate(Context.t(), Spectre.Flow.Navigation.move(), keyword()) :: Context.t()
+  def navigate(ctx, move, opts \\ []),
+    do: command(ctx, :navigate, [Spectre.Flow.Navigation.normalize(move)], opts)
 
   @doc """
   Queues explicit classification of an input. The built-in service returns

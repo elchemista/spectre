@@ -1,4 +1,4 @@
-# Declarative Agent DSL in 0.5.3
+# Declarative Agent DSL in 0.5.4
 
 Use DSL for declarations and ordinary Elixir for behavior. The Stack declares
 installed capabilities, the Agent declares recognition, and the Server contains
@@ -41,6 +41,7 @@ clause. The Server prompt root belongs in
 | `embedding Adapter, opts` | Configure vector recognition. |
 | `intent_dataset Adapter, opts` | Configure the example store/lookup contract. |
 | `router strategies: [...]` | Select recognition strategies and arbitration options. |
+| `flow name, navigation: [description: text, prompt: ref]` | Register a top-level [conversation topic](ROUTING.md#conversational-flow-navigation). Choose `mode: :push` to suspend the prior topic. The default is `:replace`. |
 | `flow name, defaults: [...] do ... end` | Group routes and inherit common declaration options. |
 | `on label, opts` | Declare recognition and a Server dispatch destination. |
 | `expose :documents` | Expose the single reusable flow contributed by the installed `:documents` package. Use `expose flows: [{:documents, :search}]` to choose a specific scope. |

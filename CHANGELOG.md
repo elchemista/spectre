@@ -6,6 +6,18 @@ minor releases may change public contracts. Patch releases ordinarily preserve t
 [0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
 constraint and opening existing stores.
 
+## 0.5.4
+
+- Opt local Agent flows into conversational navigation. A Server can enter,
+  suspend and resume topics while keeping the original route and GAM scope.
+  The bounded stack and application assigns survive checkpoint recovery.
+- Pass a decoder to `generate/3` to expose eligible topics to the response
+  model and receive a validated command shape from consolidated output.
+  Previews are disabled for these generations. Only `navigate/3` applies
+  the move, at most once per interaction. See [Routing](docs/ROUTING.md).
+- Return `{:error, :invalid_stream_open}` when an adapter returns a malformed
+  stream handle, preventing a failed open from being treated as a response.
+
 ## 0.5.3
 
 - Reject legacy consent, action hook and session declarations on Server agents.

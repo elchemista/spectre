@@ -1,6 +1,6 @@
 # AgentServer examples
 
-These examples use the 0.5.3 Core. Recognition lives in an Agent. Application
+These examples use the 0.5.4 Core. Recognition lives in an Agent. Application
 behavior lives in a Server and installed capabilities live in a Stack.
 The complete nine-package, GAM-backed workflow is in
 [`integration/stack_tools`](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md).
@@ -12,6 +12,14 @@ The Agent recognizes pricing by pattern or local text similarity. The Server
 returns a fixed reply. The script starts the process, sends one input and
 reads the response using its interaction ID.
 [Source walkthrough](../README.md#build-a-deterministic-agent).
+
+## Conversational flow navigation
+
+Run `mix run docs/examples/navigation/run.exs`. A deterministic response
+model switches from chat to booking, answers a question about dogs and
+resumes the booking with eight passengers. The script checks the active topic
+and suspended stack after every answer. [Server and decoder](examples/navigation/run.exs)
+· [Routing guide](ROUTING.md#conversational-flow-navigation).
 
 ## Two parcel cases in one conversation
 

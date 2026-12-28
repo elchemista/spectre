@@ -288,6 +288,85 @@ Write the two continuation clauses to generate a reply or start a mission.
 That call supplies a decision within the current callback path. It does not
 invoke a route or start an Activity on its own. [Runnable Directive example](EXAMPLES.md).
 
+## Conversational flow navigation
+
+Run `mix run docs/examples/navigation/run.exs` for a [boat reservation with a
+detour about pets](examples/navigation/run.exs). It uses the standard generation
+service, a deterministic model and a small application JSON decoder. No Stack
+or classifier is required.
+
+Declare each destination in a single local top-level Agent flow with at least
+one direct `on` rule. The Agent needs a Server binding. A destination is available
+when at least one of its rules accepts the input's source and checks. Nested
+flows, exposed Flow Ports and mounted Activities keep their regular routing
+behavior and cannot be selected as destinations. The initial topic and prompt
+are `:chat`. That name is reserved for the base of the navigation stack.
+
+```elixir
+flow :booking, navigation: [description: "Reservations", prompt: :booking] do
+  on :check_availability
+  on :create_booking
+end
+
+flow :policies, navigation: [description: "Pet rules", prompt: :pets, mode: :push] do
+  on :pets
+end
+```
+
+Open chat can use the response model itself to request a move. The application
+chooses a decoder and explicitly accepts or declines the move in its Server.
+
+```elixir
+def handle_flow(:unmatched, _input, ctx), do: chat(ctx)
+
+defp chat(ctx),
+  do: generate(ctx, ctx.navigation.prompt, navigation: Yacht.Output, on_result: :chat)
+
+def handle_result(:chat, {:navigate, move}, ctx), do: navigate(ctx, move)
+def handle_result(:navigate, {:navigated, _}, ctx), do: chat(ctx)
+def handle_result(tag, result, ctx), do: super(tag, result, ctx)
+```
+
+Use `@navigation` in the [prompt](examples/navigation/prompts/booking.text.heex).
+It contains the active ID, suspended IDs and eligible choices with string
+IDs and descriptions. Prompt references stay local. Keep validated details
+such as passenger count in `ctx.assigns.booking`. Interpolate only relevant
+fields for each topic. Navigation does not re-run memory retrieval, install
+tools or change permissions. A change of topic never invokes a route handler.
+
+Implement `c:Spectre.Flow.Navigation.Decoder.decode/1` for the format the model
+emits. Return `:reply` for prose, `{:navigate, move}` for one complete control
+or `{:error, reason}` for malformed or mixed output. The worker calls the
+decoder on consolidated `model_output`. A public reply follows the usual
+cleaned `text` path. Previews are disabled. Keep `planning: false` and use
+the normal proposal path for actions in a separate step. A custom generation
+service must return `{:generated, %{text: text, model_output: raw,
+planning: false, proposals: []}}` or an error and honor `preview: :off`.
+
+| Move passed to `navigate/3` | Result |
+| --- | --- |
+| `{:enter, "booking"}` | Replace the topic, retaining the chat base. A destination with `mode: :push` suspends the current topic. |
+| `:leave` | Return to the top suspended topic. |
+| `{:resume, "booking"}` | Return to a suspended booking, dropping intervening topics. |
+
+A Server can also call `navigate/3` directly with declared atoms. Use it alone
+in a callback for the current input. The default continuation tag is
+`:navigate`. The runtime rechecks eligibility and rejects unavailable targets,
+duplicate pushes, empty pops, stacks beyond eight suspended topics and moves
+during a foreground wait. Errors arrive as `{:error, reason}`. A second move
+in the same interaction returns `{:error, :navigation_limit}`.
+
+The active topic influences the next router preference. Interrupts retain
+priority. Ordinary routes into navigable topics also update the stack.
+The route, effect partition and any pending approvals retain their own
+identities. Inspect `Spectre.Server.status(pid).navigation` for the active and
+suspended topics. A checkpoint restores them together with application assigns.
+
+An ordinary reply takes one generation. The example uses a second generation
+after moving to answer the same input with the new prompt. This second menu
+has empty choices and suspended IDs. Both generations count against the
+inference budget. Use `respond/2` after the move for a fixed reply if desired.
+
 ## Distinguish ambiguity and provider failures
 
 Handle unmatched input in the Server and inspect `ctx.routing.reason`:

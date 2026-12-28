@@ -249,6 +249,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
       interaction: if(event, do: event.id),
       input: if(event, do: event.input),
       routing: ActivityMounts.routing(state, event),
+      navigation: Spectre.Server.Runtime.Navigation.view(state, event),
       memory: if(event, do: Map.get(event, :memory)),
       pending: Map.get(state.pending, state.foreground),
       pending_by_id: state.pending,

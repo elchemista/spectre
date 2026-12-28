@@ -71,9 +71,15 @@ defmodule Spectre.Agent.Rules do
 
   @spec flow(atom(), keyword(), Macro.t(), Macro.Env.t()) :: Macro.t()
   def flow(name, opts, block, caller) do
-    rules = parse_flow_rules([name], opts, block, caller, [], [])
+    if length(Keyword.get_values(opts, :navigation)) > 1,
+      do: raise(ArgumentError, "duplicate navigation option")
+
+    declaration = {name, Keyword.fetch(opts, :navigation)}
+    rules = parse_flow_rules([name], Keyword.delete(opts, :navigation), block, caller, [], [])
 
     quote do
+      @spectre_navigation unquote(Macro.escape(declaration))
+
       unquote(Macro.escape(rules))
       |> Enum.each(&Module.put_attribute(__MODULE__, :spectre_rules, &1))
     end
@@ -105,6 +111,9 @@ defmodule Spectre.Agent.Rules do
          inherited_injections,
          inherited_defaults
        ) do
+    if Keyword.has_key?(flow_opts, :navigation),
+      do: raise(ArgumentError, "navigation is supported only on top-level flows")
+
     {local_defaults, flow_opts} = Keyword.pop(flow_opts, :defaults, [])
     defaults = Keyword.merge(inherited_defaults, local_defaults)
 

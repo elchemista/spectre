@@ -444,6 +444,7 @@ defmodule Spectre.Server.Runtime do
     {:reply,
      %{
        assigns: state.assigns,
+       navigation: if(state[:navigation], do: Map.take(state.navigation, [:active, :suspended])),
        inference_usage: if(map_size(state.inference_limits) > 0, do: state.inference_usage),
        busy: not is_nil(state.current),
        pending: Map.values(state.pending),

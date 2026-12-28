@@ -284,12 +284,14 @@ defmodule Spectre.Server.Runtime.Input do
 
   def route(state, %{pre_route_done: true} = event) do
     Workers.start(state, :route, nil, event, [], fn state ->
+      {flow, scope} = Spectre.Server.Runtime.Navigation.preference(state, event)
+
       opts =
         [
           assigns: state.assigns,
           runtime_scope: Keyword.get(state.opts, :runtime_scope),
-          current_flow: state.current_flow,
-          current_scope: state.current_scope,
+          current_flow: flow,
+          current_scope: scope,
           state_data: %{
             chat_history: Enum.reject(state.history, &(&1.id == event.id)),
             chat_summary: state[:chat_summary]

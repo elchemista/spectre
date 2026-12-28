@@ -1,4 +1,4 @@
-# Spectre 0.5.3 guide for application authors
+# Spectre 0.5.4 guide for application authors
 
 Use **Stack → Agent → Server** for new applications. The Stack installs packages;
 the Agent declares recognition; the Server implements callbacks inside the
@@ -50,6 +50,14 @@ This fragment requires configured model/Kinetic adapters, prompts and allowed
 registered effects. Parse consolidated output once; partial streaming tokens are
 not executable proposals. See [Stack tools](docs/STACK_TOOLS.md) and
 [Actions](docs/ACTIONS.md).
+
+## Conversational flow navigation
+
+Use `navigation: [description: text, prompt: ref]` on a local Agent flow.
+`mode: :push` suspends the previous topic. For model-led changes use
+`generate(ctx, ctx.navigation.prompt, navigation: MyDecoder, on_result: :chat)`.
+Accept a decoded `{:navigate, move}` with `navigate(ctx, move)`. Continue
+from `{:navigated, name}` with the updated Context. [Routing and example](docs/ROUTING.md#conversational-flow-navigation).
 
 ## Recognition and pending input
 

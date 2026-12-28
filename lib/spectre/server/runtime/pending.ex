@@ -106,6 +106,9 @@ defmodule Spectre.Server.Runtime.Pending do
          (is_nil(state.activity) or length(commands) != 1),
        do: raise(ArgumentError, "an Activity terminal command must end its own callback")
 
+    if length(commands) > 1 and Enum.any?(commands, &(&1.kind == :navigate)),
+      do: raise(ArgumentError, "navigate must be the only command in its callback")
+
     validate_unique_waits!(state, commands)
     validate_foreground_waits!(state, commands, event)
     Enum.each(commands, &validate_stateful_command!(state, &1, event))

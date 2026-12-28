@@ -1,4 +1,4 @@
-# Spectre 0.5.3 documentation
+# Spectre 0.5.4 documentation
 
 The application model is **Stack → Agent → Server**. GAM governs the operations
 the host declares consequential. For a first run, follow one of these paths:
@@ -7,6 +7,7 @@ the host declares consequential. For a first run, follow one of these paths:
 | --- | --- | --- |
 | A deterministic agent | `mix run docs/examples/agent_server_quickstart.exs` | A local rule selects a route. The caller matches the reply to the input's interaction ID. |
 | Model-backed chat with a reusable Flow | `mix run docs/examples/core_agents/run.exs` | A model fixture answers open chat. A Stack tool answers a document lookup. |
+| A booking interrupted by a policy question | `mix run docs/examples/navigation/run.exs` | A response model [navigates flows](ROUTING.md#conversational-flow-navigation) while one Server retains the passenger count. |
 | A desk with two active cases | `mix run docs/examples/parcel_support.exs` | An application-defined graph selects the case type. The same Root serves chat while two Activities run. |
 | Approval by a second agent | `mix run docs/examples/external_approval.exs` | A second AgentServer obtains a human decision for one exact request. |
 

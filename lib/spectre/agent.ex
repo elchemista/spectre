@@ -724,7 +724,13 @@ defmodule Spectre.Agent do
   end
 
   @doc """
-  Declares a flow with extension-owned namespaced options.
+  Declares a flow with optional conversational navigation and extension options.
+
+  For a Server-bound Agent, opt in with `navigation: [description: "Prices",
+  prompt: :pricing]` on a top-level flow. The default `:replace` mode switches
+  topics. Use `mode: :push` to suspend the active topic during a detour.
+  The navigation declaration itself is local to this flow. See
+  `Spectre.Flow.Navigation` and `Spectre.Server.navigate/3`.
 
   Mounted extensions consume their own options during the Agent's single
   compile pass. Unknown or unconsumed options fail compilation. Nested flows

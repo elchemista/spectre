@@ -1,4 +1,4 @@
-# Spectre public API — 0.5.3
+# Spectre public API — 0.5.4
 
 This manifest lists the public AgentServer, Stack, routing, provider and managed GAM contracts. ExGAM documents the kernel and its record types. See [AgentServer](AGENT_SERVER.md), [Stack tools](STACK_TOOLS.md), [GAM](GAM.md) and the [migration guide](MIGRATING_TO_0_4.md).
 
@@ -117,6 +117,10 @@ Mix project version.
 - `Spectre.Extension.Mount`
 - `Spectre.Flow.Constraint`
   - functions: `filter_and_order/2`, `match?/2`
+- `Spectre.Flow.Navigation`
+  - functions: `menu/1`
+- `Spectre.Flow.Navigation.Decoder`
+  - callbacks: `decode/1`
 - `Spectre.Flow.Port`
   - functions: `on/2`
   - macros: `__using__/1`
@@ -333,7 +337,7 @@ Mix project version.
   - functions: `new/1`, `new/2`
 - `Spectre.Turn.Handler.Request`
 
-## AgentServer, Activities and GAM in 0.5.3
+## AgentServer, Activities and GAM in 0.5.4
 
 - `Spectre.Activity`
   - functions: `complete/2`, `fail/2`
@@ -348,7 +352,7 @@ Mix project version.
   - functions: `get_pending/2`, `put_private/2`, `put_private/3`, `get_private/2`, `get_private/3`, `delete_private/2`, `close_pending/2`, `close_pending/3`, `close_pending_after/3`, `close_pending_after/4`, `cancel_pending_close/2`, `cancel_pending_close/3`
   - functions: `await_input/2`, `await_input/3`
   - functions: `activities/1`, `activities/2`, `activity/2`, `activity/3`, `call_tool/3`, `call_tool/4`, `start_activity/3`, `start_activity/4`, `signal_activity/3`, `signal_activity/4`, `cancel_activity/2`, `cancel_activity/3`
-  - functions: `assign/2`, `assign/3`, `await_reply/2`, `await_reply/3`, `call_actor/3`, `call_actor/4`, `cancel/1`, `child_spec/1`, `classify/2`, `classify/3`, `confirm_pending/2`, `deliver/4`, `explain_pending/2`, `generate/2`, `generate/3`, `input/2`, `input/3`, `no_response/1`, `propose/3`, `propose/4`, `reject_pending/2`, `resolve_await/3`, `respond/2`, `respond/3`, `resume_pending/2`, `route_current_input/1`, `route_current_input/2`, `start_link/1`, `status/1`
+  - functions: `assign/2`, `assign/3`, `await_reply/2`, `await_reply/3`, `call_actor/3`, `call_actor/4`, `cancel/1`, `child_spec/1`, `classify/2`, `classify/3`, `confirm_pending/2`, `deliver/4`, `explain_pending/2`, `generate/2`, `generate/3`, `input/2`, `input/3`, `navigate/2`, `navigate/3`, `no_response/1`, `propose/3`, `propose/4`, `reject_pending/2`, `resolve_await/3`, `respond/2`, `respond/3`, `resume_pending/2`, `route_current_input/1`, `route_current_input/2`, `start_link/1`, `status/1`
   - macros: `__using__/1`
   - callbacks: `handle_approval_inbox/2`, `code_change/3`, `format_status/1`, `handle_call/3`, `handle_cast/2`, `handle_continue/2`, `handle_flow/3`, `handle_info/2`, `handle_pending/3`, `handle_result/3`, `init/2`, `terminate/2`
   - callbacks: `assigns_schema/0`, `continuation_contracts/0`, `handle_action/2`, `handle_activity/3`

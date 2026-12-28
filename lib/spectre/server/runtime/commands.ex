@@ -17,6 +17,7 @@ defmodule Spectre.Server.Runtime.Commands do
     ActivityControl,
     Input,
     Lifecycle,
+    Navigation,
     Notifications,
     Outbox,
     Pending,
@@ -32,6 +33,9 @@ defmodule Spectre.Server.Runtime.Commands do
     command = %Command{kind: :resolve_await, args: [id, {:ok, %{input | raw: nil}}]}
     execute(state, command, event)
   end
+
+  def execute(state, %Command{kind: :navigate, args: [move], opts: opts}, event),
+    do: Navigation.execute(state, move, opts, event)
 
   def execute(state, %Command{kind: :no_response}, _event), do: state
 
@@ -324,7 +328,18 @@ defmodule Spectre.Server.Runtime.Commands do
       end
 
     binding = Map.get(state.services, kind, Spectre.Server.Services)
-    Workers.invoke(binding, kind, [request, Workers.service_context(state, event), opts])
+    context = Workers.service_context(state, event)
+
+    if kind == :generate and Keyword.has_key?(opts, :navigation) do
+      {decoder, opts} = Keyword.pop!(opts, :navigation)
+
+      Navigation.generate(state, event, request, decoder, fn request ->
+        opts = opts |> Keyword.put(:preview, :off) |> Keyword.put(:assigns, request.assigns)
+        Workers.invoke(binding, :generate, [request, context, opts])
+      end)
+    else
+      Workers.invoke(binding, kind, [request, context, opts])
+    end
   end
 
   defp run_pending(state, kind, pending, event, opts) do

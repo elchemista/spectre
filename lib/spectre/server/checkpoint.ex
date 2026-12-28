@@ -138,6 +138,7 @@ defmodule Spectre.Server.Checkpoint do
          {:ok, projection} <- migrate_if_needed(saved, state),
          :ok <- validate(projection, state),
          :ok <- validate_summary(projection[:chat_summary]),
+         :ok <- validate_navigation(projection, state),
          :ok <- Spectre.Server.Contracts.validate_assigns(state.server, projection.assigns),
          projection = restore_projection(state.agent, projection),
          :ok <- Spectre.Server.Contracts.validate_retained(state.server, projection) do
@@ -189,6 +190,7 @@ defmodule Spectre.Server.Checkpoint do
           Map.get(projection, :inference_usage, Spectre.Server.InferenceBudget.empty())
         ),
       chat_summary: Map.get(projection, :chat_summary),
+      navigation: projection[:navigation] || state[:navigation],
       dead_letters: Map.get(projection, :dead_letters, %{}),
       operations: Map.get(projection, :operations, %{}),
       external_submissions: Map.get(projection, :external_submissions, %{}),
@@ -494,6 +496,7 @@ defmodule Spectre.Server.Checkpoint do
       current: project_event(state.current),
       queue: Enum.map(:queue.to_list(state.queue), &project_event/1)
     }
+    |> optional(:navigation, state[:navigation], nil)
     |> optional(:chat_summary, Map.get(state, :chat_summary), nil)
     |> optional(
       :inference_usage,
@@ -504,6 +507,15 @@ defmodule Spectre.Server.Checkpoint do
 
   defp optional(map, _, default, default), do: map
   defp optional(map, key, value, _), do: Map.put(map, key, value)
+
+  defp validate_navigation(%{navigation: navigation}, state) do
+    catalog =
+      if state[:navigation], do: Spectre.Server.Runtime.Navigation.catalog(state.agent), else: []
+
+    Spectre.Flow.Navigation.validate_snapshot(navigation, catalog)
+  end
+
+  defp validate_navigation(_, _), do: :ok
 
   defp validate_summary(nil), do: :ok
   defp validate_summary(value) when is_binary(value), do: :ok

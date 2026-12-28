@@ -32,6 +32,7 @@ defmodule Spectre.Agent.Compiler do
     Module.register_attribute(module, :spectre_config, persist: false)
     Module.register_attribute(module, :spectre_named_classifiers, persist: false)
     Module.register_attribute(module, :spectre_rules, accumulate: true, persist: false)
+    Module.register_attribute(module, :spectre_navigation, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_exposed_flows, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_policies, accumulate: true, persist: false)
     Module.register_attribute(module, :spectre_after_actions, accumulate: true, persist: false)
@@ -218,6 +219,7 @@ defmodule Spectre.Agent.Compiler do
         config
       end
 
+    config = Spectre.Agent.Navigation.compile!(module, config, local_rules)
     router = Rules.compile_router!(module)
 
     %{

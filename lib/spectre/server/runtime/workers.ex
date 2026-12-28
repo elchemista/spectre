@@ -107,6 +107,7 @@ defmodule Spectre.Server.Runtime.Workers do
         :chat_summary,
         :current_flow,
         :current_scope,
+        :navigation,
         :active_command,
         :consumer,
         :services,

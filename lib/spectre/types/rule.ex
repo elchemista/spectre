@@ -104,9 +104,14 @@ defmodule Spectre.Rule do
       Spectre.Rule.checks_match?(rule, input)
   """
   @spec checks_match?(t(), Spectre.Input.t()) :: boolean()
-  def checks_match?(%__MODULE__{checks: []}, %Spectre.Input{}), do: true
+  def checks_match?(%__MODULE__{checks: checks}, %Spectre.Input{} = input),
+    do: input_checks_match?(checks, input)
 
-  def checks_match?(%__MODULE__{checks: checks}, %Spectre.Input{} = input) do
+  @doc false
+  @spec input_checks_match?(list(), Spectre.Input.t()) :: boolean()
+  def input_checks_match?([], %Spectre.Input{}), do: true
+
+  def input_checks_match?(checks, %Spectre.Input{} = input) do
     Enum.all?(checks, fn {field, expected} ->
       case check_value(input, field) do
         {:ok, actual} -> value_allowed?(actual, expected)

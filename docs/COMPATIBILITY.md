@@ -1,6 +1,15 @@
-# Compatibility in Spectre 0.5.3
+# Compatibility in Spectre 0.5.4
 
 For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver). A Root checkpoint, a mounted continuation and canonical GAM history have separate recovery contracts.
+
+## Moving from 0.5.3
+
+Conversational navigation is opt-in. The `navigation:` option on a flow or
+generation is now reserved for this feature. Agents without a catalog omit
+navigation from checkpoints. An older projection without a navigation field
+starts at chat when navigation is enabled. Changing a compiled Agent or
+Server still requires the usual [checkpoint migration](AGENT_SERVER.md#checkpoints-and-reconciliation).
+Update or remove saved topics in the migrator when removing destinations.
 
 ## Moving from 0.5.2
 
@@ -27,7 +36,7 @@ Canonical GAM history keeps its own storage format.
 
 ## Upgrading existing stores
 
-Existing Stack packages declaring `~> 0.5.0` accept 0.5.3. Keep the same
+Existing Stack packages declaring `~> 0.5.0` accept 0.5.4. Keep the same
 identity, operation configuration and storage when reopening a Domain.
 Test recovery on a copy before changing operation authority. Ordinary tasks
 require no new configuration.
