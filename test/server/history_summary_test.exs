@@ -1,7 +1,10 @@
 defmodule Spectre.Server.HistorySummaryTest do
   use ExUnit.Case, async: false
   alias __MODULE__, as: Probe
+  alias Spectre.Inference.Request
+  alias Spectre.Prompt.Plan
   alias Spectre.Server
+  alias Spectre.Test.Processes
 
   defmodule Model do
     def complete(_, _) do
@@ -45,7 +48,7 @@ defmodule Spectre.Server.HistorySummaryTest do
     end
 
     defp summarize([turn]) do
-      {:ok, plan} = Spectre.Prompt.Plan.compose(turn.user, [], [:agent])
+      {:ok, plan} = Plan.compose(turn.user, [], [:agent])
 
       ctx = %Spectre.Context{
         agent: __MODULE__,
@@ -53,7 +56,7 @@ defmodule Spectre.Server.HistorySummaryTest do
         state: %Spectre.State{}
       }
 
-      request = Spectre.Inference.Request.for_response(plan, ctx, model: SummaryModel)
+      request = Request.for_response(plan, ctx, model: SummaryModel)
 
       case Spectre.Inference.complete(__MODULE__, request, ctx) do
         {:ok, response} ->
@@ -81,7 +84,7 @@ defmodule Spectre.Server.HistorySummaryTest do
       |> Keyword.merge(opts)
       |> Server.start_link()
 
-    on_exit(fn -> Spectre.Test.Processes.stop(pid) end)
+    on_exit(fn -> Processes.stop(pid) end)
     pid
   end
 

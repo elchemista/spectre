@@ -2,7 +2,7 @@ defmodule Spectre.Server.Runtime.Turn do
   @moduledoc false
 
   # Tracks the active turn and flushes memory before the next queued input.
-  alias Spectre.Server.{Checkpoint, Runtime}
+  alias Spectre.Server.{Checkpoint, Memory, Metrics, Runtime}
   alias Spectre.Server.Runtime.{ActivityControl, Notifications, Waits, Workers}
 
   def finish(%{current: nil} = state) do
@@ -26,11 +26,11 @@ defmodule Spectre.Server.Runtime.Turn do
     if busy do
       state
     else
-      Spectre.Server.Metrics.emit(
+      Metrics.emit(
         state,
         [:turn, :stop],
         %{
-          duration_us: Spectre.Server.Metrics.elapsed(state[:turn_started_at]),
+          duration_us: Metrics.elapsed(state[:turn_started_at]),
           queued: :queue.len(state.queue)
         },
         %{}
@@ -59,7 +59,7 @@ defmodule Spectre.Server.Runtime.Turn do
         entry.event,
         [],
         fn state ->
-          Spectre.Server.Memory.remember(
+          Memory.remember(
             state.agent,
             entry.event.input,
             entry.text,

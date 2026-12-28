@@ -1,6 +1,7 @@
 defmodule Spectre.Server.GAM.Managed.Limits do
   @moduledoc false
 
+  alias ExGAM.Canonical.Value
   alias ExGAM.Consequence.Contract
   alias Spectre.Server.GAM.Managed.Material
 
@@ -83,7 +84,7 @@ defmodule Spectre.Server.GAM.Managed.Limits do
   defp problem({:require_fields, fields}, _, _) do
     unless is_map(fields) and not is_struct(fields) and
              Enum.all?(Map.keys(fields), &field_name?/1) and
-             ExGAM.Canonical.Value.validate(fields) == :ok,
+             Value.validate(fields) == :ok,
            do: {:require_fields, :invalid_field_map}
   end
 

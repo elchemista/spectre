@@ -2,7 +2,8 @@ defmodule Spectre.Server.Stream do
   @moduledoc false
   alias Spectre.Inference.{ProviderEvent, ProviderProtocol, StreamAdapter, StreamSanitizer}
   alias Spectre.Inference.Usage
-  alias Spectre.Server.{InferenceBudget, PublicProjection, TransportGuard}
+  alias Spectre.Server.{InferenceBudget, PublicProjection, Runtime, TransportGuard}
+  alias Spectre.Server.Runtime.Notifications
 
   def run(prepared, request, context, opts) do
     started_at = System.monotonic_time(:millisecond)
@@ -14,8 +15,7 @@ defmodule Spectre.Server.Stream do
          {:ok, preview?} <- preview(request, opts),
          {:ok, projection} <- PublicProjection.open(Keyword.get(opts, :public_projection)),
          {:ok, sanitizer} <- StreamSanitizer.new(opts),
-         {:ok, transport, _metadata} <-
-           adapter.open(prepared.descriptor, open_opts(prepared, adapter_opts, opts)) do
+         {:ok, transport} <- open(adapter, prepared, adapter_opts, opts) do
       guard = TransportGuard.start(adapter, transport, context, prepared.descriptor.id)
 
       state = %{
@@ -53,6 +53,15 @@ defmodule Spectre.Server.Stream do
           TransportGuard.finish(guard, result)
           result
       end
+    end
+  end
+
+  # Never let a malformed open reply masquerade as a completed inference.
+  defp open(adapter, prepared, adapter_opts, opts) do
+    case adapter.open(prepared.descriptor, open_opts(prepared, adapter_opts, opts)) do
+      {:ok, transport, metadata} when is_map(metadata) -> {:ok, transport}
+      {:error, _} = error -> error
+      _ -> {:error, :invalid_stream_open}
     end
   end
 
@@ -270,7 +279,7 @@ defmodule Spectre.Server.Stream do
     buffered = state.buffered_preview <> text
 
     if context[:activity_output] != nil or byte_size(buffered) >= state.max_bytes or
-         Spectre.Server.Runtime.Notifications.output_consumer_ready?(pid) do
+         Notifications.output_consumer_ready?(pid) do
       emit(state, buffered)
       ""
     else
@@ -289,7 +298,7 @@ defmodule Spectre.Server.Stream do
          text
        )
        when is_pid(consumer) and text != "" do
-    Spectre.Server.Runtime.notify_service(context, {:preview, id, generation, text})
+    Runtime.notify_service(context, {:preview, id, generation, text})
   end
 
   defp emit(_state, _text), do: :ok

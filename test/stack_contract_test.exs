@@ -222,6 +222,7 @@ defmodule SpectreStackContractTest do
   alias Spectre.Stack.Installation
   alias Spectre.Stack.Ref
   alias Spectre.Stack.Runtime
+  alias Spectre.Stack.Runtime.ResourceCache
   alias Spectre.Stack.Value
 
   alias SpectreStackContractTest.Agent, as: StackAgent
@@ -459,7 +460,7 @@ defmodule SpectreStackContractTest do
     assert {:ok, first} = Runtime.resolve(runtime, ref)
 
     assert {:ok, ^first} =
-             Spectre.Stack.Runtime.ResourceCache.lookup(runtime, Ref.key(ref))
+             ResourceCache.lookup(runtime, Ref.key(ref))
 
     Process.exit(first, :kill)
 

@@ -81,12 +81,13 @@ end
 defmodule SpectreDataDrivenExecutionTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Definition.Canonical
   alias Spectre.Execution.Expression
   alias Spectre.Execution.Program
   alias Spectre.Prompt.Fragment
   alias Spectre.Prompt.Materializer, as: PromptMaterializer
-  alias Spectre.Activity.Definition, as: ActivityDefinition
+  alias Spectre.Prompt.Predicate
   alias SpectreDataDrivenExecutionTest.Agent
   alias SpectreDataDrivenExecutionTest.Operations
 
@@ -371,16 +372,16 @@ defmodule SpectreDataDrivenExecutionTest do
 
   test "prompt predicates are registry-bound, pure, boolean and actually control placement" do
     assert {:ok, %{"predicate_ref" => "prompt_allow"}} =
-             Spectre.Prompt.Predicate.ref_data(:prompt_allow)
+             Predicate.ref_data(:prompt_allow)
 
     assert {:ok, %{"predicate_ref" => "prompt_allow"}} =
-             Spectre.Prompt.Predicate.ref_data("prompt_allow")
+             Predicate.ref_data("prompt_allow")
 
     assert {:error, {:invalid_prompt_predicate_ref, nil}} =
-             Spectre.Prompt.Predicate.ref_data(nil)
+             Predicate.ref_data(nil)
 
     assert {:error, :prompt_predicate_registry_required} =
-             Spectre.Prompt.Predicate.evaluate(
+             Predicate.evaluate(
                %{predicate_ref: "prompt_allow"},
                Spectre.Input.new("accepted"),
                %{},
@@ -388,7 +389,7 @@ defmodule SpectreDataDrivenExecutionTest do
              )
 
     assert {:error, {:invalid_prompt_predicate_ref, %{}}} =
-             Spectre.Prompt.Predicate.validate_ref(Agent, %{})
+             Predicate.validate_ref(Agent, %{})
 
     {:ok, content, placeholders} = Fragment.close_template("Input <%= @input.text %>")
 
@@ -443,7 +444,7 @@ defmodule SpectreDataDrivenExecutionTest do
              PromptMaterializer.render(invalid, "blocked", %{}, agent: Agent)
 
     assert {:error, {:prompt_condition_not_pure_boolean, _condition_ref}} =
-             Spectre.Prompt.Predicate.validate_ref(Agent, %{
+             Predicate.validate_ref(Agent, %{
                "predicate_ref" => "prompt_impure"
              })
   end

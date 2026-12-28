@@ -2,6 +2,8 @@ defmodule Spectre.Server.ManagedRevocationTest do
   use ExUnit.Case, async: false
 
   alias Spectre.Server
+  alias Spectre.Server.GAM.Managed
+  alias Spectre.Test.Processes
 
   defmodule Effect do
     @behaviour Spectre.Server.GAM.EffectAdapter
@@ -105,7 +107,7 @@ defmodule Spectre.Server.ManagedRevocationTest do
     GenServer.stop(server)
 
     {:ok, restarted} = Server.start_link(opts)
-    on_exit(fn -> Spectre.Test.Processes.stop(restarted) end)
+    on_exit(fn -> Processes.stop(restarted) end)
     assert {:ok, view} = Server.gam_view(restarted)
     assert Enum.any?(view.acts, &(&1.ref == revoked.primary.act.ref))
     assert {:ok, _} = Server.input(restarted, "after restart")
@@ -116,6 +118,6 @@ defmodule Spectre.Server.ManagedRevocationTest do
   test "the managed owner does not expose revocation to an unrelated actor" do
     server = start_supervised!({Server, options()})
     managed = :sys.get_state(server).managed_owner
-    assert {:error, :untrusted_governance_transport} = Server.GAM.Managed.revoke(managed)
+    assert {:error, :untrusted_governance_transport} = Managed.revoke(managed)
   end
 end

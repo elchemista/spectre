@@ -2,6 +2,8 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   use ExUnit.Case, async: false
   alias Spectre.Server
   alias Spectre.Server.GAM.Managed
+  alias Spectre.Server.GAM.Managed.Binding
+  alias Spectre.Test.Processes
 
   defmodule Effect do
     @behaviour Spectre.Server.GAM.EffectAdapter
@@ -115,6 +117,9 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     def handle_flow({:test, :protected}, input, ctx),
       do: propose(ctx, :deliver, %{body: input.text}, on_result: :sent)
 
+    def handle_flow({nil, :help}, input, ctx),
+      do: propose(ctx, :deliver, %{body: input.text}, on_result: :sent)
+
     def handle_pending(%{kind: :consent} = pending, %{text: "procedi pure"}, ctx),
       do: confirm_pending(ctx, pending.id)
 
@@ -168,6 +173,16 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     end
   end
 
+  defmodule EntryAgent do
+    use Spectre.Agent, stack: Stack, server: App
+    interrupt(:help, regex: ~r/^help$/)
+
+    flow :test, entry_policy: :confirm do
+      on(:send, regex: ~r/^ordinary$/, entry_policy: :free)
+      on(:protected, regex: ~r/^send$/, protected: true)
+    end
+  end
+
   defmodule PauseConfirmation do
     def init(opts), do: opts
 
@@ -214,7 +229,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
   def custom_interpret(%Spectre.Input{text: "procedi pure"}, _presentation), do: :confirm
 
   def custom_interpret(input, presentation),
-    do: Server.GAM.Managed.Binding.interpret(input, presentation)
+    do: Binding.interpret(input, presentation)
 
   setup do
     Process.register(self(), __MODULE__)
@@ -243,12 +258,56 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     material["presentation_ref"]
   end
 
+  defp start_entry_agent do
+    start_supervised!(
+      {Server,
+       agent: EntryAgent,
+       consumer: self(),
+       identity: %{subject: "entry"},
+       gam: [operations: %{deliver: []}]}
+    )
+  end
+
+  test "GAM executes an interrupt's own effect outside the interrupted flow" do
+    server = start_entry_agent()
+    assert {:ok, _} = Server.input(server, "ordinary")
+    assert_receive {:effect, %{body: "ordinary"}, %{current_flow: :test}}, 5_000
+    assert {:ok, _} = Server.input(server, "send")
+    entry = presentation()
+    assert :ok = Server.presented(server, entry)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+
+    assert {:ok, _} = Server.input(server, "help")
+    assert_receive {:effect, %{body: "help"}, %{current_flow: nil}}, 5_000
+    assert [%{status: :suspended}] = Server.status(server).pending
+  end
+
+  test "entry approval never confirms an effect proposed by its handler" do
+    server = start_entry_agent()
+
+    assert {:ok, _} = Server.input(server, "send")
+    entry = presentation()
+    assert :ok = Server.presented(server, entry)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+    assert {:ok, _} = Server.decide(server, nil, entry, :confirm)
+
+    effect = presentation()
+    refute effect == entry
+    assert :ok = Server.presented(server, effect)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+    assert {:error, _} = Server.decide(server, nil, entry, :confirm)
+    refute_received {:effect, _, _}
+    assert {:ok, _} = Server.decide(server, nil, effect, :confirm)
+    assert_receive {:effect, %{body: "send"}, _}, 5_000
+    assert_receive {:completed, {:governed, %{outcome: %{status: :succeeded}}}}, 5_000
+  end
+
   test "public startup always owns GAM and anonymous agents do not collide" do
     {:ok, first} = Server.start_link(agent: Agent, consumer: self())
     {:ok, second} = Server.start_link(agent: Agent, consumer: self())
 
     on_exit(fn ->
-      Enum.each([first, second], &Spectre.Test.Processes.stop/1)
+      Enum.each([first, second], &Processes.stop/1)
     end)
 
     assert {:ok, first_view} = Server.gam_view(first)
@@ -363,7 +422,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
         gam: [operations: %{deliver: [confirm: true]}]
       )
 
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     send(actor, {:submit, server})
     assert_receive {:actor_submission, {:ok, _}}, 5_000
     ref = presentation()
@@ -1173,7 +1232,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     ]
 
     {:ok, server} = Server.start_link(opts)
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     {:ok, interaction} = Server.input(server, "PRIVATE CONTRACT BODY")
     assert_receive {:effect, %{body: "PRIVATE CONTRACT BODY"}, _}, 5_000
 
@@ -1202,7 +1261,7 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     assert :ok = GenServer.stop(server)
 
     {:ok, restored} = Server.start_link(opts)
-    on_exit(fn -> Spectre.Test.Processes.stop(restored) end)
+    on_exit(fn -> Processes.stop(restored) end)
     assert map_size(Server.status(restored).dead_letters) == 1
     refute_receive {:effect, _, _}
     refute_receive :invalid_continuation_entered

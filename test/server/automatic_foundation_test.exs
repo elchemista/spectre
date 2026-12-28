@@ -2,11 +2,12 @@ defmodule Spectre.Server.AutomaticFoundationTest do
   use ExUnit.Case, async: false
 
   alias ExGAM, as: GAM
+  alias ExGAM.Ledger.Store.ETS, as: LedgerETS
+  alias Spectre.GAM.History
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.GAM.Managed.Authority
   alias Spectre.Server.GAM.Managed.LedgerStorage
   alias Spectre.Server.GAM.Managed.Store, as: Memory
-  alias ExGAM.Ledger.Store.ETS, as: LedgerETS
 
   defmodule Stack do
     use Spectre.Stack
@@ -205,10 +206,10 @@ defmodule Spectre.Server.AutomaticFoundationTest do
     assert original.owned == []
     :ok = Managed.close(managed)
     domain = original.refs.domain
-    assert {:ok, snapshot} = Spectre.GAM.History.load(selected, domain)
-    assert {:ok, count} = Spectre.GAM.History.verify(selected, domain)
+    assert {:ok, snapshot} = History.load(selected, domain)
+    assert {:ok, count} = History.verify(selected, domain)
     assert count == snapshot.revision
-    assert {:ok, rebuilt} = Spectre.GAM.History.replay(snapshot)
+    assert {:ok, rebuilt} = History.replay(snapshot)
     assert rebuilt.domain_ref == domain
     assert rebuilt.revision == snapshot.revision
     assert rebuilt.head_digest == snapshot.head_digest

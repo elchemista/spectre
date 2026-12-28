@@ -249,25 +249,14 @@ defmodule Spectre.Server.GAM.Managed.Binding do
              candidate.consequence,
              host.refs.domain
            ) do
-      message =
-        Map.get(
+      rendered =
+        render(
+          context.managed_operation,
+          entry.settings,
           context.managed_policy,
-          :message,
-          Keyword.get(entry.settings, :message, "Confermare questa operazione?")
+          material,
+          candidate
         )
-
-      rendered =
-        "Operation: " <>
-          Material.render(context.managed_operation) <>
-          "\n" <>
-          Material.render(message) <>
-          "\n\n" <>
-          Material.render(material["payload"])
-
-      rendered =
-        if material["bound"] == %{},
-          do: rendered,
-          else: rendered <> "\n" <> Material.render(material["bound"])
 
       consent = candidate.consent
 
@@ -285,7 +274,7 @@ defmodule Spectre.Server.GAM.Managed.Binding do
                reversibility: consent["reversibility"],
                alternatives: consent["alternatives"],
                renderer_ref: "spectre:managed:consumer:v1",
-               rendered_payload: Limits.render(rendered, candidate),
+               rendered_payload: rendered,
                prepared_at: System.system_time(:millisecond)
              }) do
         {:ok, presentation,
@@ -301,6 +290,33 @@ defmodule Spectre.Server.GAM.Managed.Binding do
          }}
       end
     end
+  end
+
+  defp render({:spectre, :entry, _}, _settings, _policy, material, _candidate),
+    do: Spectre.Server.GAM.Entry.render(material["payload"])
+
+  defp render(operation, settings, policy, material, candidate) do
+    message =
+      Map.get(
+        policy,
+        :message,
+        Keyword.get(settings, :message, "Confermare questa operazione?")
+      )
+
+    rendered =
+      "Operation: " <>
+        Material.render(operation) <>
+        "\n" <>
+        Material.render(message) <>
+        "\n\n" <>
+        Material.render(material["payload"])
+
+    rendered =
+      if material["bound"] == %{},
+        do: rendered,
+        else: rendered <> "\n" <> Material.render(material["bound"])
+
+    Limits.render(rendered, candidate)
   end
 
   defp recipient_refs(host, entry) do

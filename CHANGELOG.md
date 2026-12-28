@@ -6,6 +6,37 @@ minor releases may change public contracts. Patch releases ordinarily preserve t
 [0.5.0 migration guide](docs/MIGRATING_TO_0_4.md) before updating your dependency
 constraint and opening existing stores.
 
+## 0.5.4
+
+- Configure `entry_policy` on Agents, flows and routes. Free entry remains
+  the default. Managed GAM can govern entry or require a human decision
+  before dispatch or navigation. See [entry policies](docs/ROUTING.md#entry-policies).
+- Inspect inherited policies with `mix spectre.routes MyApp.Agent --tree`
+  or read the new `entry_policy` field with `--json`.
+- Preserve the source of a suspended entry across interrupts and restarts.
+  Failed attempts to resume or explain an entry report `{:entry_denied, reason}`.
+  See [resuming an entry request](docs/PENDING_LIFECYCLE.md#resuming-an-entry-request).
+- Finish synchronously handled mounted routes so the next input can run.
+- Monitor Server workers before service code starts. A provider that exits
+  immediately now reports its original exit reason instead of `:noproc`.
+- Opt local Agent flows into conversational navigation. A Server can enter,
+  suspend and resume topics while keeping the original route and GAM scope.
+  The bounded stack and application assigns survive checkpoint recovery.
+- Pass a decoder to `generate/3` to expose eligible topics to the response
+  model and receive a validated command shape from consolidated output.
+  Previews are disabled for these generations. Only `navigate/3` applies
+  the move, at most once per interaction. Reasoning in `<think>` blocks is
+  removed before decoding and cannot request a move.
+- Give the last explicit selection, a route or a move, the routing preference.
+  Entering a suspended topic resumes it. Leaving skips topics hidden from the
+  current input. Match the selected branch by path, retain the catalog on
+  reset and keep the menu consistent at stack capacity. See [Routing](docs/ROUTING.md).
+- Suppress nested reasoning and discard text before unmatched closing tags
+  in final replies. Reject empty navigation replies and moves assembled
+  across a reasoning block.
+- Return `{:error, :invalid_stream_open}` when an adapter returns a malformed
+  stream handle, preventing a failed open from being treated as a response.
+
 ## 0.5.3
 
 - Reject legacy consent, action hook and session declarations on Server agents.

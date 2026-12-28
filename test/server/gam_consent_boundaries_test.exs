@@ -7,8 +7,8 @@ defmodule Spectre.Server.GAMConsentBoundariesTest do
   alias ExGAM.{Candidate, Consent, Domain, Presentation, Scope}
   alias ExGAM.Domain.Sequencer
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server.GAM, as: Bridge
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use ExGAM.Mind, ref: "mind:consent-boundaries"

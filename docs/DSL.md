@@ -1,4 +1,4 @@
-# Declarative Agent DSL in 0.5.3
+# Declarative Agent DSL in 0.5.4
 
 Use DSL for declarations and ordinary Elixir for behavior. The Stack declares
 installed capabilities, the Agent declares recognition, and the Server contains
@@ -41,6 +41,9 @@ clause. The Server prompt root belongs in
 | `embedding Adapter, opts` | Configure vector recognition. |
 | `intent_dataset Adapter, opts` | Configure the example store/lookup contract. |
 | `router strategies: [...]` | Select recognition strategies and arbitration options. |
+| `entry_policy :free` | Set the Agent default for [entering a route or topic](ROUTING.md#entry-policies). Choose `:free`, `:governed` or `:confirm`. |
+| `flow name, entry_policy: :governed` | Override the inherited policy for this flow and its descendants. |
+| `flow name, navigation: [description: text, prompt: ref]` | Register a top-level [conversation topic](ROUTING.md#conversational-flow-navigation). Choose `mode: :push` to suspend the prior topic. The default is `:replace`. |
 | `flow name, defaults: [...] do ... end` | Group routes and inherit common declaration options. |
 | `on label, opts` | Declare recognition and a Server dispatch destination. |
 | `expose :documents` | Expose the single reusable flow contributed by the installed `:documents` package. Use `expose flows: [{:documents, :search}]` to choose a specific scope. |
@@ -61,7 +64,8 @@ permission grants. A missing model/adapter is not replaced by an invented API.
 | `dataset_lookup:` | Explicitly allow/exclude this route from dataset recognition. |
 | `match_with:` | Limit the strategies allowed to see this route. |
 | `check:` / `checks:` | Input-text/metadata visibility checks. |
-| `protected:` | Marks a sensitive route and requests standard bridge confirmation; not a mandate. |
+| `entry_policy:` | Override the flow policy for entering this route. |
+| `protected:` | Request confirmation for governed effects proposed from this route. |
 
 Flow nesting retains the complete taxonomy. A single flow uses `{flow, label}`;
 nested routes retain their path and mounted Activity routes retain scope. Use the scoped key when similar labels appear on different mounts. Do not discard those keys in a catch-all dispatcher.

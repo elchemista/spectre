@@ -1,8 +1,8 @@
 defmodule Spectre.Server.Submission do
   @moduledoc false
   alias ExGAM.Canonical.Value
-  alias Spectre.Server.GAM.Managed.Idempotency
   alias Spectre.Server.{Checkpoint, Command, SubmissionIndex}
+  alias Spectre.Server.GAM.Managed.Idempotency
 
   @spec acquire(map(), pid(), term(), map(), keyword()) :: tuple()
   def acquire(state, caller, operation, arguments, opts) do

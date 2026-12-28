@@ -1,6 +1,7 @@
 defmodule Spectre.Server.PreRouteTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
+  alias Spectre.Turn.Handler.Reply
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
   # behavior independently of the public Server automatic GAM bootstrap.
@@ -8,7 +9,7 @@ defmodule Spectre.Server.PreRouteTest do
   defmodule Handler do
     def handle_turn(request, _) do
       case request.input.text do
-        "owned" -> {:reply, Spectre.Turn.Handler.Reply.new("owned by integration")}
+        "owned" -> {:reply, Reply.new("owned by integration")}
         _ -> :cont
       end
     end

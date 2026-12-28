@@ -535,6 +535,7 @@ end
 defmodule SpectreActivityInjectTest do
   use ExUnit.Case, async: false
 
+  alias Spectre.Activity.Mount
   alias Spectre.Definition
   alias Spectre.Input
   alias Spectre.Journal.Recorder
@@ -549,13 +550,12 @@ defmodule SpectreActivityInjectTest do
   alias Spectre.Router.SemanticCache
   alias Spectre.Router.Support
   alias Spectre.Rule
-  alias Spectre.Activity.Mount
   alias Spectre.State
   alias Spectre.State.Codec
   alias SpectreActivityInjectTest.Agent
   alias SpectreActivityInjectTest.AmbiguityJournalStore
-  alias SpectreActivityInjectTest.ScopedLearningAgent
   alias SpectreActivityInjectTest.ScopedLearningActivity
+  alias SpectreActivityInjectTest.ScopedLearningAgent
 
   test "a prompt plan without injections preserves the legacy task byte-for-byte" do
     task = "Keep  leading space\n\nand trailing newline\n"

@@ -6,12 +6,13 @@ defmodule Spectre.Server.NoEffectCorrectionTest do
   use ExUnit.Case, async: false
 
   alias ExGAM, as: GAM
+  alias ExGAM.Attempt.Executor, as: AttemptExecutor
   alias ExGAM.{Domain, Scope}
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server
   alias Spectre.Server.GAM, as: Bridge
   alias Spectre.Server.Store.Disk
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use ExGAM.Mind, ref: "mind:no-effect-correction"
@@ -34,7 +35,7 @@ defmodule Spectre.Server.NoEffectCorrectionTest do
   end
 
   defmodule Executor do
-    @behaviour GAM.Attempt.Executor
+    @behaviour AttemptExecutor
     defdelegate executor_ref(), to: Spectre.Test.GAM.Executor
     defdelegate contract_ref(), to: Spectre.Test.GAM.Executor
 
@@ -42,7 +43,7 @@ defmodule Spectre.Server.NoEffectCorrectionTest do
       send(opts[:observer], {:execution, act.ref, attempt.ref})
 
       {:ok, evidence} =
-        GAM.Attempt.Executor.outcome_evidence(
+        AttemptExecutor.outcome_evidence(
           act,
           attempt,
           :definitive_no_effect,
@@ -60,7 +61,7 @@ defmodule Spectre.Server.NoEffectCorrectionTest do
 
     def observe(act, attempt, input, _opts) do
       {:ok, evidence} =
-        GAM.Attempt.Executor.outcome_evidence(act, attempt, input.status, Runtime.now(),
+        AttemptExecutor.outcome_evidence(act, attempt, input.status, Runtime.now(),
           payload: "independently verified correction of provider receipt"
         )
 

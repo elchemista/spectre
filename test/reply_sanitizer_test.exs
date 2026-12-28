@@ -145,6 +145,36 @@ defmodule SpectreReplySanitizerTest do
     assert Sanitizer.sanitize("a<al>1</al>b<al>2</al>c") == "abc"
   end
 
+  test "nested reasoning and provider-supplied closing tags never appear in the final reply" do
+    for text <- [
+          "private</think>Ciao",
+          "<think>a<think>b</think>private</think>Ciao",
+          "<THINK type=\"text\">private</THINK >Ciao"
+        ] do
+      assert Sanitizer.sanitize(text) == "Ciao"
+    end
+
+    assert Sanitizer.sanitize("Ciao<think>unfinished") == "Ciao"
+    assert Sanitizer.sanitize("<think>private") == ""
+  end
+
+  test "streaming suppresses the entire nested reasoning block across chunks" do
+    {:ok, state} = StreamSanitizer.new([])
+    {:ok, "", state} = StreamSanitizer.push(state, "<think>outer<thi")
+    {:ok, "", state} = StreamSanitizer.push(state, "nk>inner</think>private</th")
+    {:ok, text, state} = StreamSanitizer.push(state, "ink >Ciao")
+    {:ok, rest, _} = StreamSanitizer.finish(state)
+    assert text <> rest == "Ciao"
+  end
+
+  test "an orphan close discards any provisional prefix still in the sanitizer" do
+    {:ok, state} = StreamSanitizer.new([])
+    {:ok, "", state} = StreamSanitizer.push(state, "IN")
+    {:ok, text, state} = StreamSanitizer.push(state, "TERNAL\nprivate</think>Ciao")
+    {:ok, rest, _} = StreamSanitizer.finish(state)
+    assert text <> rest == "Ciao"
+  end
+
   test "Unicode case folding never shifts block offsets and wrapper tags ignore case" do
     assert Sanitizer.sanitize("İstanbul <THINK>gizli</tHiNk> cevap") == "İstanbul  cevap"
     assert Sanitizer.sanitize("<RePlY>Città già pronta</rEpLy>") == "Città già pronta"

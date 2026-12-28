@@ -11,6 +11,7 @@ defmodule Spectre.Stack.Definition do
   alias Spectre.Stack.Installation
   alias Spectre.Stack.Package
   alias Spectre.Stack.Ref
+  alias Spectre.Stack.Tools
   alias Spectre.Stack.Value
 
   @version 1
@@ -56,7 +57,7 @@ defmodule Spectre.Stack.Definition do
     validate_header!(id, owner, version, contract, installations)
     installations = Enum.map(installations, &Installation.rebuild!/1)
     validate_unique_installations!(installations)
-    Spectre.Stack.Tools.table!(installations)
+    Tools.table!(installations)
     validate_activity_requirements!(activities, installations)
     validate_compatibility!(installations)
 
@@ -256,7 +257,7 @@ defmodule Spectre.Stack.Definition do
       |> Enum.uniq()
 
     if required != [] do
-      tools = Spectre.Stack.Tools.scoped_table!(installations)
+      tools = Tools.scoped_table!(installations)
       unavailable = Enum.reject(required, &match?(%{}, tools[&1]))
 
       if unavailable != [],

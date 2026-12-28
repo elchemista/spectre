@@ -1,15 +1,20 @@
 defmodule Spectre.MixProject do
   use Mix.Project
 
-  @version "0.5.3"
+  @version "0.5.4"
   @source_url "https://github.com/elchemista/spectre"
   @homepage_url "https://spectre.guide"
   @example_files ~w(
     docs/examples/agent_server_quickstart.exs
+    docs/examples/entry_policies.exs
     docs/examples/parcel_support.exs
     docs/examples/outreach_agent.exs
     docs/examples/external_approval.exs
     docs/examples/routing-eval.jsonl
+    docs/examples/navigation/run.exs
+    docs/examples/navigation/prompts/chat.text.heex
+    docs/examples/navigation/prompts/booking.text.heex
+    docs/examples/navigation/prompts/policies.text.heex
     docs/examples/core_agents/run.exs
     docs/examples/core_agents/core_agents.exs
     docs/examples/core_agents/prompts/chat.text.heex
@@ -248,6 +253,8 @@ defmodule Spectre.MixProject do
           Spectre.Stack,
           Spectre.Stack.Conformance,
           Spectre.Agent,
+          Spectre.Flow.Navigation,
+          Spectre.Flow.Navigation.Decoder,
           Spectre.Turn.Handler,
           Spectre.Turn.Handler.Request,
           Spectre.Turn.Handler.Reply,

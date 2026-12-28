@@ -3,6 +3,7 @@ defmodule Spectre.Server.Runtime.Storage do
 
   # Rebinds the checkpoint and fences commands from the previous Domain.
   # Only an explicit recovery policy can allow fallback to volatile storage.
+  alias ExGAM.Domain.Recovery.Policy
   alias Spectre.Server.{ActivityMounts, Checkpoint, Runtime}
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Runtime.{Notifications, Outbox}
@@ -70,9 +71,9 @@ defmodule Spectre.Server.Runtime.Storage do
         _ -> []
       end
 
-    case ExGAM.Domain.Recovery.Policy.normalize(config[:recovery_policy]) do
+    case Policy.normalize(config[:recovery_policy]) do
       {:ok, policy} ->
-        ExGAM.Domain.Recovery.Policy.recover(
+        Policy.recover(
           policy,
           %{domain_ref: config[:domain], phase: phase, reason: reason, last_verified: nil},
           Keyword.get(config, :recovery_timeout, 5_000)

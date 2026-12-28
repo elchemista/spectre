@@ -61,13 +61,15 @@ defmodule SpectreEffectExecutorContractTest.Agent do
 
   use Spectre.Agent
 
+  alias Spectre.Effect.Executor.Mount
+
   Spectre.Extension.register!(
     __MODULE__,
     SpectreEffectExecutorContractTest.Extension,
     executors: [
       {:observation, SpectreEffectExecutorContractTest.Executor, extension_option: :mounted},
       {:raw_observation, SpectreEffectExecutorContractTest.Executor},
-      Spectre.Effect.Executor.Mount.new(
+      Mount.new(
         :missing_executor,
         SpectreEffectExecutorContractTest.MissingExecutor
       )

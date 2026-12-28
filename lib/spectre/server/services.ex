@@ -8,9 +8,11 @@ defmodule Spectre.Server.Services do
   """
   alias Spectre.Inference
   alias Spectre.Inference.Request
+  alias Spectre.Router.LLMClassifier
+  alias Spectre.Server.{Catalog, Planning, ReplyRenderer, ServiceContext}
 
   def generate(request, context, opts) do
-    ctx = Spectre.Server.ServiceContext.build(context, request.input, opts, request.assigns)
+    ctx = ServiceContext.build(context, request.input, opts, request.assigns)
 
     with {:ok, plan} <- Spectre.Prompt.build(ctx.agent, request.prompt, ctx, ctx.opts),
          inference <- Request.for_response(plan, ctx, ctx.opts),
@@ -21,7 +23,7 @@ defmodule Spectre.Server.Services do
   end
 
   def classify(request, context, opts) do
-    ctx = Spectre.Server.ServiceContext.build(context, request.input, opts, %{})
+    ctx = ServiceContext.build(context, request.input, opts, %{})
     choices = request.choices || []
     pending_context = classification_context(request.context)
     assigns = Keyword.get(ctx.opts, :classifier_assigns, %{}) |> Map.new()
@@ -32,7 +34,7 @@ defmodule Spectre.Server.Services do
       |> Keyword.put(:pending_context, pending_context)
       |> Keyword.put(:classifier_assigns, Map.put(assigns, :pending_context, pending_context))
 
-    with {:ok, route} <- Spectre.Router.LLMClassifier.classify(ctx.input.text, choices, opts) do
+    with {:ok, route} <- LLMClassifier.classify(ctx.input.text, choices, opts) do
       {:classified, route.label}
     end
   end
@@ -50,9 +52,9 @@ defmodule Spectre.Server.Services do
   defp classification_context(_), do: nil
 
   def respond(content, context, opts) when is_atom(content) do
-    ctx = Spectre.Server.ServiceContext.build(context, context.input, opts, %{})
+    ctx = ServiceContext.build(context, context.input, opts, %{})
 
-    case Spectre.Server.ReplyRenderer.render(content, ctx, ctx.opts) do
+    case ReplyRenderer.render(content, ctx, ctx.opts) do
       {:ok, text} -> {:rendered, text}
       {:error, _} = error -> error
     end
@@ -72,8 +74,7 @@ defmodule Spectre.Server.Services do
   defp consolidate(text, false, ctx) do
     {:ok,
      %{
-       text:
-         Spectre.ActionPlanner.clean_reply(text, ctx, Spectre.Server.Catalog.planner_options(ctx)),
+       text: Spectre.ActionPlanner.clean_reply(text, ctx, Catalog.planner_options(ctx)),
        proposals: [],
        planning: false,
        model_output: text
@@ -81,7 +82,7 @@ defmodule Spectre.Server.Services do
   end
 
   defp consolidate(text, true, ctx) do
-    with {:ok, result} <- Spectre.Server.Planning.prepare_context(text, ctx) do
+    with {:ok, result} <- Planning.prepare_context(text, ctx) do
       {:ok, %{text: result.text, proposals: result.actions, planning: true}}
     end
   end

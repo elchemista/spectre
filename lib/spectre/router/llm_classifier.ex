@@ -8,8 +8,8 @@ defmodule Spectre.Router.LLMClassifier do
   alias Spectre.Inference.Request
   alias Spectre.Inference.Response
   alias Spectre.Input
-  alias Spectre.Prompt.Plan
   alias Spectre.Prompt
+  alias Spectre.Prompt.Plan
   alias Spectre.Provider.Call
   alias Spectre.Provider.Failure
   alias Spectre.Route

@@ -132,6 +132,7 @@ defmodule Spectre.Agent.Options do
 
   @spec rule(keyword()) :: keyword()
   def rule(opts) do
+    Spectre.Agent.EntryPolicy.validate!(opts)
     reject_training_opts!(opts)
 
     opts

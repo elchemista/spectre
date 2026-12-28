@@ -69,6 +69,7 @@ end
 defmodule Spectre.ServerDiagnosticsTest do
   use ExUnit.Case, async: false
   import ExUnit.CaptureIO
+  alias Mix.Tasks.Spectre.Routes
   alias Spectre.Doctor
   alias Spectre.Doctor.Report
 
@@ -104,7 +105,7 @@ defmodule Spectre.ServerDiagnosticsTest do
 
   test "route destinations identify mounted Servers and root inheritance" do
     json =
-      capture_io(fn -> Mix.Tasks.Spectre.Routes.run([inspect(__MODULE__.Agent), "--json"]) end)
+      capture_io(fn -> Routes.run([inspect(__MODULE__.Agent), "--json"]) end)
 
     routes = json |> Spectre.JSON.decode!() |> Map.new(&{&1["intent"], &1})
     assert routes["hello"]["server"] == inspect(__MODULE__.Server)

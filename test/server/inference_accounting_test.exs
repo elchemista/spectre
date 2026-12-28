@@ -3,6 +3,7 @@ defmodule Spectre.Server.InferenceAccountingTest do
   alias Spectre.Inference.ProviderEvent
   alias Spectre.Server
   alias Spectre.Server.InferenceBudget
+  alias Spectre.Test.Processes
   alias __MODULE__, as: Probe
 
   defmodule Model do
@@ -112,7 +113,7 @@ defmodule Spectre.Server.InferenceAccountingTest do
   defmodule Classifier do
     def complete(_, _) do
       send(Probe, :classifier_called)
-      nested = Spectre.Server.InferenceBudget.run(fn -> {:error, :nested_call_started} end)
+      nested = InferenceBudget.run(fn -> {:error, :nested_call_started} end)
       send(Probe, {:nested, nested})
       {:ok, %{text: "PRICE", usage: %{input_tokens: 60, output_tokens: 10, cost: 1}}}
     end
@@ -158,7 +159,7 @@ defmodule Spectre.Server.InferenceAccountingTest do
         |> Keyword.merge(opts)
       )
 
-    on_exit(fn -> Spectre.Test.Processes.stop(pid) end)
+    on_exit(fn -> Processes.stop(pid) end)
     pid
   end
 

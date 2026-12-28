@@ -2,8 +2,10 @@ defmodule Spectre.Server.GAM.Managed.Executor do
   @moduledoc false
   @behaviour ExGAM.Attempt.Executor
   alias ExGAM, as: GAM
+  alias ExGAM.Canonical.Value
   alias Spectre.Server.GAM.{Effect, Managed}
   alias Spectre.Server.GAM.Managed.{Broker, Content, Payload}
+  alias Spectre.Server.Metrics
 
   {:ok, principal} =
     GAM.Principal.new(%{kind: :service, attributes: %{"name" => "spectre-managed-executor-v1"}})
@@ -96,7 +98,7 @@ defmodule Spectre.Server.GAM.Managed.Executor do
   end
 
   defp execute_effect(effect, act, context, opts) do
-    started = Spectre.Server.Metrics.now()
+    started = Metrics.now()
     result = Effect.execute(effect, act.consequence["payload"], context)
 
     outcome =
@@ -107,7 +109,7 @@ defmodule Spectre.Server.GAM.Managed.Executor do
 
     Spectre.Telemetry.emit(
       [:server, :effect, :stop],
-      %{duration_us: Spectre.Server.Metrics.elapsed(started)},
+      %{duration_us: Metrics.elapsed(started)},
       %{outcome: outcome},
       opts
     )
@@ -136,7 +138,7 @@ defmodule Spectre.Server.GAM.Managed.Executor do
   defp public_reason(reason) when is_atom(reason), do: reason
 
   defp public_reason(reason) do
-    %{digest: ExGAM.Canonical.Value.digest!(reason)}
+    %{digest: Value.digest!(reason)}
   end
 
   @spec result(GAM.Act.t(), GAM.Attempt.t(), atom(), term(), keyword()) :: term()

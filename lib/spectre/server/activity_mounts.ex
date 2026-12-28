@@ -13,7 +13,8 @@ defmodule Spectre.Server.ActivityMounts do
   """
   use Supervisor
 
-  alias Spectre.Server.{Checkpoint, Command, Runtime}
+  alias Spectre.Server.{Activities, ActivityBinding, Checkpoint, Command, Runtime}
+  alias Spectre.Server.GAM.Managed
 
   @doc false
   @spec start_link(map()) :: Supervisor.on_start()
@@ -33,8 +34,8 @@ defmodule Spectre.Server.ActivityMounts do
              state.activity_mount_supervisor,
              mount_spec(state, mount, retry_of: previous, command_id: state.active_command)
            ),
-         {:ok, {owner, _}} <- Spectre.Server.ActivityBinding.query_owner(state),
-         {:ok, identity} <- Spectre.Server.Activities.view(owner, key) do
+         {:ok, {owner, _}} <- ActivityBinding.query_owner(state),
+         {:ok, identity} <- Activities.view(owner, key) do
       {:ok, Map.take(identity, [:ref, :key])}
     else
       {:error, _} = error -> error
@@ -51,7 +52,7 @@ defmodule Spectre.Server.ActivityMounts do
     %{
       id: mount.id,
       restart: policy,
-      start: {Spectre.Server.ActivityBinding, :start_mount, [state, mount, opts]}
+      start: {ActivityBinding, :start_mount, [state, mount, opts]}
     }
   end
 
@@ -216,7 +217,7 @@ defmodule Spectre.Server.ActivityMounts do
     |> Keyword.put(
       :checkpoint_domain,
       if(state.managed_owner,
-        do: {state.managed_owner, Spectre.Server.GAM.Managed.info(state.managed_owner).domain},
+        do: {state.managed_owner, Managed.info(state.managed_owner).domain},
         else: nil
       )
     )
@@ -227,10 +228,10 @@ defmodule Spectre.Server.ActivityMounts do
   def refresh_checkpoint(opts) do
     case opts[:checkpoint_domain] do
       {owner, original} ->
-        if Spectre.Server.GAM.Managed.info(owner).domain == original do
+        if Managed.info(owner).domain == original do
           opts
         else
-          current = Spectre.Server.GAM.Managed.runtime_checkpoint(owner)
+          current = Managed.runtime_checkpoint(owner)
           Keyword.put(opts, :checkpoint, checkpoint(current, opts[:activity_mount].id))
         end
 

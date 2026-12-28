@@ -1,5 +1,6 @@
 defmodule Spectre.Server.PayloadStorageTest do
   use ExUnit.Case, async: false
+  alias ExGAM.Domain.Sequencer
   alias Spectre.Server
   alias Spectre.Server.GAM.Managed.Store, as: Memory
 
@@ -273,7 +274,7 @@ defmodule Spectre.Server.PayloadStorageTest do
       state = server |> :sys.get_state() |> Map.fetch!(:managed_owner) |> :sys.get_state()
       assert {:ok, snapshot} = ExGAM.Ledger.Store.load(state.store, state.refs.domain, [])
       assert_private_absent(snapshot, url)
-      projection = ExGAM.Domain.Sequencer.projection(state.domain)
+      projection = Sequencer.projection(state.domain)
       assert_private_absent(projection, url)
     end
 

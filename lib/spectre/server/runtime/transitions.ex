@@ -10,8 +10,10 @@ defmodule Spectre.Server.Runtime.Transitions do
     Callbacks,
     Commands,
     Consent,
+    Entry,
     Input,
     Lifecycle,
+    Navigation,
     Notifications,
     Turn,
     Waits
@@ -118,15 +120,7 @@ defmodule Spectre.Server.Runtime.Transitions do
             input: Map.get(routing, :input, event.input)
         }
 
-        state = Turn.update_current(state, event)
-        selected = Map.get(routing, :route)
-
-        state =
-          if selected,
-            do: %{state | current_flow: selected.flow, current_scope: selected.scope},
-            else: state
-
-        dispatch_flow(state, key, event)
+        Entry.route(state, key, event)
 
       {:unmatched, routing} when is_map(routing) ->
         event = %{event | routing: routing}
@@ -209,6 +203,8 @@ defmodule Spectre.Server.Runtime.Transitions do
       do: Lifecycle.callback(state, completion, result)
 
   def apply_result(state, %{tag: tag, event: event} = worker, result) do
+    pending = Map.get(state.pending, Map.get(worker, :pending_id))
+
     state =
       case Map.get(worker, :pending_id) do
         nil ->
@@ -217,8 +213,6 @@ defmodule Spectre.Server.Runtime.Transitions do
         id ->
           # A bridge error leaves the unresolved consent available for retry
           # or explanation. A terminal result resolves it.
-          pending = Map.get(state.pending, id)
-
           if (match?({:error, _}, result) and pending) && pending.kind == :consent do
             restore_failed_pending(state, worker, pending)
           else
@@ -226,7 +220,38 @@ defmodule Spectre.Server.Runtime.Transitions do
           end
       end
 
-    Callbacks.conversation(state, :handle_result, [tag, result], event)
+    origin = if pending, do: pending.origin, else: event
+
+    if match?(%{entry_request: _}, origin) and
+         worker.kind in [
+           :propose,
+           :confirm_pending,
+           :reject_pending,
+           :resume_pending,
+           :explain_pending,
+           :delivery,
+           :consent_expiry
+         ] do
+      Entry.complete(state, worker, pending, result)
+    else
+      Callbacks.conversation(state, :handle_result, [tag, result], event)
+    end
+  end
+
+  def enter_route(state, key, event) do
+    state = Turn.update_current(state, event)
+    selected = Map.get(event.routing, :route)
+
+    state =
+      if selected do
+        state = Entry.track_source(state, selected)
+        %{state | current_flow: selected.flow, current_scope: selected.scope}
+      else
+        state
+      end
+
+    state = Navigation.selected(state, selected, event)
+    dispatch_flow(state, key, event)
   end
 
   @spec dispatch_flow(map(), term(), map()) :: map()

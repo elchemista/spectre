@@ -102,6 +102,7 @@ defmodule SpectreCoverageCompletionTest do
   alias Spectre.Result
   alias Spectre.Router.Context, as: RouterContext
   alias Spectre.Router.SemanticCache.Learned
+  alias Spectre.Router.SemanticCache.Learned.Sources
   alias Spectre.State
   alias Spectre.State.Codec
 
@@ -874,7 +875,7 @@ defmodule SpectreCoverageCompletionTest do
         |> Keyword.put(:semantic_cache_source, [first, second])
 
       assert {:ok, rows} =
-               Spectre.Router.SemanticCache.Learned.Sources.offline_dataset_rows(opts)
+               Sources.offline_dataset_rows(opts)
 
       assert Enum.map(rows, & &1.text) == ["first alpha", "second beta", "third alpha"]
     end

@@ -2,7 +2,7 @@ defmodule SpectreHexReleaseContractTest do
   use ExUnit.Case, async: true
 
   @root Path.expand("..", __DIR__)
-  @release "0.5.3"
+  @release "0.5.4"
   @historical_release "0.4.0"
   @workflow Path.join(@root, ".github/workflows/ci.yml")
   @satellite_apps ~w(
@@ -39,6 +39,11 @@ defmodule SpectreHexReleaseContractTest do
     priv/templates/spectre.gen.installable/installable_test.exs.eex
   )
   @public_package_assets ~w(
+    docs/examples/entry_policies.exs
+    docs/examples/navigation/run.exs
+    docs/examples/navigation/prompts/chat.text.heex
+    docs/examples/navigation/prompts/booking.text.heex
+    docs/examples/navigation/prompts/policies.text.heex
     docs/examples/core_agents/run.exs
     docs/examples/core_agents/core_agents.exs
     docs/examples/core_agents/prompts/chat.text.heex

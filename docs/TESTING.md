@@ -1,4 +1,4 @@
-# Testing Spectre 0.5.3
+# Testing Spectre 0.5.4
 
 The CI workflow is the source of truth for release checks. It tests Elixir
 `1.19.x` / OTP `28.x` and Elixir `1.20.x` / OTP `29.x`. Use separate build

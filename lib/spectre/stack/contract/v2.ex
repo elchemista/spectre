@@ -8,6 +8,7 @@ defmodule Spectre.Stack.Contract.V2 do
   mutating or retaining V1 as the native Manifest contract.
   """
 
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Authority.Envelope
   alias Spectre.Canonical.Value
   alias Spectre.Definition, as: CompiledDefinition
@@ -15,7 +16,6 @@ defmodule Spectre.Stack.Contract.V2 do
   alias Spectre.Execution.Closure
   alias Spectre.Execution.Program
   alias Spectre.Operation.Registry, as: OperationRegistry
-  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Stack.Definition, as: StackDefinition
   alias Spectre.Stack.Installation
 

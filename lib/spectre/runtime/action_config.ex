@@ -10,6 +10,7 @@ defmodule Spectre.ActionConfig do
   alias Spectre.Action.Provider.Mount
   alias Spectre.Definition
   alias Spectre.Extension
+  alias Spectre.Stack.Binding
 
   @type action_config :: {module(), keyword()} | nil
   @type planner_config :: {module(), keyword()} | nil
@@ -95,7 +96,7 @@ defmodule Spectre.ActionConfig do
       |> normalize_explicit_planner!()
 
     contributed =
-      case Spectre.Stack.Binding.selected_service(definition, Spectre.Action.Planner) do
+      case Binding.selected_service(definition, Spectre.Action.Planner) do
         nil ->
           definition.extensions |> Enum.map(&Extension.action_planner/1) |> Enum.reject(&is_nil/1)
 

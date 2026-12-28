@@ -57,6 +57,9 @@ end
 defmodule Spectre.IntentDatasetBoundariesTest do
   use ExUnit.Case, async: false
   import ExUnit.CaptureIO
+  alias Mix.Tasks.Spectre.IntentDataset.Embed
+  alias Mix.Tasks.Spectre.IntentDataset.Export
+  alias Mix.Tasks.Spectre.Routes
   alias Spectre.IntentDataset
   alias Spectre.IntentDataset.Embedding
   alias Spectre.Router.SemanticCache.Learned.Index
@@ -279,14 +282,14 @@ defmodule Spectre.IntentDatasetBoundariesTest do
   @tag :tmp_dir
   test "CLI usage and provider errors explain failures without creating output", %{tmp_dir: dir} do
     assert_raise Mix.Error, ~r/expected: mix spectre.intent_dataset.embed/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Embed.run([])
+      Embed.run([])
     end
 
     path = source(dir, [%{text: "pricing", label: "unknown"}])
     output = Path.join(dir, "output.jsonl")
 
     assert_raise Mix.Error, ~r/intent dataset embedding failed.*unknown_label/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Embed.run([inspect(@agent), path, output])
+      Embed.run([inspect(@agent), path, output])
     end
 
     refute File.exists?(output)
@@ -300,7 +303,7 @@ defmodule Spectre.IntentDatasetBoundariesTest do
 
     capture_io(fn ->
       assert :ok =
-               Mix.Tasks.Spectre.IntentDataset.Export.run([
+               Export.run([
                  inspect(@agent),
                  path,
                  "--source",
@@ -311,15 +314,15 @@ defmodule Spectre.IntentDatasetBoundariesTest do
     assert File.read!(path) =~ "static price"
 
     assert_raise Mix.Error, ~r/expected: mix spectre.intent_dataset.export/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Export.run([inspect(@agent), path, "--unknown"])
+      Export.run([inspect(@agent), path, "--unknown"])
     end
 
     assert_raise Mix.Error, ~r/invalid dataset source/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Export.run([inspect(@agent), path, "--source", "invalid"])
+      Export.run([inspect(@agent), path, "--source", "invalid"])
     end
 
     assert_raise Mix.Error, ~r/dataset_store_unavailable/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Export.run([
+      Export.run([
         inspect(Spectre.IntentDatasetBoundariesTest.UnavailableDatasetAgent),
         path
       ])
@@ -329,7 +332,7 @@ defmodule Spectre.IntentDatasetBoundariesTest do
     File.write!(parent_file, "preserve me")
 
     assert_raise Mix.Error, ~r/intent dataset export failed/, fn ->
-      Mix.Tasks.Spectre.IntentDataset.Export.run([
+      Export.run([
         inspect(@agent),
         Path.join(parent_file, "export.jsonl")
       ])
@@ -355,7 +358,7 @@ defmodule Spectre.IntentDatasetBoundariesTest do
             }} = Router.route(module, "price")
 
     assert_raise Mix.Error, ~r/expected: mix spectre.routes/, fn ->
-      Mix.Tasks.Spectre.Routes.run([])
+      Routes.run([])
     end
   end
 

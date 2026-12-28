@@ -42,6 +42,7 @@ end
 defmodule Spectre.IntentDatasetEmbedTest do
   use ExUnit.Case, async: false
   import ExUnit.CaptureIO
+  alias Mix.Tasks.Spectre.IntentDataset.Embed
   alias Spectre.IntentDataset
   alias Spectre.IntentDataset.Embedding
   alias Spectre.Router.SemanticCache.Learned.Index
@@ -80,7 +81,7 @@ defmodule Spectre.IntentDatasetEmbedTest do
 
     text =
       capture_io(fn ->
-        assert :ok = Mix.Tasks.Spectre.IntentDataset.Embed.run([inspect(@agent), source, output])
+        assert :ok = Embed.run([inspect(@agent), source, output])
       end)
 
     assert text =~ "1 embedded, 1 reused"

@@ -1,9 +1,9 @@
 defmodule SpectreRuntimeActivityContractsTest do
   use ExUnit.Case, async: true
 
-  alias Spectre.Router.IndexProfile
   alias Spectre.Activity.Applicability
   alias Spectre.Activity.PromptBudget
+  alias Spectre.Router.IndexProfile
 
   describe "routing index profiles" do
     test "support deterministic defaults, keyword input, and portable round-trips" do

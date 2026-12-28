@@ -3,7 +3,7 @@ defmodule Spectre.Server.Runtime.Workers do
 
   # Builds service contexts and starts monitored work for the Runtime owner.
   # Timers and worker replies share the original Runtime envelope.
-  alias Spectre.Server.{ActivityBinding, ActivityMounts, Runtime}
+  alias Spectre.Server.{ActivityBinding, ActivityMounts, InferenceBudget, Metrics, Runtime}
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Runtime.Turn
 
@@ -76,9 +76,9 @@ defmodule Spectre.Server.Runtime.Workers do
 
   def start(state, kind, tag, event, opts, function, extra \\ []) do
     owner = self()
-    started_at = Spectre.Server.Metrics.now()
+    started_at = Metrics.now()
 
-    Spectre.Server.Metrics.emit(
+    Metrics.emit(
       state,
       [:worker, :start],
       %{active: map_size(state.workers) + 1},
@@ -107,6 +107,7 @@ defmodule Spectre.Server.Runtime.Workers do
         :chat_summary,
         :current_flow,
         :current_scope,
+        :navigation,
         :active_command,
         :consumer,
         :services,
@@ -115,16 +116,12 @@ defmodule Spectre.Server.Runtime.Workers do
         :control
       ])
 
-    {:ok, pid} =
-      Task.Supervisor.start_child(
-        Spectre.Server.TaskSupervisor,
-        fn ->
-          if budget_token, do: Spectre.Server.InferenceBudget.bind(owner, budget_token)
-          send(owner, {Runtime, ref, :result, function.(snapshot)})
-        end
-      )
+    {pid, monitor} =
+      start_monitored(owner, ref, fn ->
+        if budget_token, do: InferenceBudget.bind(owner, budget_token)
+        send(owner, {Runtime, ref, :result, function.(snapshot)})
+      end)
 
-    monitor = Process.monitor(pid)
     timeout = Keyword.get(opts, :timeout, Keyword.get(state.opts, :worker_timeout, 30_000))
 
     timer =
@@ -165,6 +162,28 @@ defmodule Spectre.Server.Runtime.Workers do
       )
 
     %{state | workers: Map.put(state.workers, ref, worker)}
+  end
+
+  # An immediate exit before Process.monitor/1 would lose the service's
+  # reason and report :noproc. Watch the owner only while waiting to start.
+  defp start_monitored(owner, ref, run) do
+    {:ok, pid} =
+      Task.Supervisor.start_child(Spectre.Server.TaskSupervisor, fn ->
+        owner_monitor = Process.monitor(owner)
+
+        receive do
+          {^ref, :start} ->
+            Process.demonitor(owner_monitor, [:flush])
+            run.()
+
+          {:DOWN, ^owner_monitor, :process, ^owner, _reason} ->
+            :ok
+        end
+      end)
+
+    monitor = Process.monitor(pid)
+    send(pid, {ref, :start})
+    {pid, monitor}
   end
 
   def cancel_timer(nil), do: :ok

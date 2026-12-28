@@ -26,6 +26,7 @@ end
 
 defmodule Spectre.ServerRegistryTest do
   use ExUnit.Case, async: false
+  alias Spectre.Server.Ref
   alias Spectre.Server.Registry, as: ServerRegistry
   @agent Spectre.ServerRegistryTest.Agent
   @registry __MODULE__.Owners
@@ -73,7 +74,7 @@ defmodule Spectre.ServerRegistryTest do
              )
 
     assert length(Enum.uniq([first, second, other])) == 3
-    ref = Spectre.Server.Ref.new(@agent, "first")
+    ref = Ref.new(@agent, "first")
     assert %{agent: @agent, ref: ^ref} = Spectre.Server.identity(first)
     assert {:ok, [{^first, ^ref}]} = ServerRegistry.owners(@agent, @registry, 1)
     assert {:ok, [{^first, ^ref}, {^second, _}]} = ServerRegistry.owners(@agent, @registry, 5)

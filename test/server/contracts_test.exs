@@ -2,6 +2,8 @@ defmodule Spectre.Server.ContractsTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
   alias Spectre.Server.{Checkpoint, Contracts}
+  alias Spectre.Server.Store.Disk
+  alias Spectre.Test.Processes
 
   defmodule App do
     use Spectre.Server
@@ -64,7 +66,7 @@ defmodule Spectre.Server.ContractsTest do
         consumer: self()
       )
 
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     {:ok, id} = Server.input(server, "bad_state")
     assert_receive {Server, ^server, {:callback_error, ^id, :handle_flow, reason}}, 5000
     assert reason.kind == :contract
@@ -86,7 +88,7 @@ defmodule Spectre.Server.ContractsTest do
         assigns: %{actor: actor}
       )
 
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     {:ok, id} = Server.input(server, "bad_tag")
 
     assert_receive {Server, ^server,
@@ -100,7 +102,7 @@ defmodule Spectre.Server.ContractsTest do
     {:ok, actor} = Actor.start_link(self())
     Process.register(actor, __MODULE__)
     path = Path.join(System.tmp_dir!(), "result-contracts-#{System.unique_integer([:positive])}")
-    {:ok, store} = Server.Store.Disk.start_link(path: path)
+    {:ok, store} = Disk.start_link(path: path)
     on_exit(fn -> File.rm_rf(path) end)
 
     opts = [
@@ -114,7 +116,7 @@ defmodule Spectre.Server.ContractsTest do
 
     {:ok, server} = Server.Runtime.start_link(opts)
 
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     {:ok, id} = Server.input(server, "result")
     assert_receive {Server, ^server, {:callback_error, ^id, :handle_result, reason}}, 5000
     assert_received :effect_invoked
@@ -127,22 +129,22 @@ defmodule Spectre.Server.ContractsTest do
     assert Process.alive?(server)
     GenServer.stop(server)
     {:ok, restored} = Server.Runtime.start_link(opts)
-    on_exit(fn -> Spectre.Test.Processes.stop(restored) end)
+    on_exit(fn -> Processes.stop(restored) end)
     assert map_size(Server.status(restored).dead_letters) == 1
     refute_receive :effect_invoked
   end
 
   test "restore rejects portable but application-invalid assigns before init can repair them" do
     path = Path.join(System.tmp_dir!(), "contracts-#{System.unique_integer([:positive])}")
-    {:ok, store} = Server.Store.Disk.start_link(path: path)
+    {:ok, store} = Disk.start_link(path: path)
     on_exit(fn -> File.rm_rf(path) end)
     opts = [agent: Agent, server: App, checkpoint: {store, :session}]
     {:ok, server} = Server.Runtime.start_link(opts)
     GenServer.stop(server)
-    {:ok, %{revision: revision, value: bytes}} = Server.Store.Disk.fetch(store, :session)
+    {:ok, %{revision: revision, value: bytes}} = Disk.fetch(store, :session)
     {:ok, projection} = Checkpoint.decode_snapshot(bytes)
     {:ok, corrupt} = Checkpoint.encode_value(%{projection | assigns: %{count: "wrong"}})
-    assert {:ok, _} = Server.Store.Disk.compare_and_swap(store, :session, revision, corrupt)
+    assert {:ok, _} = Disk.compare_and_swap(store, :session, revision, corrupt)
     assert {:error, _} = Server.Runtime.start_link(opts)
 
     migrated_opts =
@@ -267,12 +269,12 @@ defmodule Spectre.Server.ContractsTest do
 
   test "migration cannot silently remove a retained explicit continuation" do
     path = Path.join(System.tmp_dir!(), "retained-contract-#{System.unique_integer([:positive])}")
-    {:ok, store} = Server.Store.Disk.start_link(path: path)
+    {:ok, store} = Disk.start_link(path: path)
     on_exit(fn -> File.rm_rf(path) end)
     opts = [agent: Agent, server: App, checkpoint: {store, :session}]
     {:ok, server} = Server.Runtime.start_link(opts)
     GenServer.stop(server)
-    {:ok, %{revision: revision, value: bytes}} = Server.Store.Disk.fetch(store, :session)
+    {:ok, %{revision: revision, value: bytes}} = Disk.fetch(store, :session)
     {:ok, projection} = Checkpoint.decode_snapshot(bytes)
     # A previous release accepted this explicit tag. Its approved migration
     # keeps reconciliation facts, but the new Server no longer declares it.
@@ -287,7 +289,7 @@ defmodule Spectre.Server.ContractsTest do
     }
 
     {:ok, bytes} = Checkpoint.encode_value(%{projection | pending: %{"wait" => pending}})
-    {:ok, _} = Server.Store.Disk.compare_and_swap(store, :session, revision, bytes)
+    {:ok, _} = Disk.compare_and_swap(store, :session, revision, bytes)
 
     opts =
       Keyword.merge(opts,

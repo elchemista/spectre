@@ -1,8 +1,8 @@
 defmodule Spectre.Server.GAM.Managed.Gate do
   @moduledoc false
   use GenServer
-  alias Spectre.Server.GAM.Managed.Approval
   alias ExGAM.Canonical.Value
+  alias Spectre.Server.GAM.Managed.Approval
 
   @doc false
   def prepare_external(server, presentation, approver, deadline, revision, activity_mount),

@@ -2,6 +2,9 @@ defmodule Spectre.ServerGeneratorsTest do
   use ExUnit.Case, async: false
   import ExUnit.CaptureIO
 
+  alias Mix.Tasks.Spectre.IntentDataset.Export
+  alias Mix.Tasks.Spectre.Routes
+
   @tag :tmp_dir
   test "server generator preflights three files and produces a working OTP application", %{
     tmp_dir: dir
@@ -36,11 +39,11 @@ defmodule Spectre.ServerGeneratorsTest do
     assert_receive {Spectre.Server, ^pid, {:response, ^interaction, "Hello!", metadata}}, 1_000
     assert is_binary(metadata[:message_id])
 
-    human = capture_io(fn -> assert :ok = Mix.Tasks.Spectre.Routes.run([module]) end)
+    human = capture_io(fn -> assert :ok = Routes.run([module]) end)
     assert human =~ "#{server}"
     assert human =~ "support greeting → handle_flow/3"
 
-    json = capture_io(fn -> assert :ok = Mix.Tasks.Spectre.Routes.run([module, "--json"]) end)
+    json = capture_io(fn -> assert :ok = Routes.run([module, "--json"]) end)
 
     assert {:ok, [%{"intent" => "greeting", "flow_path" => ["support"], "server" => ^server}]} =
              Spectre.JSON.decode(json)
@@ -87,7 +90,7 @@ defmodule Spectre.ServerGeneratorsTest do
     path = Path.join(dir, "verified.jsonl")
 
     capture_io(fn ->
-      assert :ok = Mix.Tasks.Spectre.IntentDataset.Export.run([inspect(module), path])
+      assert :ok = Export.run([inspect(module), path])
     end)
 
     assert [%{"text" => "verified price", "embedding" => nil}] =
@@ -98,7 +101,7 @@ defmodule Spectre.ServerGeneratorsTest do
 
     capture_io(fn ->
       assert :ok =
-               Mix.Tasks.Spectre.IntentDataset.Export.run([
+               Export.run([
                  inspect(module),
                  path,
                  "--include-unverified"

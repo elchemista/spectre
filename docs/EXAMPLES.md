@@ -1,6 +1,6 @@
 # AgentServer examples
 
-These examples use the 0.5.3 Core. Recognition lives in an Agent. Application
+These examples use the 0.5.4 Core. Recognition lives in an Agent. Application
 behavior lives in a Server and installed capabilities live in a Stack.
 The complete nine-package, GAM-backed workflow is in
 [`integration/stack_tools`](https://github.com/elchemista/spectre_ecosystem/blob/main/integration/stack_tools/README.md).
@@ -12,6 +12,49 @@ The Agent recognizes pricing by pattern or local text similarity. The Server
 returns a fixed reply. The script starts the process, sends one input and
 reads the response using its interaction ID.
 [Source walkthrough](../README.md#build-a-deterministic-agent).
+
+## Approve or reject route entry
+
+From the Spectre checkout, run the [terminal demo](examples/entry_policies.exs).
+It uses local regex rules and an in-memory GAM Domain. No model, Stack or
+external service is required.
+
+```sh
+mix run docs/examples/entry_policies.exs
+```
+
+The script prints the [route tree](ROUTING.md#entry-policies) and sends
+three messages to the same Server.
+
+| Input | Effective policy | What you see |
+| --- | --- | --- |
+| `prices` | `:free` from the Agent | The Server replies with a price. |
+| `availability` | `:governed` from `booking` | GAM admits the entry and the Server reports two available seats. |
+| `refund` | `:confirm` from `payments` | The consumer displays a request to leave booking and open the refund form. |
+
+```text
+Open route "payments" / "refund"?
+Current context is "booking". This authorizes only this transition.
+```
+
+Type `no` to stay in booking. Run the script again and type `yes` to see
+`Refund form opened. No money has moved.` Only the second choice invokes
+the refund handler. The example never proposes a payment operation.
+
+In the script, `MyApp.Terminal` is the trusted consumer. It prints the
+exact GAM Presentation, acknowledges it with `presented/2` and waits for
+the pending event. It then submits the user's choice with `decide/4` and
+matches the reply to the **decision** interaction ID. In an application,
+use the [same protocol](MANAGED_GAM.md#present-consent-through-the-trusted-consumer)
+with an authenticated user and a separate control for each choice.
+
+## Conversational flow navigation
+
+Run `mix run docs/examples/navigation/run.exs`. A deterministic response
+model switches from chat to booking, answers a question about dogs and
+resumes the booking with eight passengers. The script checks the active topic
+and suspended stack after every answer. [Server and decoder](examples/navigation/run.exs)
+· [Routing guide](ROUTING.md#conversational-flow-navigation).
 
 ## Two parcel cases in one conversation
 

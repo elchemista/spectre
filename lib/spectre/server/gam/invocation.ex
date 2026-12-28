@@ -8,8 +8,8 @@ defmodule Spectre.Server.GAM.Invocation do
   integrations retain their existing Activity envelope and root observation path.
   """
   alias ExGAM, as: GAM
-  alias ExGAM.{Evidence, Ingress, Scope, SubmissionContext}
   alias ExGAM.Canonical.Value
+  alias ExGAM.{Evidence, Ingress, Scope, SubmissionContext}
   alias Spectre.Server.GAM.Managed.Payload
 
   @doc "Builds attribution Evidence inside the authenticated Domain ingress."

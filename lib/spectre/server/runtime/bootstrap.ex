@@ -3,10 +3,16 @@ defmodule Spectre.Server.Runtime.Bootstrap do
 
   # Builds the initial state, attaches the managed Domain and starts the application.
   # This runs on the owner, including when a reset installs a fresh session.
+  alias Spectre.Agent.Compiler
+
   alias Spectre.Server.{
     ActivityBinding,
     ActivityMounts,
+    Contracts,
     Failure,
+    GAM,
+    InferenceBudget,
+    PermissionDiagnostics,
     Runtime,
     Session,
     Submission,
@@ -36,7 +42,7 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       {:ok, state}
     else
       with {:ok, gam} <-
-             Spectre.Server.GAM.pin_domain(state.gam, Workers.service_context(state, nil)),
+             GAM.pin_domain(state.gam, Workers.service_context(state, nil)),
            state = ActivityBinding.connect(%{state | gam: gam}, :start),
            {:ok, supervisor} <- ActivityMounts.start_link(state) do
         {:ok, %{state | activity_mount_supervisor: supervisor}}
@@ -65,7 +71,7 @@ defmodule Spectre.Server.Runtime.Bootstrap do
     Code.ensure_loaded!(agent)
 
     if function_exported?(agent, :__spectre_definition__, 0) do
-      Spectre.Agent.Compiler.validate_server!(agent.__spectre_definition__())
+      Compiler.validate_server!(agent.__spectre_definition__())
     end
 
     server = Keyword.get(opts, :server) || server_binding(agent)
@@ -73,8 +79,8 @@ defmodule Spectre.Server.Runtime.Bootstrap do
     opts = Keyword.merge(server_options(server), opts)
 
     opts = history_options(agent, opts)
-    Spectre.Server.Contracts.validate_configuration!(server)
-    Spectre.Server.PermissionDiagnostics.validate_options!(agent, opts)
+    Contracts.validate_configuration!(server)
+    PermissionDiagnostics.validate_options!(agent, opts)
     {attachment, opts} = Keyword.pop(opts, :managed_attachment)
     {activity, opts} = Keyword.pop(opts, :activity)
 
@@ -89,19 +95,22 @@ defmodule Spectre.Server.Runtime.Bootstrap do
         opts
       end
 
-    Spectre.Server.InferenceBudget.limits(
-      inference_budget: Keyword.get(opts, :activity_inference_budget, [])
-    )
+    InferenceBudget.limits(inference_budget: Keyword.get(opts, :activity_inference_budget, []))
 
     state =
       agent
-      |> new_state(server, opts)
-      |> Map.put(:activity, activity)
+      |> new_state(server, opts, activity)
       |> Map.put(:managed_hosted, not is_nil(attachment))
       |> setup_managed_gam(attachment)
 
     validate_initial_state!(state)
     Map.put(state, :tool_bindings, Tool.bindings!(state))
+  end
+
+  defp initial_navigation(agent, activity, opts) do
+    unless activity || opts[:activity_mount] || opts[:runtime_scope] not in [:agent, nil] do
+      agent |> Spectre.Server.Runtime.Navigation.catalog() |> Spectre.Flow.Navigation.initial()
+    end
   end
 
   defp history_options(agent, opts) do
@@ -210,12 +219,12 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       else: []
   end
 
-  def new_state(agent, server, opts) do
+  def new_state(agent, server, opts, activity \\ nil) do
     %{
       agent: agent,
       server: server,
       runtime_pid: self(),
-      activity: nil,
+      activity: activity,
       activity_connection: nil,
       identity: Keyword.get(opts, :identity, %{}),
       assigns: Keyword.get(opts, :assigns, %{}),
@@ -245,9 +254,11 @@ defmodule Spectre.Server.Runtime.Bootstrap do
       sequence: 0,
       history: [],
       chat_summary: nil,
-      inference_usage: Spectre.Server.InferenceBudget.empty(),
-      inference_limits: Spectre.Server.InferenceBudget.limits(opts),
+      inference_usage: InferenceBudget.empty(),
+      inference_limits: InferenceBudget.limits(opts),
       current_flow: nil,
+      navigation: initial_navigation(agent, activity, opts),
+      entry_policies: Spectre.Agent.EntryPolicy.catalog(agent),
       current_scope: nil,
       outbox: %{},
       inbox: %{},

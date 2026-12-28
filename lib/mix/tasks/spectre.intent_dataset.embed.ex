@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Spectre.IntentDataset.Embed do
   """
   use Mix.Task
 
+  alias Spectre.IntentDataset.Embedding
+
   @shortdoc "Prepare intent dataset embeddings without classifier training"
 
   @impl true
@@ -21,7 +23,7 @@ defmodule Mix.Tasks.Spectre.IntentDataset.Embed do
         Mix.Task.run("app.start")
         agent = name |> String.split(".") |> Module.concat()
 
-        case Spectre.IntentDataset.Embedding.prepare(agent, source, output) do
+        case Embedding.prepare(agent, source, output) do
           {:ok, stats} ->
             Mix.shell().info(
               "Prepared #{stats.examples} intent examples: #{stats.embedded} embedded, #{stats.reused} reused → #{stats.path}"

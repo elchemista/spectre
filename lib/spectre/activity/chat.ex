@@ -5,6 +5,8 @@ defmodule Spectre.Activity.Chat do
   through the same command path as an application callback.
   """
   alias Spectre.Server
+  alias Spectre.Server.Activities
+  alias Spectre.Server.ActivityBinding
 
   @type decision ::
           :cont
@@ -23,8 +25,8 @@ defmodule Spectre.Activity.Chat do
     case Map.get(Keyword.get(config, :integration_services, %{}), __MODULE__) do
       {module, opts} ->
         entries =
-          case Spectre.Server.ActivityBinding.query_owner(state) do
-            {:ok, {owner, _}} -> Spectre.Server.Activities.list(owner)
+          case ActivityBinding.query_owner(state) do
+            {:ok, {owner, _}} -> Activities.list(owner)
             _ -> []
           end
 

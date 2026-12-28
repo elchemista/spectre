@@ -115,6 +115,7 @@ defmodule SpectreTurnHandlerTest do
 
   alias Spectre.Turn.Handler.Reply
   alias Spectre.Turn.Handler.Request
+  alias Spectre.Turn.Handlers
   alias SpectreTurnHandlerTest.First
   alias SpectreTurnHandlerTest.Second
 
@@ -176,7 +177,7 @@ defmodule SpectreTurnHandlerTest do
   end
 
   defp dispatch(handlers) do
-    Spectre.Turn.Handlers.dispatch(%Spectre.Context{
+    Handlers.dispatch(%Spectre.Context{
       agent: @agent,
       input: Spectre.Input.new("question"),
       state: %Spectre.State{},

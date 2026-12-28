@@ -3,6 +3,8 @@ defmodule Spectre.Server.Command do
   @enforce_keys [:kind, :args]
   defstruct [:kind, :args, opts: []]
 
+  alias Spectre.Flow.Navigation
+  alias Spectre.Server.{ActivityBinding, ActivityMounts, InputWait}
   alias Spectre.Server.Checkpoint
   alias Spectre.Stack.Value, as: StackValue
 
@@ -11,6 +13,7 @@ defmodule Spectre.Server.Command do
   @kinds [
     :respond,
     :generate,
+    :navigate,
     :classify,
     :propose,
     :call_actor,
@@ -87,7 +90,17 @@ defmodule Spectre.Server.Command do
   defp validate_args(:generate, [prompt], opts) when is_atom(prompt) or is_binary(prompt),
     do: generation(opts)
 
+  defp validate_args(:navigate, [move], opts) do
+    if Keyword.keys(opts) -- [:on_result] == [] and
+         move == Navigation.normalize(move),
+       do: Checkpoint.validate_value(opts),
+       else: {:error, :invalid_navigation_command}
+  end
+
   defp validate_args(:classify, [_input], opts), do: timeout(opts)
+
+  defp validate_args(:propose, [{:spectre, :entry, _}, _], _opts),
+    do: {:error, :reserved_entry_operation}
 
   defp validate_args(:propose, [name, args], opts)
        when (is_atom(name) or is_binary(name) or is_tuple(name)) and is_map(args),
@@ -123,7 +136,7 @@ defmodule Spectre.Server.Command do
 
   defp validate_args(:signal_activity, [target, signal], opts) do
     with :ok <- activity_control(target, opts),
-         :ok <- Spectre.Server.ActivityBinding.validate_signal({:signal, signal}),
+         :ok <- ActivityBinding.validate_signal({:signal, signal}),
          do: Checkpoint.validate_value(signal)
   end
 
@@ -134,13 +147,13 @@ defmodule Spectre.Server.Command do
        do: Checkpoint.validate_value(value)
 
   defp validate_args(:delegate, [id, input], opts) when not is_nil(id) do
-    with :ok <- Spectre.Server.ActivityMounts.validate_input(input), do: timeout(opts)
+    with :ok <- ActivityMounts.validate_input(input), do: timeout(opts)
   end
 
   defp validate_args(:call_actor, [_actor, _request], opts), do: timeout(opts)
 
   defp validate_args(:await_reply, [id], opts) when not is_nil(id) do
-    with :ok <- timeout(opts), do: Spectre.Server.InputWait.validate(opts)
+    with :ok <- timeout(opts), do: InputWait.validate(opts)
   end
 
   defp validate_args(:resolve_await, [id, _result], _opts) when not is_nil(id), do: :ok
@@ -220,12 +233,27 @@ defmodule Spectre.Server.Command do
   end
 
   defp generation(opts) do
-    with :ok <- timeout(opts) do
+    with :ok <- timeout(opts), :ok <- navigation_options(opts) do
       if is_boolean(Keyword.get(opts, :planning, false)) and
            is_boolean(Keyword.get(opts, :stream, false)) and
            Keyword.get(opts, :preview, :auto) in [:auto, :off, :required],
          do: :ok,
          else: {:error, :invalid_generation_options}
+    end
+  end
+
+  defp navigation_options(opts) do
+    case Keyword.fetch(opts, :navigation) do
+      :error ->
+        :ok
+
+      {:ok, decoder} ->
+        if is_atom(decoder) and Code.ensure_loaded?(decoder) and
+             function_exported?(decoder, :decode, 1) and
+             Keyword.get(opts, :planning, false) == false and
+             Keyword.get(opts, :preview, :off) == :off,
+           do: :ok,
+           else: {:error, :invalid_navigation_options}
     end
   end
 

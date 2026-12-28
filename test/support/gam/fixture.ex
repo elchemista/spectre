@@ -116,7 +116,7 @@ defmodule Spectre.Test.GAM.Fixture do
   alias ExGAM.GovernedAct.Execution
   alias ExGAM.Ledger.Store.{ETS, Mock}
   alias ExGAM.Scope.Opening
-  alias Spectre.Test.GAM.{Clock, Executor, IdSource, Ingress}
+  alias Spectre.Test.GAM.{Clock, Executor, IdSource, Ingress, ProjectionStore}
 
   @default_now 1_000_000
   @default_generation 7
@@ -366,8 +366,8 @@ defmodule Spectre.Test.GAM.Fixture do
   defp projection_options(opts) do
     if System.get_env("SPECTRE_TEST_PROJECTION") == "1" and
          not Keyword.has_key?(opts, :projection_store) do
-      {:ok, storage} = Spectre.Test.GAM.ProjectionStore.start_link()
-      Keyword.put(opts, :projection_store, {Spectre.Test.GAM.ProjectionStore, server: storage})
+      {:ok, storage} = ProjectionStore.start_link()
+      Keyword.put(opts, :projection_store, {ProjectionStore, server: storage})
     else
       opts
     end

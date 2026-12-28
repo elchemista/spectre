@@ -2,6 +2,7 @@ defmodule Spectre.Server.Store.Binding do
   @moduledoc false
   alias ExGAM.Adapter
   alias Spectre.Server.{Checkpoint, Store}
+  alias Spectre.Stack.Runtime
 
   def configured(opts), do: resolve(opts, nil)
 
@@ -49,7 +50,7 @@ defmodule Spectre.Server.Store.Binding do
   defp provider_store(installation, stack, runtime, fallback) do
     with %{adapter: adapter, resource: resource} <- installation.package.metadata[:server_store],
          {:ok, ref} <- Spectre.Stack.resolve(stack, :resource, resource) do
-      case Spectre.Stack.Runtime.resolve(runtime, ref) do
+      case Runtime.resolve(runtime, ref) do
         {:ok, pid} -> {:ok, {adapter, pid}}
         {:error, {:unknown_stack_runtime_ref, _}} -> {:ok, fallback}
         {:error, reason} -> {:error, {:coordination_store_unavailable, reason}}

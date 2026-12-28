@@ -6,10 +6,10 @@ defmodule Spectre.Server.UnifiedStoreTest do
   alias ExGAM.Domain.Projection.Store, as: ProjectionStore
   alias ExGAM.Ledger
   alias ExGAM.Ledger.Store.Disk, as: LedgerDisk
-  alias Spectre.Test.GAM.ProjectionStore, as: ProjectionMemory
   alias Spectre.Server
   alias Spectre.Server.GAM.Managed.LedgerStorage
   alias Spectre.Server.Store.Disk
+  alias Spectre.Test.GAM.ProjectionStore, as: ProjectionMemory
 
   # One behaviour, one reference and no application-authored GAM adapter modules.
   # The disk and RAM delegates stand in for a host-owned database in these tests.

@@ -1,6 +1,9 @@
 defmodule Spectre.Server.ActivityMountsTest do
   use ExUnit.Case, async: true
+  alias Spectre.Inference.ProviderEvent
   alias Spectre.Server
+  alias Spectre.Server.Activities
+  alias Spectre.Server.PreRoute
 
   defmodule ActivityServer do
     use Spectre.Server
@@ -232,7 +235,7 @@ defmodule Spectre.Server.ActivityMountsTest do
   end
 
   defp assert_failed(coordinator, ref, deadline) do
-    case Spectre.Server.Activities.view(coordinator, ref) do
+    case Activities.view(coordinator, ref) do
       {:ok, %{status: :failed}} ->
         :ok
 
@@ -253,7 +256,7 @@ defmodule Spectre.Server.ActivityMountsTest do
     end
 
     def request_transport_item(%{phase: 0} = state) do
-      send(self(), {:chunk, Spectre.Inference.ProviderEvent.delta("preview")})
+      send(self(), {:chunk, ProviderEvent.delta("preview")})
       {:ok, %{state | phase: 1}}
     end
 
@@ -447,7 +450,7 @@ defmodule Spectre.Server.ActivityMountsTest do
 
   test "Activity pre-route does not execute Agent turn handlers" do
     assert :cont =
-             Spectre.Server.PreRoute.handle(Root, Spectre.Input.new("ping"), %{
+             PreRoute.handle(Root, Spectre.Input.new("ping"), %{
                activity_mount: %{id: :work}
              })
   end

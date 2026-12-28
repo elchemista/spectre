@@ -41,11 +41,23 @@ defmodule Spectre.Server.Checkpoint do
   belong to the configured application adapter.
   """
   alias Spectre.Canonical.Value
-  alias Spectre.Payload.Store, as: PayloadStore
-  alias Spectre.Server.GAM.Managed
-  alias Spectre.Server.Store.Disk
   alias Spectre.{Definition, Route}
+  alias Spectre.Payload.Store, as: PayloadStore
+
+  alias Spectre.Server.{
+    Contracts,
+    Diagnostics,
+    InferenceBudget,
+    InputWait,
+    Metrics,
+    Runtime,
+    SubmissionIndex,
+    Tool
+  }
+
+  alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Router
+  alias Spectre.Server.Store.Disk
   alias Spectre.Server.TaskGuard
 
   @max_bytes 16 * 1_024 * 1_024 - 16_384
@@ -138,9 +150,10 @@ defmodule Spectre.Server.Checkpoint do
          {:ok, projection} <- migrate_if_needed(saved, state),
          :ok <- validate(projection, state),
          :ok <- validate_summary(projection[:chat_summary]),
-         :ok <- Spectre.Server.Contracts.validate_assigns(state.server, projection.assigns),
+         :ok <- validate_navigation(projection, state),
+         :ok <- Contracts.validate_assigns(state.server, projection.assigns),
          projection = restore_projection(state.agent, projection),
-         :ok <- Spectre.Server.Contracts.validate_retained(state.server, projection) do
+         :ok <- Contracts.validate_retained(state.server, projection) do
       migrated? =
         Map.get(saved, :definition_fingerprint) != Map.get(projection, :definition_fingerprint)
 
@@ -183,12 +196,12 @@ defmodule Spectre.Server.Checkpoint do
         current: projection.current,
         queue: :queue.from_list(projection.queue)
     }
+    |> optional(:interrupted_route, projection[:interrupted_route], nil)
     |> Map.merge(%{
       inference_usage:
-        Spectre.Server.InferenceBudget.validate!(
-          Map.get(projection, :inference_usage, Spectre.Server.InferenceBudget.empty())
-        ),
+        InferenceBudget.validate!(Map.get(projection, :inference_usage, InferenceBudget.empty())),
       chat_summary: Map.get(projection, :chat_summary),
+      navigation: Spectre.Server.Runtime.Navigation.restored(projection, state[:navigation]),
       dead_letters: Map.get(projection, :dead_letters, %{}),
       operations: Map.get(projection, :operations, %{}),
       external_submissions: Map.get(projection, :external_submissions, %{}),
@@ -213,7 +226,7 @@ defmodule Spectre.Server.Checkpoint do
   defp restore_input_focus(pending) do
     Enum.find_value(pending, fn
       {id, %{status: :foreground, input_wait: wait}} ->
-        if Spectre.Server.InputWait.live?(wait), do: id
+        if InputWait.live?(wait), do: id
 
       _ ->
         nil
@@ -252,7 +265,7 @@ defmodule Spectre.Server.Checkpoint do
 
       configuration ->
         {module, store, key} = storage(configuration)
-        started = Spectre.Server.Metrics.now()
+        started = Metrics.now()
         projection = projection(state)
 
         with {:ok, bytes, cache} <-
@@ -265,25 +278,25 @@ defmodule Spectre.Server.Checkpoint do
              size = byte_size(bytes),
              {:ok, bytes} <- protect_payload(bytes, opts, key, state.checkpoint_revision),
              {:ok, revision} <- commit(module, store, key, state.checkpoint_revision, bytes) do
-          Spectre.Server.Metrics.emit(
+          Metrics.emit(
             state,
             [:checkpoint, :stop],
             %{
-              duration_us: Spectre.Server.Metrics.elapsed(started),
+              duration_us: Metrics.elapsed(started),
               bytes: size,
               stored_bytes: byte_size(bytes)
             },
             %{outcome: :ok}
           )
 
-          Spectre.Server.Diagnostics.changed(state, revision)
+          Diagnostics.changed(state, revision)
           Map.put(%{state | checkpoint_revision: revision}, :seen_index_cache, cache)
         else
           {:error, reason} ->
-            Spectre.Server.Metrics.emit(
+            Metrics.emit(
               state,
               [:checkpoint, :stop],
-              %{duration_us: Spectre.Server.Metrics.elapsed(started)},
+              %{duration_us: Metrics.elapsed(started)},
               %{outcome: :error}
             )
 
@@ -293,7 +306,7 @@ defmodule Spectre.Server.Checkpoint do
   end
 
   defp checkpoint_failure(state, reason) do
-    case Spectre.Server.Runtime.checkpoint_failed(state, reason) do
+    case Runtime.checkpoint_failed(state, reason) do
       {:ok, continued} ->
         continued
 
@@ -494,16 +507,27 @@ defmodule Spectre.Server.Checkpoint do
       current: project_event(state.current),
       queue: Enum.map(:queue.to_list(state.queue), &project_event/1)
     }
+    |> optional(:navigation, state[:navigation], nil)
+    |> optional(:interrupted_route, state[:interrupted_route], nil)
     |> optional(:chat_summary, Map.get(state, :chat_summary), nil)
     |> optional(
       :inference_usage,
-      Map.get(state, :inference_usage, Spectre.Server.InferenceBudget.empty()),
-      Spectre.Server.InferenceBudget.empty()
+      Map.get(state, :inference_usage, InferenceBudget.empty()),
+      InferenceBudget.empty()
     )
   end
 
   defp optional(map, _, default, default), do: map
   defp optional(map, key, value, _), do: Map.put(map, key, value)
+
+  defp validate_navigation(%{navigation: navigation}, state) do
+    catalog =
+      if state[:navigation], do: Spectre.Server.Runtime.Navigation.catalog(state.agent), else: []
+
+    Spectre.Flow.Navigation.validate_snapshot(navigation, catalog)
+  end
+
+  defp validate_navigation(_, _), do: :ok
 
   defp validate_summary(nil), do: :ok
   defp validate_summary(value) when is_binary(value), do: :ok
@@ -736,12 +760,12 @@ defmodule Spectre.Server.Checkpoint do
     modules =
       definition_modules
       |> MapSet.put(state.server)
-      |> MapSet.union(MapSet.new(Spectre.Server.Tool.adapter_modules(state.server)))
+      |> MapSet.union(MapSet.new(Tool.adapter_modules(state.server)))
 
     binding_modules =
       state
       |> Map.get(:tool_bindings, %{})
-      |> Spectre.Server.Tool.scoped_adapter_modules()
+      |> Tool.scoped_adapter_modules()
       |> MapSet.union(flow_modules)
       |> MapSet.difference(modules)
 
@@ -1014,7 +1038,7 @@ defmodule Spectre.Server.Checkpoint do
       not is_integer(value.sequence) ->
         {:error, :invalid_checkpoint_sequence}
 
-      not Spectre.Server.SubmissionIndex.valid?(Map.get(value, :external_submissions, %{})) ->
+      not SubmissionIndex.valid?(Map.get(value, :external_submissions, %{})) ->
         {:error, :invalid_checkpoint_submissions}
 
       true ->

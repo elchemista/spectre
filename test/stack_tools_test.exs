@@ -1,6 +1,7 @@
 defmodule Spectre.Stack.ToolsTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Server.Checkpoint
   alias Spectre.Stack.{Conformance, Definition, Installable, Installation, Tools}
 
   defmodule Package do
@@ -37,7 +38,7 @@ defmodule Spectre.Stack.ToolsTest do
 
   defmodule LateBoundPackage do
     def manifest, do: [id: :late_bound, version: "0.1.0", spectre: "~> 0.5.0"]
-    def tools(_config), do: Spectre.Stack.ToolsTest.Package.tools(%{binding: :save})
+    def tools(_config), do: Package.tools(%{binding: :save})
   end
 
   defmodule CrashingPackage do
@@ -233,14 +234,14 @@ defmodule Spectre.Stack.ToolsTest do
           -1,
           1.5,
           "100",
-          Spectre.Server.Checkpoint.max_bytes() + 1,
+          Checkpoint.max_bytes() + 1,
           16 * 1_024 * 1_024
         ] do
       tools = put_in(%{notes: descriptor()}, [:notes, :operations, :read, :max_bytes], size)
       assert_raise ArgumentError, ~r/max_bytes must be/, fn -> Tools.validate!(tools) end
     end
 
-    for size <- [1, Spectre.Server.Checkpoint.max_bytes()] do
+    for size <- [1, Checkpoint.max_bytes()] do
       tools = put_in(%{notes: descriptor()}, [:notes, :operations, :read, :max_bytes], size)
       assert Tools.validate!(tools) == tools
     end

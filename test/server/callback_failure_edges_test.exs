@@ -3,6 +3,7 @@
 defmodule Spectre.Server.CallbackFailureEdgesTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
+  alias Spectre.Server.Runtime
 
   defmodule Router do
     def route(agent, input, _opts) do
@@ -70,7 +71,7 @@ defmodule Spectre.Server.CallbackFailureEdgesTest do
       services: [router: Router, generate: Service]
     ]
 
-    start_supervised!({Spectre.Server.Runtime, Keyword.merge(defaults, opts)})
+    start_supervised!({Runtime, Keyword.merge(defaults, opts)})
   end
 
   defp wait(check, tries \\ 400)
@@ -111,7 +112,7 @@ defmodule Spectre.Server.CallbackFailureEdgesTest do
   test "a failing error handler cannot replace the original quarantine with a crash loop" do
     for function <- [:throw, :malformed] do
       {:ok, server} =
-        Spectre.Server.Runtime.start_link(
+        Runtime.start_link(
           agent: Agent,
           consumer: self(),
           services: [router: Router],
@@ -160,7 +161,7 @@ defmodule Spectre.Server.CallbackFailureEdgesTest do
 
     wait(fn ->
       {:messages, messages} = Process.info(server, :messages)
-      Enum.any?(messages, &match?({Spectre.Server.Runtime, _ref, :result, _result}, &1))
+      Enum.any?(messages, &match?({Runtime, _ref, :result, _result}, &1))
     end)
 
     caller = Task.async(fn -> Server.input(server, "new") end)
@@ -170,7 +171,7 @@ defmodule Spectre.Server.CallbackFailureEdgesTest do
 
       Enum.any?(
         messages,
-        &match?({:"$gen_call", _from, {Spectre.Server.Runtime, :input, "new", []}}, &1)
+        &match?({:"$gen_call", _from, {Runtime, :input, "new", []}}, &1)
       )
     end)
 

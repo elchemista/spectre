@@ -74,10 +74,68 @@ defmodule Spectre.Reply.Sanitizer do
     |> Runtime.sanitize(opts)
   end
 
+  @reasoning_tag ~r/<(\/?)think(?:\s[^>]*)?(?:>|\z)/i
+
+  # Retain control markup and the boundaries of the visible spans. A control
+  # must come from one span, even if a decoder tolerates internal whitespace.
+  @doc false
+  @spec strip_reasoning(String.t()) ::
+          {:ok, String.t(), :whole | :fragmented}
+          | {:error, :incomplete_reasoning | :missing_answer}
+  def strip_reasoning(text) when is_binary(text) do
+    case reasoning_parts(text) do
+      {:incomplete, _} ->
+        {:error, :incomplete_reasoning}
+
+      {:complete, parts} ->
+        case Enum.count_until(parts, &(String.trim(&1) != ""), 2) do
+          0 -> {:error, :missing_answer}
+          1 -> {:ok, join_parts(parts), :whole}
+          2 -> {:ok, join_parts(parts), :fragmented}
+        end
+    end
+  end
+
+  defp join_parts([text]), do: text
+  defp join_parts(parts), do: parts |> Enum.reverse() |> IO.iodata_to_binary() |> String.trim()
+
+  defp reasoning_parts(text) do
+    tags = Regex.scan(@reasoning_tag, text, return: :index)
+    reasoning_parts(tags, text, 0, 0, [])
+  end
+
+  defp reasoning_parts([], text, from, 0, kept),
+    do: {:complete, [binary_part(text, from, byte_size(text) - from) | kept]}
+
+  defp reasoning_parts([], _text, _from, _depth, kept), do: {:incomplete, kept}
+
+  defp reasoning_parts([[{start, size}, {_, slash}] | rest], text, from, depth, kept) do
+    next = start + size
+
+    case {slash, depth} do
+      {0, 0} ->
+        reasoning_parts(rest, text, next, 1, [binary_part(text, from, start - from) | kept])
+
+      {0, depth} ->
+        reasoning_parts(rest, text, next, depth + 1, kept)
+
+      {1, 0} ->
+        # Some providers include the opening tag only in the prompt.
+        reasoning_parts(rest, text, next, 0, [""])
+
+      {1, depth} ->
+        reasoning_parts(rest, text, next, depth - 1, kept)
+    end
+  end
+
   defp sanitize_core(text, opts) do
     if Keyword.get(opts, :sanitize_reply, true) do
+      {_status, parts} = reasoning_parts(text)
+
       @stripped_blocks
-      |> Enum.reduce(text, fn {open, close}, acc -> strip_between(acc, open, close) end)
+      |> Enum.reduce(join_parts(parts), fn {open, close}, acc ->
+        strip_between(acc, open, close)
+      end)
       |> strip_tags(@stripped_tags)
       |> strip_control_lines(@control_line_prefixes)
       |> String.trim()

@@ -30,6 +30,20 @@ chat. An expired or revised wait can return `{:error, :stale_pending}` to the ho
 For consent the UI keeps the separate presentation reference from the
 Managed GAM event. [Wait correlation](AGENT_SERVER.md#reusable-flows-and-targeted-answers).
 
+## Resuming an entry request
+
+A global interrupt such as `help` suspends a foreground
+[entry request](ROUTING.md#resume-after-an-interrupt). Pass its pending ID
+to `resume_pending/2`. Wait for a fresh GAM Presentation, render it and
+acknowledge it with `presented/2` before accepting a new decision.
+
+If GAM cannot show the request, for example after revocation, the Server
+receives `{:error, {:entry_denied, :presentation_not_shown}}` under `:entry`
+or the original navigation tag. A failed resume leaves the request suspended.
+The application can retry when a fresh presentation is possible or close the
+wait with `close_pending/3`. An error from `explain_pending/2` uses the same
+entry error format.
+
 ## Pending intentions inside mounted Activities
 
 Each mounted Activity Server owns its pending intentions and timers. It shares the

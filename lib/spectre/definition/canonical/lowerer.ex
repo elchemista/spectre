@@ -1,15 +1,15 @@
 defmodule Spectre.Definition.Canonical.Lowerer do
   @moduledoc false
 
+  alias Spectre.Activity.Applicability
+  alias Spectre.Activity.Mount
+  alias Spectre.Activity.PromptBudget
   alias Spectre.Definition
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Canonical.Data
   alias Spectre.Definition.Canonical.PromptLowerer
   alias Spectre.Definition.Component
   alias Spectre.Definition.Ref
-  alias Spectre.Activity.Applicability
-  alias Spectre.Activity.Mount
-  alias Spectre.Activity.PromptBudget
 
   @component_specs [
     {:identity, "spectre.definition.identity/1", :must_understand},
@@ -378,7 +378,7 @@ defmodule Spectre.Definition.Canonical.Lowerer do
   end
 
   @spec projection_payload() :: {:ok, map()}
-  defp projection_payload() do
+  defp projection_payload do
     generators = [
       %{
         id: "spectre.projection.audit",

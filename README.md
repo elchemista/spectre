@@ -1,7 +1,7 @@
 # Spectre
 
 [![Hex package version](https://img.shields.io/hexpm/v/spectre)](https://hex.pm/packages/spectre)
-[![Documentation for 0.5.3](https://img.shields.io/badge/docs-0.5.3-2563eb)](docs/START_HERE.md)
+[![Documentation for 0.5.4](https://img.shields.io/badge/docs-0.5.4-2563eb)](docs/START_HERE.md)
 [![CI on main](https://github.com/elchemista/spectre/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/elchemista/spectre/actions/workflows/ci.yml?query=branch%3Amain)
 [![Elixir requirement](https://img.shields.io/badge/Elixir-~%3E%201.19-4B275F)](docs/INSTALLATION.md)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
@@ -67,6 +67,7 @@ use the Act and its attempt history to reconcile that send before trying again.
 | What you want to change | What you implement | Example |
 | --- | --- | --- |
 | How the agent recognizes a request | Configure local rules, embeddings or classifiers in the Agent. A Router Adapter can contribute scores from your own Elixir code. | [Extend routing with a small decision graph](docs/ROUTING.md#implement-a-decision-graph-in-your-application) |
+| When the agent can change context | Set an entry policy for the Agent, a flow or one route. | [Ask before opening a refund form](#control-entry-to-routes-and-topics) |
 | How it answers | Return a fixed reply or ask a configured model to generate one. Both use the same Server callback. | [Local rules and model-backed chat](docs/EXAMPLES.md#chat-and-reusable-documents-flow) |
 | What can run concurrently | Start Activities with independent state and execution references. The Root can receive their messages, signal one and cancel another. | [Run two parcel cases](docs/EXAMPLES.md#two-parcel-cases-in-one-conversation) |
 | Which capabilities other agents can reuse | Package a tool, a Flow or an Activity type and install it in a Stack. | [Wrap an existing invoice client](docs/CUSTOM_STACK_TOOLS.md) |
@@ -77,7 +78,7 @@ use the Act and its attempt history to reconcile that send before trying again.
 Requires Elixir `~> 1.19`.
 
 ```elixir
-{:spectre, "~> 0.5.3"}
+{:spectre, "~> 0.5.4"}
 ```
 
 Run `mix deps.get` and commit `mix.lock`. Spectre installs ExGAM `~> 0.1.2`
@@ -85,7 +86,7 @@ automatically. [Installation](docs/INSTALLATION.md#upgrading-gam-to-exgam)
 explains how to update an application that still locks ExGAM 0.1.1.
 
 **Upgrading an existing store? Back up the whole Domain first.** After its first
-write, 0.5.3 stores local coordination data in a format that 0.5.2 cannot read.
+write, 0.5.4 stores local coordination data in a format that 0.5.2 cannot read.
 [Backup and rollback](docs/COMPATIBILITY.md#moving-from-052).
 
 **Upgrading from 0.5.0?** Existing tasks need no new settings. Review
@@ -194,6 +195,56 @@ the model. The default result handler sends the generated reply to the consumer.
 Run `mix run docs/examples/core_agents/run.exs` to try this with a local
 provider fixture. The same script adds a Documents Flow whose lookup uses a
 tool and otherwise falls back to chat. [Modules and prompt](docs/EXAMPLES.md#chat-and-reusable-documents-flow).
+
+## Control entry to routes and topics
+
+An agent can answer pricing questions freely, check booking access through
+GAM and ask the user before opening a refund form. Try all three from this
+checkout with `mix run docs/examples/entry_policies.exs`. The demo prints the
+route tree and asks you to type `yes` or `no`. It never issues a refund.
+
+Set the default in the Agent. Each flow inherits its parent’s policy, and a
+single route can override it.
+
+```elixir
+entry_policy :free
+
+flow :booking, entry_policy: :governed do
+  on :availability, regex: ~r/^availability$/
+  on :cancellation, regex: ~r/^cancel booking$/, entry_policy: :confirm
+end
+
+flow :payments, entry_policy: :confirm do
+  on :refund, regex: ~r/^refund$/
+end
+```
+
+| Policy | Before the handler runs or the topic changes |
+| --- | --- |
+| `:free` (default) | The usual routing and navigation checks apply. |
+| `:governed` | GAM must authorize entry. |
+| `:confirm` | GAM also waits for the user's approval through your application's consumer. |
+
+Run `mix spectre.routes MyApp.Agent --tree` with your Agent module to see the
+effective policy on every branch. Entry approval covers one selection.
+A subsequent operation such as sending money still needs its own authority.
+[Full example and route tree](docs/ROUTING.md#entry-policies) ·
+[Consumer and terminal demo](docs/EXAMPLES.md#approve-or-reject-route-entry) ·
+[Upgrading a persistent Domain](docs/COMPATIBILITY.md#moving-from-053).
+
+## Conversational flow navigation
+
+A single Server can switch from booking to pet policies and resume the
+booking with the same passenger count. Declare destinations with `navigation:`
+on each eligible flow. The response model can request a move, and your Server
+decides whether to call `navigate/3`. Spectre checks the destination against
+the current input, applies the destination flow's entry policy and allows
+one attempt per turn.
+
+Run `mix run docs/examples/navigation/run.exs` to try the booking example with
+its own JSON decoder. It runs without a classifier or Kinetic. The
+[navigation guide](docs/ROUTING.md#conversational-flow-navigation) covers
+topic prompts, suspended flows and recovery.
 
 ## Open chat with Directive missions
 
@@ -405,7 +456,7 @@ connects website inspection, drafting, refusal and failure handling.
 | Measure memory, mailbox growth and Root responsiveness | [Reproduce the OTP profiles](docs/OTP_PROFILE_0_4.md) |
 | Deploy, test or migrate | [Production](docs/PRODUCTION.md), [Testing](docs/TESTING.md), [Migration](docs/MIGRATING_TO_0_4.md) |
 
-The [documentation index](docs/START_HERE.md) links the full 0.5.3 reference.
+The [documentation index](docs/START_HERE.md) links the full 0.5.4 reference.
 Applications moving from Instance or Run should follow the [migration guide](docs/COMPATIBILITY.md).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) ·

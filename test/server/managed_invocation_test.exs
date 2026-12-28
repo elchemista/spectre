@@ -1,7 +1,7 @@
 defmodule Spectre.Server.ManagedInvocationTest do
   use ExUnit.Case, async: true
 
-  alias ExGAM.{SubmissionContext, Scope}
+  alias ExGAM.{Scope, SubmissionContext}
   alias Spectre.Server.GAM.Invocation
   alias Spectre.Server.GAM.Managed.Ingress
 

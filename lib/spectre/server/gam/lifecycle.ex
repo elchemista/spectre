@@ -15,8 +15,8 @@ defmodule Spectre.Server.GAM.Lifecycle do
   """
 
   alias ExGAM, as: GAM
-  alias ExGAM.{Evidence, Ingress, Scope, SubmissionContext}
   alias ExGAM.Canonical.Value
+  alias ExGAM.{Evidence, Ingress, Scope, SubmissionContext}
   alias Spectre.Server.GAM.Managed.Payload
 
   @required [:id, :phase, :kind, :pending_id, :revision]

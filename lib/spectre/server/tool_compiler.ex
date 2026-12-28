@@ -1,5 +1,6 @@
 defmodule Spectre.Server.ToolCompiler do
   @moduledoc false
+  alias Spectre.Server.Tool
   alias Spectre.Stack.{Definition, Tools}
 
   def snapshot!(opts, caller) do
@@ -35,7 +36,7 @@ defmodule Spectre.Server.ToolCompiler do
       quote do
         @compile {:nowarn_unused_function, [{unquote(name), 2}, {unquote(name), 3}]}
         defp unquote(name)(ctx, input, opts \\ []) do
-          Spectre.Server.Tool.request(
+          Tool.request(
             ctx,
             unquote(name),
             input,

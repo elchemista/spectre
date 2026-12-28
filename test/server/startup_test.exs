@@ -1,6 +1,8 @@
 defmodule Spectre.Server.StartupTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Test.Processes
+
   defmodule Callback do
     use Spectre.Server
     def handle_flow({:support, :hello}, _, ctx), do: respond(ctx, "hello")
@@ -35,7 +37,7 @@ defmodule Spectre.Server.StartupTest do
     assert :sys.get_state(server).server == Callback
 
     assert {:ok, direct} = Spectre.summon(agent: Definition, consumer: self())
-    on_exit(fn -> Spectre.Test.Processes.stop(direct) end)
+    on_exit(fn -> Processes.stop(direct) end)
     assert :sys.get_state(direct).server == Callback
   end
 end

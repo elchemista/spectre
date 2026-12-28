@@ -1,8 +1,8 @@
 defmodule Spectre.Prompt.AssetAudit do
   @moduledoc false
 
-  alias Spectre.Definition
   alias Spectre.Activity.Mount
+  alias Spectre.Definition
 
   @tainted_assign ~r/@(input|recent_chat|memory)(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*/
   @output_expression ~r/<%=\s*(.*?)\s*%>/s

@@ -1,6 +1,28 @@
-# Compatibility in Spectre 0.5.3
+# Compatibility in Spectre 0.5.4
 
 For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATING_TO_0_4.md#upgrade-an-existing-agentserver). A Root checkpoint, a mounted continuation and canonical GAM history have separate recovery contracts.
+
+## Moving from 0.5.3
+
+[Entry policies](ROUTING.md#entry-policies) default to `:free`. The
+`entry_policy` option is now reserved for the DSL. Enabling or removing
+`:governed` or `:confirm` changes the registered entry operations and hence
+the authority fingerprint of a persistent Domain. Plan an explicit migration
+before changing that set. Existing free Agents keep their operation set.
+The routes task adds `--tree` and a JSON `entry_policy` field.
+
+When an interrupt runs on an Agent with governed entry, the checkpoint can
+also retain the preceding flow and scope in `interrupted_route`. Older
+checkpoints without this optional field use the saved current flow and
+scope. If these no longer match a suspended request, start a new request.
+
+Conversational navigation is opt-in. The `navigation:` option on a flow or
+generation is now reserved for this feature. Agents without a catalog omit
+navigation from checkpoints. An older projection without a navigation field
+starts at chat when navigation is enabled and keeps its last route as the
+routing preference. Changing a compiled Agent or
+Server still requires the usual [checkpoint migration](AGENT_SERVER.md#checkpoints-and-reconciliation).
+Update or remove saved topics in the migrator when removing destinations.
 
 ## Moving from 0.5.2
 
@@ -27,7 +49,7 @@ Canonical GAM history keeps its own storage format.
 
 ## Upgrading existing stores
 
-Existing Stack packages declaring `~> 0.5.0` accept 0.5.3. Keep the same
+Existing Stack packages declaring `~> 0.5.0` accept 0.5.4. Keep the same
 identity, operation configuration and storage when reopening a Domain.
 Test recovery on a copy before changing operation authority. Ordinary tasks
 require no new configuration.

@@ -25,7 +25,8 @@ defmodule Spectre.Server do
   identifies each Activity proposal, and consent cannot cross mounts or exact
   presentations. See the mounted Activities guide for concurrency and lifecycle behavior.
   """
-  alias Spectre.Server.{Command, Context, Runtime}
+  alias Spectre.Flow.Navigation
+  alias Spectre.Server.{Checkpoint, Command, Context, InputWait, Plan, Ref, Runtime, ToolCompiler}
   alias Spectre.Server.Registry, as: ServerRegistry
 
   @type installation_id :: atom() | binary() | integer() | tuple()
@@ -103,7 +104,7 @@ defmodule Spectre.Server do
   """
   @spec __using__(Macro.t()) :: Macro.t()
   defmacro __using__(opts) do
-    tools = Spectre.Server.ToolCompiler.snapshot!(opts, __CALLER__)
+    tools = ToolCompiler.snapshot!(opts, __CALLER__)
 
     quote bind_quoted: [opts: opts, tools: Macro.escape(tools)] do
       @behaviour Spectre.Server
@@ -336,7 +337,7 @@ defmodule Spectre.Server do
       not is_map(identity) ->
         {:error, :invalid_server_identity}
 
-      Spectre.Server.Checkpoint.validate_value(identity) != :ok ->
+      Checkpoint.validate_value(identity) != :ok ->
         {:error, :invalid_server_identity}
 
       not is_list(submitters) or not Enum.all?(submitters, &is_pid/1) ->
@@ -386,7 +387,7 @@ defmodule Spectre.Server do
   defp start_subject_owner(opts, subject) do
     name =
       ServerRegistry.via(
-        Spectre.Server.Ref.new(Keyword.fetch!(opts, :agent), subject, opts).agent_ref,
+        Ref.new(Keyword.fetch!(opts, :agent), subject, opts).agent_ref,
         subject,
         Keyword.get(opts, :server_registry, ServerRegistry)
       )
@@ -491,7 +492,7 @@ defmodule Spectre.Server do
   @doc "Returns the agent module, its optional subject reference and whether the caller is its consumer."
   @spec identity(GenServer.server()) :: %{
           agent: module(),
-          ref: Spectre.Server.Ref.t() | nil,
+          ref: Ref.t() | nil,
           consumer?: boolean()
         }
   def identity(server), do: GenServer.call(server, {Runtime, :identity})
@@ -642,9 +643,32 @@ defmodule Spectre.Server do
   `timeout:` bounds the worker. `on_result:` selects the continuation tag and
   defaults to `:generate`. The built-in service returns
   `{:generated, %{text: text, proposals: proposals}}` or an error.
+
+  With `navigation: MyDecoder`, the prompt also receives `@navigation`.
+  The worker disables previews and passes the final output to a
+  `Spectre.Flow.Navigation.Decoder`. A control returns `{:navigate, move}`
+  instead of public text. This option requires `planning: false`.
   """
   @spec generate(Context.t(), atom() | String.t(), keyword()) :: Context.t()
   def generate(ctx, prompt, opts \\ []), do: command(ctx, :generate, [prompt], opts)
+
+  @doc """
+  Requests a local conversation topic change. Use this command alone in
+  the current interaction. The continuation receives `{:navigated, name}`
+  or `{:error, reason}`. The default tag is `:navigate`.
+
+      navigate(ctx, {:enter, "booking"}, on_result: :moved)
+      navigate(ctx, {:resume, :booking})
+      navigate(ctx, :leave)
+
+  The destination's `Spectre.Agent.entry_policy/1` or flow override applies
+  before the topic changes. On refusal the continuation receives
+  `{:error, {:entry_denied, reason}}` with the previous topic still active.
+  See `Spectre.Flow.Navigation` for stack semantics.
+  """
+  @spec navigate(Context.t(), Navigation.move(), keyword()) :: Context.t()
+  def navigate(ctx, move, opts \\ []),
+    do: command(ctx, :navigate, [Navigation.normalize(move)], opts)
 
   @doc """
   Queues explicit classification of an input. The built-in service returns
@@ -800,7 +824,7 @@ defmodule Spectre.Server do
   """
   @spec await_input(Context.t(), term(), keyword()) :: Context.t()
   def await_input(ctx, id, opts \\ []),
-    do: await_reply(ctx, id, Spectre.Server.InputWait.options(opts))
+    do: await_reply(ctx, id, InputWait.options(opts))
 
   @doc false
   @spec result_fallback_needed?(module()) :: boolean()
@@ -828,12 +852,12 @@ defmodule Spectre.Server do
   def default_result(_tag, {:generated, %{text: text} = response}, ctx) do
     case Map.get(response, :proposals, []) do
       [] -> respond(ctx, text)
-      proposals -> Spectre.Server.Plan.start(ctx, proposals)
+      proposals -> Plan.start(ctx, proposals)
     end
   end
 
-  def default_result({Spectre.Server.Plan, remaining}, result, ctx),
-    do: Spectre.Server.Plan.continue(ctx, remaining, result)
+  def default_result({Plan, remaining}, result, ctx),
+    do: Plan.continue(ctx, remaining, result)
 
   def default_result(_tag, {:error, _}, ctx),
     do: respond(ctx, "The request could not be completed.")

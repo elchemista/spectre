@@ -40,8 +40,10 @@ defmodule Spectre.ServerRoutingReviewTest.ClarifyAfterLLM do
 end
 
 defmodule Spectre.ServerRoutingReviewTest.UnavailablePipeline do
+  alias Spectre.Router.Context
+
   def call(context),
-    do: {:ok, Spectre.Router.Context.put_error(context, {:error, :custom_pipeline_unavailable})}
+    do: {:ok, Context.put_error(context, {:error, :custom_pipeline_unavailable})}
 end
 
 defmodule Spectre.ServerRoutingReviewTest.Activity do
@@ -55,6 +57,7 @@ end
 defmodule Spectre.ServerRoutingReviewTest do
   use ExUnit.Case, async: true
   import ExUnit.CaptureIO
+  alias Mix.Tasks.Spectre.Routes
   alias Spectre.Server.Router
 
   test "encoder and dataset failures retain causes when recognition is unavailable" do
@@ -175,7 +178,7 @@ defmodule Spectre.ServerRoutingReviewTest do
       """)
 
     json =
-      capture_io(fn -> assert :ok = Mix.Tasks.Spectre.Routes.run([inspect(module), "--json"]) end)
+      capture_io(fn -> assert :ok = Routes.run([inspect(module), "--json"]) end)
 
     assert {:ok, routes} = Spectre.JSON.decode(json)
     keys = Map.new(routes, &{&1["intent"], &1["dispatch"]})

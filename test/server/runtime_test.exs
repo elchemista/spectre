@@ -1,6 +1,8 @@
 defmodule Spectre.Server.RuntimeTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
+  alias Spectre.Server.Runtime
+  alias Spectre.Server.Runtime.Workers
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
   # behavior independently of the public Server automatic GAM bootstrap.
@@ -101,7 +103,7 @@ defmodule Spectre.Server.RuntimeTest do
       services: [router: Router, generate: Service]
     ]
 
-    start_supervised!({Spectre.Server.Runtime, Keyword.merge(defaults, opts)})
+    start_supervised!({Runtime, Keyword.merge(defaults, opts)})
   end
 
   test "application OTP callbacks execute in the single owner process" do
@@ -148,10 +150,24 @@ defmodule Spectre.Server.RuntimeTest do
     pid = start()
     {:ok, id} = Server.input(pid, "slow")
     assert_receive {:worker_started, worker}, 2_000
-    send(pid, {Spectre.Server.Runtime, make_ref(), :result, {:generated, %{text: "forged"}}})
+    send(pid, {Runtime, make_ref(), :result, {:generated, %{text: "forged"}}})
     send(worker, :release)
     assert_receive {Server, ^pid, {:response, ^id, "finished", []}}, 2_000
     refute_receive {Server, ^pid, {:response, _, "forged", _}}, 20
+  end
+
+  test "the owner monitors the worker before the service starts" do
+    state = %{opts: [], active_command: nil, workers: %{}, activity: nil, outbox: %{}}
+
+    started =
+      Workers.start(state, :generate, nil, nil, [timeout: :infinity], fn _ ->
+        Process.info(self(), :monitored_by)
+      end)
+
+    [{ref, worker}] = Map.to_list(started.workers)
+    assert_receive {Runtime, ^ref, :result, {:monitored_by, monitors}}, 2_000
+    Process.demonitor(worker.monitor, [:flush])
+    assert self() in monitors
   end
 
   @tag :capture_log
@@ -185,7 +201,7 @@ defmodule Spectre.Server.RuntimeTest do
   test "stale contexts and invalid groups fail before acquiring commands" do
     for action <- [:stale_context, :invalid_group] do
       {:ok, pid} =
-        Spectre.Server.Runtime.start_link(
+        Runtime.start_link(
           agent: Agent,
           identity: %{test: self()},
           consumer: self()

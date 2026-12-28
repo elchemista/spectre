@@ -7,8 +7,12 @@ defmodule Spectre.Server.ActivityMountsGAMTest do
   alias ExGAM, as: GAM
   alias ExGAM.{Candidate, Consent, Domain, Presentation, Scope}
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server
+  alias Spectre.Server.Checkpoint
+  alias Spectre.Server.GAM.Invocation
+  alias Spectre.Server.GAM.Lifecycle
+  alias Spectre.Server.Store.Disk
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use GAM.Mind, ref: "mind:activity_mounts"
@@ -28,11 +32,11 @@ defmodule Spectre.Server.ActivityMountsGAMTest do
     end
 
     def observe(context, %{kind: :spectre_skill_invocation, invocation: data}, now, _) do
-      Spectre.Server.GAM.Invocation.evidence(context, data, now)
+      Invocation.evidence(context, data, now)
     end
 
     def observe(context, %{kind: :spectre_server_lifecycle, event: event}, now, _) do
-      Spectre.Server.GAM.Lifecycle.evidence(context, event, now)
+      Lifecycle.evidence(context, event, now)
     end
 
     def observe(context, %{kind: :presentation_response} = envelope, now, _) do
@@ -135,13 +139,13 @@ defmodule Spectre.Server.ActivityMountsGAMTest do
   end
 
   defmodule DispatchStore do
-    defdelegate fetch(store, key), to: Spectre.Server.Store.Disk
-    defdelegate put_new(store, key, bytes), to: Spectre.Server.Store.Disk
-    defdelegate delete(store, key, revision), to: Spectre.Server.Store.Disk
+    defdelegate fetch(store, key), to: Disk
+    defdelegate put_new(store, key, bytes), to: Disk
+    defdelegate delete(store, key, revision), to: Disk
 
     def compare_and_swap(store, key, revision, bytes) do
-      result = Spectre.Server.Store.Disk.compare_and_swap(store, key, revision, bytes)
-      {:ok, saved} = Spectre.Server.Checkpoint.decode_snapshot(bytes)
+      result = Disk.compare_and_swap(store, key, revision, bytes)
+      {:ok, saved} = Checkpoint.decode_snapshot(bytes)
 
       if Enum.any?(saved.outbox, fn {_id, entry} ->
            entry.command.kind == :delegate_route and entry.execution_started == true

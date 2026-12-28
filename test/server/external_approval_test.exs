@@ -1,5 +1,8 @@
 defmodule Spectre.Server.ExternalApprovalTest do
   use ExUnit.Case, async: false
+  alias ExGAM.Canonical.Value
+  alias ExGAM.Domain.Sequencer
+  alias ExGAM.GovernedAct.View
   alias Spectre.Server
 
   defmodule Transport do
@@ -318,15 +321,15 @@ defmodule Spectre.Server.ExternalApprovalTest do
     refute request["principal_ref"] in managed_state.mandate.target_refs
     assert managed_state.show_mandate.classes == ["presentation.show"]
     refute managed_state.show_mandate.ceiling.write
-    projection = ExGAM.Domain.Sequencer.projection(managed_state.domain)
+    projection = Sequencer.projection(managed_state.domain)
 
     {:ok, external_context} =
       ExGAM.SubmissionContext.from_evidence_bindings(approval.bindings)
 
-    assert {:error, _} = ExGAM.GovernedAct.View.scope_context(projection, external_context)
+    assert {:error, _} = View.scope_context(projection, external_context)
 
     assert {:ok, _} =
-             ExGAM.GovernedAct.View.observation_context(
+             View.observation_context(
                projection,
                external_context,
                approval
@@ -340,14 +343,14 @@ defmodule Spectre.Server.ExternalApprovalTest do
       )
 
     assert {:error, _} =
-             ExGAM.GovernedAct.View.observation_context(
+             View.observation_context(
                projection,
                external_context,
                unrelated
              )
 
     assert {:error, _} =
-             ExGAM.GovernedAct.View.observation_context(
+             View.observation_context(
                %{projection | outcomes: %{}},
                external_context,
                approval
@@ -752,7 +755,7 @@ defmodule Spectre.Server.ExternalApprovalTest do
       "from" => request["from"],
       "to" => request["to"],
       "relates_to" => request["id"],
-      "request_digest" => ExGAM.Canonical.Value.digest!(request)
+      "request_digest" => Value.digest!(request)
     }
 
   test "optional maintenance ticks notify application policy without creating consent", c do

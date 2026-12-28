@@ -1,7 +1,7 @@
 defmodule Spectre.Server.StorePageTest do
   use ExUnit.Case, async: true
-  alias Spectre.Server.Store.{Disk, Page, Port}
   alias Spectre.Server.GAM.Managed.Store, as: Memory
+  alias Spectre.Server.Store.{Disk, Page, Port}
 
   for adapter <- [Memory, Disk] do
     @tag :tmp_dir

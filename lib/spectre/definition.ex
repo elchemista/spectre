@@ -8,10 +8,10 @@ defmodule Spectre.Definition do
   without flattening away ownership.
   """
 
+  alias Spectre.Activity.Mount
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Manifest
   alias Spectre.Extension.Mount, as: ExtensionMount
-  alias Spectre.Activity.Mount
   alias Spectre.Stack.Contract.V2
   alias Spectre.Stack.Ref
 

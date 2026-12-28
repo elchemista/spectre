@@ -1,6 +1,9 @@
 defmodule Spectre.Server.ServicesTest do
   use ExUnit.Case, async: true
   alias ExGAM.Presentation
+  alias Spectre.Action.Provider.Mount
+  alias Spectre.Action.Spec
+  alias Spectre.Server.Planning
   alias Spectre.Server.Services
 
   defmodule Model do
@@ -11,7 +14,7 @@ defmodule Spectre.Server.ServicesTest do
   end
 
   defmodule Provider do
-    def actions(_), do: [Spectre.Action.Spec.new(name: :same, via: :foreign)]
+    def actions(_), do: [Spec.new(name: :same, via: :foreign)]
     def execute(_, _, _), do: raise("planning must never execute a provider")
   end
 
@@ -123,7 +126,7 @@ defmodule Spectre.Server.ServicesTest do
     File.mkdir_p!(root)
     File.write!(Path.join(root, "understand.text.heex"), "Plan a request")
     on_exit(fn -> File.rm_rf(root) end)
-    mount = Spectre.Action.Provider.Mount.new(:foreign, Provider, [])
+    mount = Mount.new(:foreign, Provider, [])
     route = %Spectre.Route{owner: Definition, scope: :agent}
 
     ctx = %{
@@ -145,7 +148,7 @@ defmodule Spectre.Server.ServicesTest do
              Services.generate(request, ctx, test_pid: self())
 
     refute Map.has_key?(generated, :model_output)
-    assert {:ok, %{actions: [^proposal]}} = Spectre.Server.Planning.prepare("CONFIRM", ctx)
+    assert {:ok, %{actions: [^proposal]}} = Planning.prepare("CONFIRM", ctx)
 
     assert proposal.operation == {:foreign, :same}
     assert proposal.metadata.provider == :foreign
@@ -178,7 +181,7 @@ defmodule Spectre.Server.ServicesTest do
       owner: Definition,
       scope: first,
       provider: :foreign,
-      schema_hash: Spectre.Action.Spec.new(name: :same, via: :foreign).schema_hash
+      schema_hash: Spec.new(name: :same, via: :foreign).schema_hash
     }
 
     ctx = %{context() | routing: %{route: %Spectre.Route{owner: Definition, scope: first}}}

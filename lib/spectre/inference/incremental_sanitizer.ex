@@ -28,6 +28,7 @@ defmodule Spectre.Inference.IncrementalSanitizer do
   defstruct buffer: "",
             utf8: %Utf8Buffer{},
             mode: :visible,
+            reasoning_depth: 0,
             line_start?: true,
             line_buffer: "",
             syntax_buffer: "",
@@ -40,6 +41,7 @@ defmodule Spectre.Inference.IncrementalSanitizer do
           buffer: binary(),
           utf8: Utf8Buffer.t(),
           mode: mode(),
+          reasoning_depth: non_neg_integer(),
           line_start?: boolean(),
           line_buffer: binary(),
           syntax_buffer: binary(),
@@ -128,6 +130,24 @@ defmodule Spectre.Inference.IncrementalSanitizer do
         candidate = binary_part(state.buffer, position, byte_size(state.buffer) - position)
 
         case parse_tag(candidate, finish?, state.max_lookahead_bytes) do
+          {:ok, "think", false, consumed} when tag == "think" ->
+            rest = drop_prefix(candidate, consumed)
+
+            drain(
+              %{state | buffer: rest, reasoning_depth: state.reasoning_depth + 1},
+              finish?,
+              output
+            )
+
+          {:ok, "think", true, consumed} when tag == "think" and state.reasoning_depth > 0 ->
+            rest = drop_prefix(candidate, consumed)
+
+            drain(
+              %{state | buffer: rest, reasoning_depth: state.reasoning_depth - 1},
+              finish?,
+              output
+            )
+
           {:ok, ^tag, true, consumed} ->
             rest = drop_prefix(candidate, consumed)
             drain(%{state | buffer: rest, mode: :visible}, finish?, output)
@@ -212,6 +232,13 @@ defmodule Spectre.Inference.IncrementalSanitizer do
         rest = drop_prefix(candidate, consumed)
         state = discard_syntax_join(state)
         drain(%{state | buffer: rest, mode: {:block, {:tag, tag}}}, finish?, output)
+
+      {:ok, "think", true, consumed} ->
+        # A provider may omit the opener. Discard everything we still hold
+        # before the close, including any pending line or syntax prefix.
+        rest = drop_prefix(candidate, consumed)
+        next = %{state | buffer: rest, syntax_buffer: "", line_buffer: "", line_start?: true}
+        drain(next, finish?, [])
 
       {:ok, _tag, _closing?, consumed} ->
         state = discard_syntax_join(state)

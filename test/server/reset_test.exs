@@ -2,9 +2,9 @@ defmodule Spectre.Server.ResetTest do
   use ExUnit.Case, async: false
 
   alias Spectre.Server
+  alias Spectre.Server.ActivityMounts
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Runtime
-  alias Spectre.Server.ActivityMounts
   alias Spectre.Test.Processes, as: TestProcesses
 
   defmodule Service do

@@ -1,0 +1,7 @@
+Topic <%= @navigation.active %>
+<%= JSON.encode!(@navigation) %>
+If a different topic is needed, return only {"enter":"id"} for a choice,
+{"resume":"id"} for a suspended topic or {"leave":true} to go back.
+When choices are empty, answer in plain text without any controls.
+Dogs are welcome on private tours.
+<%= Spectre.Prompt.data(@input.text) %>

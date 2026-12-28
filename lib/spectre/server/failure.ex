@@ -1,6 +1,8 @@
 defmodule Spectre.Server.Failure do
   @moduledoc false
 
+  alias Spectre.Server.Inbox
+
   def capture(function) do
     {:ok, function.()}
   rescue
@@ -44,7 +46,7 @@ defmodule Spectre.Server.Failure do
         dead_letters: letters
     }
 
-    state = Spectre.Server.Inbox.mark_seen(state, id)
+    state = Inbox.mark_seen(state, id)
     {state, failure}
   end
 

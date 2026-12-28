@@ -62,7 +62,7 @@ defmodule Spectre.Router do
   def route_context(%Input{} = input, %{agent: agent, state: %State{} = state, opts: opts} = ctx) do
     rules =
       agent
-      |> candidate_rules(state)
+      |> candidate_rules(state, opts[:current_flow_path])
       |> runtime_scope_rules(opts)
       |> maybe_interrupt_rules(opts)
       |> Constraint.filter_and_order(input)
@@ -148,25 +148,27 @@ defmodule Spectre.Router do
   `:checkout` and in every flow nested below it.
   """
   @spec candidate_rules(module(), State.t()) :: [Rule.t()]
-  def candidate_rules(agent, %State{current_flow: current_flow, current_scope: current_scope}) do
+  def candidate_rules(agent, %State{} = state), do: candidate_rules(agent, state, nil)
+
+  defp candidate_rules(agent, %State{} = state, path) do
     rules = agent |> Spectre.Definition.rules() |> Enum.map(&Rule.new/1)
 
     {interrupts, normal} = Enum.split_with(rules, & &1.global?)
 
-    current =
-      if current_flow do
-        Enum.filter(normal, fn rule ->
-          current_flow in rule.flow_path and
-            (is_nil(current_scope) or rule.scope == current_scope)
-        end)
-      else
-        []
-      end
+    {current, rest} =
+      Enum.split_with(normal, fn rule ->
+        (is_nil(state.current_scope) or rule.scope == state.current_scope) and
+          preferred_path?(rule.flow_path, path, state.current_flow)
+      end)
 
-    current_ids = MapSet.new(current, &{&1.scope, &1.flow, &1.label})
-    rest = Enum.reject(normal, &MapSet.member?(current_ids, {&1.scope, &1.flow, &1.label}))
     interrupts ++ current ++ rest
   end
+
+  # A navigable Server knows the exact branch, even for repeated flow names.
+  # Older callers supply only a name and retain their original matching rules.
+  defp preferred_path?(_, _, nil), do: false
+  defp preferred_path?(path, [_ | _] = preferred, _), do: List.starts_with?(path, preferred)
+  defp preferred_path?(path, _, flow), do: flow in path
 
   @spec route_with_pipeline(Context.t(), module() | [Spectre.Pipeline.plug_spec()] | nil) ::
           {:ok, Context.t()}

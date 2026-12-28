@@ -105,6 +105,8 @@ end
 defmodule SpectreActionBoundaryContractTest.DiscoveryProvider do
   @moduledoc false
 
+  alias Spectre.Action.Spec
+
   def actions(opts) do
     provider_id = Keyword.fetch!(opts, :provider_id)
 
@@ -116,12 +118,12 @@ defmodule SpectreActionBoundaryContractTest.DiscoveryProvider do
         {:error, :discovery_failed}
 
       :one ->
-        [Spectre.Action.Spec.new(name: :target, via: provider_id, schema: %{version: 1})]
+        [Spec.new(name: :target, via: provider_id, schema: %{version: 1})]
 
       :many ->
         [
-          Spectre.Action.Spec.new(name: :target, via: provider_id, schema: %{version: 1}),
-          Spectre.Action.Spec.new(name: :target, via: provider_id, schema: %{version: 2})
+          Spec.new(name: :target, via: provider_id, schema: %{version: 1}),
+          Spec.new(name: :target, via: provider_id, schema: %{version: 2})
         ]
     end
   end
@@ -214,13 +216,15 @@ end
 defmodule SpectreActionBoundaryContractTest.ConfiguredActionAgent do
   @moduledoc false
 
+  alias Spectre.Action.Provider.Mount
+
   def __spectre_definition__ do
     %Spectre.Definition{
       owner: __MODULE__,
       config: [
         action_planner: SpectreActionBoundaryContractTest.CoveragePlanner,
         action_providers: [
-          Spectre.Action.Provider.Mount.new(
+          Mount.new(
             :mounted,
             SpectreActionBoundaryContractTest.Provider
           ),
@@ -289,12 +293,14 @@ end
 defmodule SpectreActionBoundaryContractTest.MultiplePlannerAgent do
   @moduledoc false
 
+  alias Spectre.Extension.Mount
+
   def __spectre_definition__ do
     %Spectre.Definition{
       owner: __MODULE__,
       config: [action_planner: SpectreActionBoundaryContractTest.CoveragePlanner],
       extensions: [
-        Spectre.Extension.Mount.new(SpectreActionBoundaryContractTest.PlannerExtension, [])
+        Mount.new(SpectreActionBoundaryContractTest.PlannerExtension, [])
       ]
     }
   end

@@ -3,6 +3,8 @@ defmodule Spectre.Server.Runtime.Commands do
 
   # Executes acquired outbox entries in order. Checkpoint the start of an
   # irreversible command before dispatch and preserve outstanding continuations.
+  alias ExGAM.Canonical.Value
+
   alias Spectre.Server.{
     ActivityBinding,
     ActivityMounts,
@@ -10,13 +12,16 @@ defmodule Spectre.Server.Runtime.Commands do
     Command,
     PendingLifecycle,
     Runtime,
+    Services,
     Tool
   }
 
   alias Spectre.Server.Runtime.{
     ActivityControl,
+    Entry,
     Input,
     Lifecycle,
+    Navigation,
     Notifications,
     Outbox,
     Pending,
@@ -33,6 +38,9 @@ defmodule Spectre.Server.Runtime.Commands do
     execute(state, command, event)
   end
 
+  def execute(state, %Command{kind: :navigate, args: [move], opts: opts}, event),
+    do: Navigation.execute(state, move, opts, event)
+
   def execute(state, %Command{kind: :no_response}, _event), do: state
 
   def execute(state, %Command{kind: :respond, args: [content], opts: opts}, event)
@@ -44,7 +52,7 @@ defmodule Spectre.Server.Runtime.Commands do
       event,
       opts,
       fn state ->
-        Spectre.Server.Services.respond(content, Workers.service_context(state, event), opts)
+        Services.respond(content, Workers.service_context(state, event), opts)
       end
     )
   end
@@ -272,6 +280,7 @@ defmodule Spectre.Server.Runtime.Commands do
   defp run_command(state, :delegate_route, [id], _opts, event) do
     dispatch = %{
       key: event.routing.route_key,
+      parent_control: state.control,
       routing: event.routing,
       memory: Map.get(event, :memory),
       received_at: event.received_at
@@ -297,6 +306,7 @@ defmodule Spectre.Server.Runtime.Commands do
     context =
       state
       |> Workers.service_context(event)
+      |> Entry.context(event, operation)
       |> Map.put(:external_submission, Keyword.get(opts, :external_submission))
 
     Workers.bridge(state, :propose, [operation, args, context, opts])
@@ -323,8 +333,19 @@ defmodule Spectre.Server.Runtime.Commands do
           }
       end
 
-    binding = Map.get(state.services, kind, Spectre.Server.Services)
-    Workers.invoke(binding, kind, [request, Workers.service_context(state, event), opts])
+    binding = Map.get(state.services, kind, Services)
+    context = Workers.service_context(state, event)
+
+    if kind == :generate and Keyword.has_key?(opts, :navigation) do
+      {decoder, opts} = Keyword.pop!(opts, :navigation)
+
+      Navigation.generate(state, event, request, decoder, fn request ->
+        opts = opts |> Keyword.put(:preview, :off) |> Keyword.put(:assigns, request.assigns)
+        Workers.invoke(binding, :generate, [request, context, opts])
+      end)
+    else
+      Workers.invoke(binding, kind, [request, context, opts])
+    end
   end
 
   defp run_pending(state, kind, pending, event, opts) do
@@ -387,7 +408,7 @@ defmodule Spectre.Server.Runtime.Commands do
         pending_id: pending.id
       }
 
-      event_id = "consent-expired:" <> ExGAM.Canonical.Value.digest!({pending.id, revision})
+      event_id = "consent-expired:" <> Value.digest!({pending.id, revision})
       Results.receive_result(state, worker, {:consent, :expired}, event_id)
     end
   end
