@@ -68,9 +68,14 @@ defmodule Spectre.Flow.Navigation do
   defp valid_preference?(nil), do: true
 
   defp valid_preference?({flow, scope}) when is_atom(flow) and not is_nil(flow),
-    do: scope == :agent or match?({:activity_mount, _}, scope)
+    do: valid_scope?(scope)
+
+  defp valid_preference?({[_ | _] = path, scope}) when is_list(path),
+    do: valid_scope?(scope) and Enum.all?(path, &(is_atom(&1) and not is_nil(&1)))
 
   defp valid_preference?(_), do: false
+
+  defp valid_scope?(scope), do: scope == :agent or match?({:activity_mount, _}, scope)
 
   @doc false
   def visible(catalog, nil), do: catalog
@@ -87,14 +92,25 @@ defmodule Spectre.Flow.Navigation do
   @doc false
   def view(state, visible) do
     current = Enum.find(visible, &(&1.name == state.active))
+    active = if current, do: current.name, else: :chat
     names = [:chat | Enum.map(visible, & &1.name)]
 
     %{
-      active: if(current, do: current.name, else: :chat),
+      active: active,
       prompt: if(current, do: current.prompt, else: :chat),
-      suspended: if(current, do: Enum.filter(state.suspended, &(&1 in names)), else: []),
-      choices: Enum.map(visible, &Map.take(&1, [:id, :description]))
+      suspended: Enum.filter(state.suspended, &(&1 != active and &1 in names)),
+      choices:
+        for(
+          entry <- visible,
+          not overflow?(state, entry),
+          do: Map.take(entry, [:id, :description])
+        )
     }
+  end
+
+  defp overflow?(state, entry) do
+    length(state.suspended) >= @max_depth and entry.name != state.active and
+      entry.name not in state.suspended and entry.mode == :push
   end
 
   @doc false
@@ -132,6 +148,20 @@ defmodule Spectre.Flow.Navigation do
 
   def transition(_, _, _), do: {:error, :invalid_navigation}
 
+  # A matched route has already selected its handler. Keep its topic in sync
+  # even at capacity, retaining chat and the most recent return destinations.
+  @doc false
+  def routed(state, id, visible) do
+    case transition(state, {:enter, id}, visible) do
+      {:error, :flow_stack_full} ->
+        [:chat, _oldest | recent] = state.suspended
+        transition(%{state | suspended: [:chat | recent]}, {:enter, id}, visible)
+
+      result ->
+        result
+    end
+  end
+
   defp resume(state, name) do
     case Enum.split_while(state.suspended, &(&1 != name)) do
       {_, []} -> {:error, :flow_not_suspended}
@@ -148,7 +178,7 @@ defmodule Spectre.Flow.Navigation do
       entry.name in state.suspended ->
         resume(state, entry.name)
 
-      push? and length(state.suspended) >= @max_depth ->
+      overflow?(state, entry) ->
         {:error, :flow_stack_full}
 
       true ->

@@ -1,6 +1,9 @@
 defmodule Spectre.Server.PreRoute do
   @moduledoc false
 
+  alias Spectre.Server.Router
+  alias Spectre.Turn.Handlers
+
   def interrupt(agent, input, context) do
     rules =
       if function_exported?(agent, :__spectre_rules__, 0),
@@ -10,7 +13,7 @@ defmodule Spectre.Server.PreRoute do
     if Enum.any?(rules, &Map.get(&1, :global?, false)) do
       opts = options(agent, context) |> Keyword.put(:policy_interrupt_only?, true)
 
-      case Spectre.Server.Router.route(agent, input, opts) do
+      case Router.route(agent, input, opts) do
         {:ok, route, metadata} -> {:interrupt, route, metadata}
         {:unmatched, _} -> :cont
         {:error, _} = error -> error
@@ -44,7 +47,7 @@ defmodule Spectre.Server.PreRoute do
         opts: opts
       }
 
-      case Spectre.Turn.Handlers.dispatch(ctx) do
+      case Handlers.dispatch(ctx) do
         {:reply, %Spectre.Result{} = result} -> {:handled, result.reply_text}
         other -> other
       end

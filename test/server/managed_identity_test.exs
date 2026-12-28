@@ -1,5 +1,6 @@
 defmodule Spectre.Server.ManagedIdentityTest do
   use ExUnit.Case, async: true
+  alias ExGAM.Canonical.Value
   alias Spectre.Server.GAM.Managed.Identity
 
   test "known string keys normalize without discarding tenant and organization" do
@@ -11,8 +12,8 @@ defmodule Spectre.Server.ManagedIdentityTest do
     assert {:ok, other} = Identity.normalize(Map.put(identity, :tenant, "south"))
     assert {:ok, first} = Identity.normalize(identity)
 
-    refute ExGAM.Canonical.Value.digest!(first) ==
-             ExGAM.Canonical.Value.digest!(other)
+    refute Value.digest!(first) ==
+             Value.digest!(other)
   end
 
   test "conflicting alias keys and process handles are rejected" do

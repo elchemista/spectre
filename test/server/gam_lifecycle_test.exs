@@ -6,10 +6,13 @@ defmodule Spectre.Server.GAMLifecycleTest do
   use ExUnit.Case, async: false
 
   alias ExGAM, as: GAM
+  alias ExGAM.Canonical.Value
   alias ExGAM.{Domain, Evidence, Scope}
-  alias Spectre.Test.GAM.{Fixture, Runtime}
+  alias ExGAM.Mind.Turn
   alias Spectre.Server.GAM, as: Bridge
   alias Spectre.Server.GAM.Lifecycle
+  alias Spectre.Server.Store.Disk
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use GAM.Mind, ref: "mind:gam-lifecycle"
@@ -211,7 +214,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     end
 
     defp retired?({:cas, _key, _revision, binary}) when is_binary(binary) do
-      case GAM.Canonical.Value.decode(binary,
+      case Value.decode(binary,
              allowed_structs: [Spectre.Input, Spectre.Input.Source, Spectre.Server.Command]
            ) do
         {:ok, %{pending: pending, outbox: outbox, inbox: inbox}} ->
@@ -232,7 +235,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
 
   def candidate(args, turn, context) do
     fixture = :ets.lookup_element(__MODULE__.Fixtures, context.assigns.fixture_key, 2)
-    refs = Enum.uniq([fixture.refs.payment_evidence | GAM.Mind.Turn.evidence_refs(turn)])
+    refs = Enum.uniq([fixture.refs.payment_evidence | Turn.evidence_refs(turn)])
     attrs = Fixture.refund_candidate(fixture, args.amount, evidence_refs: refs)
     {:ok, digest} = GAM.Consent.data_digest(attrs.consequence)
 
@@ -350,9 +353,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     :ets.insert(__MODULE__.Fixtures, {"fixture", c.fixture})
 
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "lifecycle.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "lifecycle.snapshot")})
 
     bindings = %{
       refund: %{
@@ -430,7 +431,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
       event = event("close:#{phase}", phase)
       assert {:lifecycle_recorded, receipt} = Bridge.record_lifecycle(event, %{}, c.opts)
       assert receipt.event_id == event.id
-      assert receipt.event_digest == GAM.Canonical.Value.digest!(event)
+      assert receipt.event_digest == Value.digest!(event)
       assert [_] = receipt.evidence_refs
     end
 
@@ -575,9 +576,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     :ets.insert(__MODULE__.Fixtures, {"fixture", c.fixture})
 
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "lifecycle-failure.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "lifecycle-failure.snapshot")})
 
     binding = %{
       candidate: {__MODULE__, :candidate},
@@ -651,9 +650,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     :ets.insert(__MODULE__.Fixtures, {"fixture", c.fixture})
 
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "native-timer.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "native-timer.snapshot")})
 
     binding = %{
       candidate: {__MODULE__, :candidate},
@@ -683,7 +680,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     assert state.close_timers == %{}
     [pending] = Spectre.Server.status(server).pending
     assert pending.close_schedule.timer_owner == :application
-    assert {:ok, _} = Spectre.Server.Store.Disk.fetch(store, "agent:native-timer")
+    assert {:ok, _} = Disk.fetch(store, "agent:native-timer")
     assert_receive {Spectre.Server, ^server, {:response, _, "native intention closed", _}}, 2_000
     assert Spectre.Server.status(server).pending == []
     refute Map.has_key?(:sys.get_state(server).private, :native_timer)
@@ -710,9 +707,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     :ets.insert(__MODULE__.Fixtures, {"fixture", c.fixture})
 
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "lifecycle-callback.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "lifecycle-callback.snapshot")})
 
     gate = start_supervised!({CheckpointGate, store: store, observer: self()})
 
@@ -776,9 +771,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
   @tag :tmp_dir
   test "portable application wait identities remain usable through the real GAM lifecycle", c do
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "portable-wait.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "portable-wait.snapshot")})
 
     for {pending_id, index} <- Enum.with_index([:quote, {:quote, 42}, 7]) do
       options = [
@@ -829,9 +822,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
       :ets.insert(__MODULE__.Fixtures, [{"fixture", c.fixture}, {"show_control", c.show_control}])
 
       store =
-        start_supervised!(
-          {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "failed-show-deadline.snapshot")}
-        )
+        start_supervised!({Disk, path: Path.join(c.tmp_dir, "failed-show-deadline.snapshot")})
 
       binding = %{
         candidate: {__MODULE__, :candidate},
@@ -932,9 +923,7 @@ defmodule Spectre.Server.GAMLifecycleTest do
     :ets.insert(__MODULE__.Fixtures, [{"fixture", c.fixture}, {"observer", self()}])
 
     store =
-      start_supervised!(
-        {Spectre.Server.Store.Disk, path: Path.join(c.tmp_dir, "held-show-deadline.snapshot")}
-      )
+      start_supervised!({Disk, path: Path.join(c.tmp_dir, "held-show-deadline.snapshot")})
 
     binding = %{
       candidate: {__MODULE__, :candidate},

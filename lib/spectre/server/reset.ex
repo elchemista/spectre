@@ -1,7 +1,7 @@
 defmodule Spectre.Server.Reset do
   @moduledoc false
 
-  alias Spectre.Server.{Runtime, Session, ActivityMounts, TaskGuard, Tool}
+  alias Spectre.Server.{ActivityMounts, Runtime, Session, TaskGuard, Tool}
   alias Spectre.Server.GAM.Managed
 
   @doc false

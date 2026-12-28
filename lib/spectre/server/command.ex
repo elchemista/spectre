@@ -3,6 +3,8 @@ defmodule Spectre.Server.Command do
   @enforce_keys [:kind, :args]
   defstruct [:kind, :args, opts: []]
 
+  alias Spectre.Flow.Navigation
+  alias Spectre.Server.{ActivityBinding, ActivityMounts, InputWait}
   alias Spectre.Server.Checkpoint
   alias Spectre.Stack.Value, as: StackValue
 
@@ -90,7 +92,7 @@ defmodule Spectre.Server.Command do
 
   defp validate_args(:navigate, [move], opts) do
     if Keyword.keys(opts) -- [:on_result] == [] and
-         move == Spectre.Flow.Navigation.normalize(move),
+         move == Navigation.normalize(move),
        do: Checkpoint.validate_value(opts),
        else: {:error, :invalid_navigation_command}
   end
@@ -131,7 +133,7 @@ defmodule Spectre.Server.Command do
 
   defp validate_args(:signal_activity, [target, signal], opts) do
     with :ok <- activity_control(target, opts),
-         :ok <- Spectre.Server.ActivityBinding.validate_signal({:signal, signal}),
+         :ok <- ActivityBinding.validate_signal({:signal, signal}),
          do: Checkpoint.validate_value(signal)
   end
 
@@ -142,13 +144,13 @@ defmodule Spectre.Server.Command do
        do: Checkpoint.validate_value(value)
 
   defp validate_args(:delegate, [id, input], opts) when not is_nil(id) do
-    with :ok <- Spectre.Server.ActivityMounts.validate_input(input), do: timeout(opts)
+    with :ok <- ActivityMounts.validate_input(input), do: timeout(opts)
   end
 
   defp validate_args(:call_actor, [_actor, _request], opts), do: timeout(opts)
 
   defp validate_args(:await_reply, [id], opts) when not is_nil(id) do
-    with :ok <- timeout(opts), do: Spectre.Server.InputWait.validate(opts)
+    with :ok <- timeout(opts), do: InputWait.validate(opts)
   end
 
   defp validate_args(:resolve_await, [id, _result], _opts) when not is_nil(id), do: :ok

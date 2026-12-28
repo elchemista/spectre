@@ -96,21 +96,21 @@ defmodule SpectreRunValueDeterminismTest do
       nested: %{"locale" => "it"}
     }
 
-    assert {:ok, encoded} = Spectre.Run.Value.encode(value)
-    assert :ok = Spectre.Run.Value.prepare(encoded)
-    assert {:ok, ^value} = Spectre.Run.Value.decode(encoded)
+    assert {:ok, encoded} = Value.encode(value)
+    assert :ok = Value.prepare(encoded)
+    assert {:ok, ^value} = Value.decode(encoded)
 
     assert {:ok, %{"answer" => :ok}} =
-             Spectre.Run.Value.decode(%{
+             Value.decode(%{
                "answer" => %{"$spectre" => "atom", "value" => "ok"}
              })
 
-    assert Spectre.Run.Value.logical_id(nil) == nil
-    assert Spectre.Run.Value.logical_id("logical-id") == "logical-id"
-    assert "logical:" <> _ = Spectre.Run.Value.logical_id({:logical, 1})
-    assert Spectre.Run.Value.logical_id(self()) == nil
-    assert {:ok, nil} = Spectre.Run.Value.opaque_id(nil)
-    assert {:error, {:nonportable_run_value, [], :pid}} = Spectre.Run.Value.opaque_id(self())
+    assert Value.logical_id(nil) == nil
+    assert Value.logical_id("logical-id") == "logical-id"
+    assert "logical:" <> _ = Value.logical_id({:logical, 1})
+    assert Value.logical_id(self()) == nil
+    assert {:ok, nil} = Value.opaque_id(nil)
+    assert {:error, {:nonportable_run_value, [], :pid}} = Value.opaque_id(self())
   end
 
   test "Run value codec rejects handles and malformed tagged values" do
@@ -125,32 +125,32 @@ defmodule SpectreRunValueDeterminismTest do
     ]
 
     for {value, kind} <- rejected do
-      assert {:error, {:nonportable_run_value, [], ^kind}} = Spectre.Run.Value.validate(value)
-      assert {:error, {:unsupported_run_value, ^kind}} = Spectre.Run.Value.encode(value)
-      assert {:error, {:invalid_encoded_run_value, ^kind}} = Spectre.Run.Value.decode(value)
+      assert {:error, {:nonportable_run_value, [], ^kind}} = Value.validate(value)
+      assert {:error, {:unsupported_run_value, ^kind}} = Value.encode(value)
+      assert {:error, {:invalid_encoded_run_value, ^kind}} = Value.decode(value)
     end
 
     assert {:error, {:unknown_run_atom, "spectre_atom_that_must_not_exist_013"}} =
-             Spectre.Run.Value.decode(%{
+             Value.decode(%{
                "$spectre" => "atom",
                "value" => "spectre_atom_that_must_not_exist_013"
              })
 
     assert {:error, {:unknown_run_value_tag, "future"}} =
-             Spectre.Run.Value.decode(%{"$spectre" => "future"})
+             Value.decode(%{"$spectre" => "future"})
 
     assert {:error, :invalid_encoded_run_map_entry} =
-             Spectre.Run.Value.decode(%{"$spectre" => "map", "entries" => [:invalid]})
+             Value.decode(%{"$spectre" => "map", "entries" => [:invalid]})
 
     assert {:error, {:invalid_run_struct_fields, "Elixir.Spectre.Input"}} =
-             Spectre.Run.Value.decode(%{
+             Value.decode(%{
                "$spectre" => "struct",
                "module" => "Elixir.Spectre.Input",
                "fields" => 1
              })
 
     assert {:error, {:unknown_run_module, "Elixir.Spectre.DoesNotExist"}} =
-             Spectre.Run.Value.prepare(%{
+             Value.prepare(%{
                "$spectre" => "struct",
                "module" => "Elixir.Spectre.DoesNotExist",
                "fields" => %{}

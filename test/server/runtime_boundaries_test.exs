@@ -1,6 +1,7 @@
 defmodule Spectre.Server.RuntimeBoundariesTest do
   use ExUnit.Case, async: true
   alias Spectre.Server
+  alias Spectre.Server.Runtime
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
   # behavior independently of the public Server automatic GAM bootstrap.
@@ -173,7 +174,7 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
         opts
       )
 
-    start_supervised!({Spectre.Server.Runtime, opts})
+    start_supervised!({Runtime, opts})
   end
 
   defp actor, do: start_supervised!({Actor, self()})
@@ -244,16 +245,16 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
 
   test "init continuation and a plain callback module work without extra macros" do
     Process.flag(:trap_exit, true)
-    {:ok, server} = Spectre.Server.Runtime.start_link(agent: ConfigAgent, init_arg: :continue)
+    {:ok, server} = Runtime.start_link(agent: ConfigAgent, init_arg: :continue)
     assert Server.status(server).assigns.continued
     GenServer.stop(server)
-    assert :ignore = Spectre.Server.Runtime.start_link(agent: ConfigAgent, init_arg: :ignore)
+    assert :ignore = Runtime.start_link(agent: ConfigAgent, init_arg: :ignore)
 
     assert {:error, :initialization_refused} =
-             Spectre.Server.Runtime.start_link(agent: ConfigAgent, init_arg: :stop)
+             Runtime.start_link(agent: ConfigAgent, init_arg: :stop)
 
     assert {:error, {:invalid_init_return, :invalid}} =
-             Spectre.Server.Runtime.start_link(agent: ConfigAgent, init_arg: :invalid)
+             Runtime.start_link(agent: ConfigAgent, init_arg: :invalid)
   end
 
   @tag :capture_log
@@ -262,11 +263,11 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
 
     for opts <- [[identity: []], [assigns: nil], [queue_limit: -1], [max_steps: 0]] do
       assert {:error, {%ArgumentError{}, _}} =
-               Spectre.Server.Runtime.start_link(Keyword.merge([agent: ConfigAgent], opts))
+               Runtime.start_link(Keyword.merge([agent: ConfigAgent], opts))
     end
 
     assert {:error, {%ArgumentError{}, _}} =
-             Spectre.Server.Runtime.start_link(agent: MissingBindingAgent)
+             Runtime.start_link(agent: MissingBindingAgent)
   end
 
   test "invalid user input and unsupported boundary options are rejected before dispatch" do
@@ -275,17 +276,17 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
     assert {:error, :unsupported_input_options} = Server.input(server, "echo", unsupported: true)
     assert {:error, :invalid_event_id} = Server.deliver(server, "", :event, :result)
     assert Server.status(server).workers == 0
-    send(server, {Spectre.Server.Runtime, make_ref(), :unknown})
-    send(server, {Spectre.Server.Runtime, make_ref(), :unknown, :payload})
-    send(server, {Spectre.Server.Runtime, make_ref(), :timeout})
+    send(server, {Runtime, make_ref(), :unknown})
+    send(server, {Runtime, make_ref(), :unknown, :payload})
+    send(server, {Runtime, make_ref(), :timeout})
     assert Server.status(server).workers == 0
   end
 
   test "code_change migrates application state and can refuse an upgrade" do
     server = start()
     :ok = :sys.suspend(server)
-    assert :ok = :sys.change_code(server, Spectre.Server.Runtime, :old, :upgrade)
-    assert {:error, _} = :sys.change_code(server, Spectre.Server.Runtime, :old, :refuse)
+    assert :ok = :sys.change_code(server, Runtime, :old, :upgrade)
+    assert {:error, _} = :sys.change_code(server, Runtime, :old, :refuse)
     :ok = :sys.resume(server)
     assert Server.status(server).assigns.upgraded
     status = :sys.get_status(server) |> inspect()
@@ -296,7 +297,7 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
   @tag :capture_log
   test "invalid OTP return/action and invalid command groups stop without a successful reply" do
     for request <- [:invalid_return, :invalid_action, {:resume, "missing"}, {:confirm, "missing"}] do
-      {:ok, server} = Spectre.Server.Runtime.start_link(agent: ConfigAgent, server: App)
+      {:ok, server} = Runtime.start_link(agent: ConfigAgent, server: App)
       Process.unlink(server)
       monitor = Process.monitor(server)
       catch_exit(GenServer.call(server, request))
@@ -305,7 +306,7 @@ defmodule Spectre.Server.RuntimeBoundariesTest do
 
     for input <- ["duplicate", "bad_suspend"] do
       {:ok, server} =
-        Spectre.Server.Runtime.start_link(
+        Runtime.start_link(
           agent: ConfigAgent,
           server: App,
           consumer: self(),

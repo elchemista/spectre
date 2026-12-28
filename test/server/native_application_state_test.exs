@@ -2,10 +2,11 @@ defmodule Spectre.Server.NativeApplicationStateTest do
   use ExUnit.Case, async: true
 
   alias Spectre.Server
+  alias Spectre.Test.Processes
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
   # behavior independently of the public Server automatic GAM bootstrap.
-  alias Spectre.Server.{Command, Context}
+  alias Spectre.Server.{Command, Context, Runtime}
   alias Spectre.Server.Store.Disk
 
   defmodule Probe do
@@ -63,7 +64,7 @@ defmodule Spectre.Server.NativeApplicationStateTest do
        %{tmp_dir: dir} do
     store = start_supervised!({Disk, path: Path.join(dir, "native.snapshot")})
     opts = [agent: Definition, checkpoint: {store, "native"}]
-    {:ok, server} = Spectre.Server.Runtime.start_link(opts)
+    {:ok, server} = Runtime.start_link(opts)
     assert {^server, timer} = GenServer.call(server, :install_timer)
     assert is_reference(timer)
     eventually(fn -> elem(GenServer.call(server, :local_state), 1)[:ticks] == 1 end)
@@ -76,8 +77,8 @@ defmodule Spectre.Server.NativeApplicationStateTest do
     assert {%{owner: ^server}, %{ticks: 1}} = GenServer.call(server, :local_state)
 
     GenServer.stop(server)
-    {:ok, restored} = Spectre.Server.Runtime.start_link(opts)
-    on_exit(fn -> Spectre.Test.Processes.stop(restored) end)
+    {:ok, restored} = Runtime.start_link(opts)
+    on_exit(fn -> Processes.stop(restored) end)
     assert {%{}, %{ticks: 1}} = GenServer.call(restored, :local_state)
   end
 
@@ -94,7 +95,7 @@ defmodule Spectre.Server.NativeApplicationStateTest do
     store = start_supervised!({Disk, path: Path.join(dir, "probe.snapshot")})
 
     {:ok, server} =
-      Spectre.Server.Runtime.start_link(
+      Runtime.start_link(
         agent: Definition,
         checkpoint: {store, "probe"},
         consumer: self(),
@@ -103,7 +104,7 @@ defmodule Spectre.Server.NativeApplicationStateTest do
         services: [generate: Probe]
       )
 
-    on_exit(fn -> Spectre.Test.Processes.stop(server) end)
+    on_exit(fn -> Processes.stop(server) end)
     assert {:ok, interaction} = Server.input(server, "probe")
     assert_receive {:service_context, context}, 2_000
     refute Map.has_key?(context, :private)

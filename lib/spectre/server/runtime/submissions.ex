@@ -2,6 +2,7 @@ defmodule Spectre.Server.Runtime.Submissions do
   @moduledoc false
 
   # Stages external proposals and validates approval inbox callbacks before commit.
+  alias ExGAM.Canonical.Value
   alias Spectre.Server.{Checkpoint, Context, Failure, SubmissionIndex, Tool}
   alias Spectre.Server.GAM.Managed.Idempotency
   alias Spectre.Server.Runtime.{Callbacks, Commands, Turn, Workers}
@@ -13,7 +14,7 @@ defmodule Spectre.Server.Runtime.Submissions do
 
     provenance = %{
       source: :external_actor,
-      submitter_ref: ExGAM.Canonical.Value.digest!({state.submission_epoch, inspect(caller)})
+      submitter_ref: Value.digest!({state.submission_epoch, inspect(caller)})
     }
 
     opts =

@@ -3,7 +3,7 @@ defmodule Spectre.Server.Runtime.Results do
 
   # Matches deliveries to continuations and stages worker results in the inbox.
   # Unknown effect outcomes stay available for reconciliation.
-  alias Spectre.Server.{ActivityBinding, Checkpoint, Delivery, Inbox, Operations, Tool}
+  alias Spectre.Server.{ActivityBinding, Checkpoint, Delivery, GAM, Inbox, Operations, Tool}
   alias Spectre.Server.GAM.Managed
 
   alias Spectre.Server.Runtime.{
@@ -333,7 +333,7 @@ defmodule Spectre.Server.Runtime.Results do
   end
 
   defp verify_command_delivery(state, worker, result, id) do
-    {:ok, reference} = Spectre.Server.GAM.result_reference(result)
+    {:ok, reference} = GAM.result_reference(result)
 
     Workers.start(
       state,

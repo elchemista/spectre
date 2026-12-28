@@ -32,6 +32,7 @@ defmodule Spectre.Extension do
   alias Spectre.Effect.Executor.Mount, as: ExecutorMount
   alias Spectre.Extension.Mount
   alias Spectre.Flow.Constraint, as: FlowConstraint
+  alias Spectre.Stack.Binding
 
   @api_version 1
 
@@ -261,7 +262,7 @@ defmodule Spectre.Extension do
   def inference_selector(agent) when is_atom(agent) do
     definition = Spectre.Definition.fetch!(agent)
 
-    Spectre.Stack.Binding.selected_service(definition, Spectre.Inference.Selector) ||
+    Binding.selected_service(definition, Spectre.Inference.Selector) ||
       legacy_inference_selector(definition.extensions)
   end
 

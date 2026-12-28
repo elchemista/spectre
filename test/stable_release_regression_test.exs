@@ -112,6 +112,7 @@ defmodule SpectreStableReleaseRegressionTest do
   alias Spectre.Router.Arbitration
   alias Spectre.Router.Arbitrators.Default
   alias Spectre.Router.Candidate
+  alias Spectre.Router.SemanticCache
   alias Spectre.State
   alias SpectreStableReleaseRegressionTest.EmbeddingAgent
   alias SpectreStableReleaseRegressionTest.GuardedAgent
@@ -175,7 +176,7 @@ defmodule SpectreStableReleaseRegressionTest do
     end
 
     assert {:skip, :invalid_agent} =
-             Spectre.Router.SemanticCache.learn_eligibility(:not_an_agent, %{
+             SemanticCache.learn_eligibility(:not_an_agent, %{
                label: :ROUTE,
                accepted?: true,
                strategy: :llm_classifier

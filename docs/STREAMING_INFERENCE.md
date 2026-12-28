@@ -68,6 +68,12 @@ preview lane. `preview: :auto` emits a preview when public projection is
 available. `:off` suppresses previews. `:required` rejects a generation whose
 configuration cannot safely provide a preview.
 
+The built-in sanitizer suppresses nested `<think>` blocks. If a provider
+omits the opening tag, the final sanitizer discards everything through the
+unmatched closing tag. For these providers use `preview: :off` because
+already delivered chunks cannot be recalled. Generations with a navigation
+decoder always suppress previews.
+
 When `planning: true` is requested, previews require an appropriate incremental
 `public_projection`; otherwise `:auto` buffers the plan and `:required` rejects
 the unsupported preview combination. The application can still receive the

@@ -3,6 +3,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
 
   # Runs application callbacks with a fresh dispatch token. Validation and
   # outbox acquisition happen before any returned command can execute.
+  alias Spectre.Activity.Chat
   alias Spectre.Flow.Port, as: FlowPort
 
   alias Spectre.Server.{
@@ -11,6 +12,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
     Checkpoint,
     Command,
     Context,
+    Contracts,
     Failure,
     Inbox,
     Runtime
@@ -20,6 +22,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
     Acquisition,
     ActivityControl,
     Commands,
+    Navigation,
     Notifications,
     Pending,
     Turn
@@ -73,7 +76,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
     if callback == :handle_result do
       [tag, result] = args
 
-      Spectre.Server.Contracts.validate_result!(callback_owner(state, event), tag, result, %{
+      Contracts.validate_result!(callback_owner(state, event), tag, result, %{
         interaction_id: Turn.event_id(event),
         command_id: get_in(state.inbox, [state.processing_result, :worker, :command_id])
       })
@@ -89,7 +92,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
   end
 
   defp call_conversation(_state, :activity_chat, [decision], _event, ctx),
-    do: Spectre.Activity.Chat.acquire(decision, ctx)
+    do: Chat.acquire(decision, ctx)
 
   defp call_conversation(state, :handle_flow, args, event, ctx) do
     route = Pending.flow_route(event)
@@ -249,7 +252,7 @@ defmodule Spectre.Server.Runtime.Callbacks do
       interaction: if(event, do: event.id),
       input: if(event, do: event.input),
       routing: ActivityMounts.routing(state, event),
-      navigation: Spectre.Server.Runtime.Navigation.view(state, event),
+      navigation: Navigation.view(state, event),
       memory: if(event, do: Map.get(event, :memory)),
       pending: Map.get(state.pending, state.foreground),
       pending_by_id: state.pending,
@@ -281,9 +284,9 @@ defmodule Spectre.Server.Runtime.Callbacks do
 
   def prepare_acquisition(state, returned, dispatch) do
     validate_context!(returned, dispatch)
-    Spectre.Server.Contracts.validate_assigns!(state.server, returned.assigns)
+    Contracts.validate_assigns!(state.server, returned.assigns)
 
-    Spectre.Server.Contracts.validate_commands!(
+    Contracts.validate_commands!(
       callback_owner(state, dispatch.event),
       returned.commands
     )

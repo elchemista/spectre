@@ -8,6 +8,7 @@ defmodule Spectre.Flow.Navigation.Decoder do
   The runtime removes `<think>` reasoning before calling the decoder. Other
   markup, including `<al>`, is preserved. An unfinished reasoning block or a
   response without an answer is an error and never reaches the decoder.
+  A move cannot span a reasoning block. An empty public reply is an error.
 
   A decoded move is delivered to `handle_result/3`. The application can
   reject it or call `Spectre.Server.navigate/3` for runtime validation.
@@ -26,7 +27,7 @@ defmodule Spectre.Flow.Navigation.Decoder do
       )
       when is_binary(text) and is_binary(public) do
     case Sanitizer.strip_reasoning(text) do
-      {:ok, answer} -> decode(answer, result, decoder, limited?)
+      {:ok, answer, span} -> decode(answer, span, result, decoder, limited?)
       {:error, _} = error -> error
     end
   catch
@@ -36,13 +37,23 @@ defmodule Spectre.Flow.Navigation.Decoder do
   def interpret({:error, _} = error, _, _), do: error
   def interpret(_, _, _), do: {:error, :invalid_navigation_output}
 
-  defp decode(answer, result, decoder, limited?) do
+  defp decode(answer, span, result, decoder, limited?) do
     case decoder.decode(answer) do
-      :reply -> result
+      :reply -> public_reply(result)
+      {:navigate, _} when span == :fragmented -> {:error, :fragmented_control}
       {:navigate, _} when limited? -> {:error, :navigation_limit}
       {:navigate, move} -> normalize_move(move)
       {:error, reason} when is_atom(reason) -> {:error, reason}
       _ -> {:error, :invalid_navigation_output}
+    end
+  end
+
+  # Custom generation services can supply their own public projection. Keep
+  # that projection, including any redactions, and check it before delivery.
+  defp public_reply({:generated, response}) do
+    case Sanitizer.strip_reasoning(response.text) do
+      {:ok, text, _} -> {:generated, %{response | text: text}}
+      {:error, _} = error -> error
     end
   end
 

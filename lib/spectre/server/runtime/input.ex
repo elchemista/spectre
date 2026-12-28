@@ -3,11 +3,25 @@ defmodule Spectre.Server.Runtime.Input do
 
   # Admits, routes and cancels input on the conversation owner.
   # Routing work runs under monitors and returns through the Runtime mailbox.
-  alias Spectre.Server.{Activities, ActivityBinding, Checkpoint, Inbox, InputWait, Runtime}
+  alias Spectre.Activity.Chat
+
+  alias Spectre.Server.{
+    Activities,
+    ActivityBinding,
+    Checkpoint,
+    Inbox,
+    InputWait,
+    Memory,
+    Metrics,
+    PreRoute,
+    Router,
+    Runtime
+  }
 
   alias Spectre.Server.Runtime.{
     Callbacks,
     Commands,
+    Navigation,
     Notifications,
     Pending,
     Results,
@@ -23,7 +37,7 @@ defmodule Spectre.Server.Runtime.Input do
     waiting? = busy? or queued?
 
     if waiting? and :queue.len(state.queue) >= state.queue_limit do
-      Spectre.Server.Metrics.queue(state, :rejected)
+      Metrics.queue(state, :rejected)
       {:reply, {:error, :busy}, state}
     else
       event =
@@ -54,7 +68,7 @@ defmodule Spectre.Server.Runtime.Input do
             do: %{state | queue: :queue.in(event, state.queue)},
             else: begin_input(state, event)
 
-        Spectre.Server.Metrics.queue(state, if(waiting?, do: :queued, else: :accepted))
+        Metrics.queue(state, if(waiting?, do: :queued, else: :accepted))
         if pump?, do: send(self(), {Runtime, state.control, :pump})
         {:reply, {:ok, event.id}, Checkpoint.save(state)}
 
@@ -119,13 +133,13 @@ defmodule Spectre.Server.Runtime.Input do
 
   defp begin_input(state, event) do
     history = state.history ++ [%{id: event.id, user: event.input.text, assistant: ""}]
-    Spectre.Server.Metrics.emit(state, [:turn, :start], %{queued: :queue.len(state.queue)}, %{})
+    Metrics.emit(state, [:turn, :start], %{queued: :queue.len(state.queue)}, %{})
 
     state
     |> Map.merge(%{
       current: event,
       history: history,
-      turn_started_at: Spectre.Server.Metrics.now()
+      turn_started_at: Metrics.now()
     })
     |> start_input_preparation(event)
   end
@@ -203,7 +217,7 @@ defmodule Spectre.Server.Runtime.Input do
 
   defp prepare_interrupt(state, event) do
     Workers.start(state, :interrupt, nil, event, [], fn state ->
-      Spectre.Server.PreRoute.interrupt(
+      PreRoute.interrupt(
         state.agent,
         event.input,
         Workers.service_context(state, event)
@@ -284,7 +298,7 @@ defmodule Spectre.Server.Runtime.Input do
 
   def route(state, %{pre_route_done: true} = event) do
     Workers.start(state, :route, nil, event, [], fn state ->
-      {flow, scope} = Spectre.Server.Runtime.Navigation.preference(state, event)
+      {flow, scope, path} = Navigation.preference(state, event)
 
       opts =
         [
@@ -299,8 +313,10 @@ defmodule Spectre.Server.Runtime.Input do
           stack_runtime: Keyword.get(state.opts, :stack_runtime)
         ] ++ Keyword.take(state.opts, [:telemetry_handler])
 
+      opts = if path, do: Keyword.put(opts, :current_flow_path, path), else: opts
+
       case Map.get(state.services, :router) do
-        nil -> Spectre.Server.Router.route(state.agent, event.input, opts)
+        nil -> Router.route(state.agent, event.input, opts)
         binding -> Workers.invoke(binding, :route, [state.agent, event.input, opts])
       end
     end)
@@ -310,8 +326,8 @@ defmodule Spectre.Server.Runtime.Input do
     Workers.start(state, :pre_route, nil, event, [], fn state ->
       context = Workers.service_context(state, event)
 
-      case Spectre.Activity.Chat.interpret(state, event, context) do
-        :cont -> Spectre.Server.PreRoute.handle(state.agent, event.input, context)
+      case Chat.interpret(state, event, context) do
+        :cont -> PreRoute.handle(state.agent, event.input, context)
         action -> {:activity_chat, action}
       end
     end)
@@ -330,7 +346,7 @@ defmodule Spectre.Server.Runtime.Input do
 
       {{:value, event}, queue} ->
         state = %{state | queue: queue}
-        Spectre.Server.Metrics.queue(state, :dequeued)
+        Metrics.queue(state, :dequeued)
         begin_input(state, event)
     end
   end
@@ -358,7 +374,7 @@ defmodule Spectre.Server.Runtime.Input do
       end)
 
     Enum.each(cancelled, fn {_, worker} = entry ->
-      Spectre.Server.Metrics.stop_worker(state, worker, :cancelled)
+      Metrics.stop_worker(state, worker, :cancelled)
       stop_cancelled_worker(entry)
     end)
 
@@ -426,9 +442,9 @@ defmodule Spectre.Server.Runtime.Input do
   end
 
   defp prepare_input_result(state, event) do
-    with {:ok, input} <- Spectre.Server.Router.prepare_input(state.agent, event.input),
+    with {:ok, input} <- Router.prepare_input(state.agent, event.input),
          {:ok, memory} <-
-           Spectre.Server.Memory.recall(
+           Memory.recall(
              state.agent,
              input,
              Workers.service_context(state, event),

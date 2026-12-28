@@ -34,6 +34,7 @@ defmodule SpectreInferenceHardeningContractTest do
   use ExUnit.Case, async: true
 
   alias Spectre.Action.Schema
+  alias Spectre.Activity.Mount
   alias Spectre.Determinism
   alias Spectre.Inference.IncrementalSanitizer
   alias Spectre.Prompt.AssetAudit
@@ -301,7 +302,7 @@ defmodule SpectreInferenceHardeningContractTest do
       Spectre.Definition.fetch(SpectreInferenceHardeningContractTest.AuditActivity)
 
     mount =
-      Spectre.Activity.Mount.new(
+      Mount.new(
         SpectreInferenceHardeningContractTest.AuditActivity,
         activity_mount_definition,
         as: :asset_audit

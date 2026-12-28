@@ -198,9 +198,15 @@ tool and otherwise falls back to chat. [Modules and prompt](docs/EXAMPLES.md#cha
 ## Conversational flow navigation
 
 A single Server can switch from booking to pet policies and resume the
-booking with the same passenger count. A response model can request the
-change without a separate classifier. Try `mix run docs/examples/navigation/run.exs`
-or follow the [navigation guide](docs/ROUTING.md#conversational-flow-navigation).
+booking with the same passenger count. Declare destinations with `navigation:`
+on each eligible flow. The response model can request a move, and your Server
+decides whether to call `navigate/3`. Spectre checks the destination against
+the current input and allows one attempt per turn. GAM permissions stay unchanged.
+
+Run `mix run docs/examples/navigation/run.exs` to try the booking example with
+its own JSON decoder. It runs without a classifier or Kinetic. The
+[navigation guide](docs/ROUTING.md#conversational-flow-navigation) covers
+topic prompts, suspended flows and recovery.
 
 ## Open chat with Directive missions
 

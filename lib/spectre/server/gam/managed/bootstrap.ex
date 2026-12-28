@@ -3,6 +3,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   alias ExGAM, as: GAM
   alias ExGAM.Canonical.Value
   alias ExGAM.Consequence.Contract
+  alias ExGAM.Domain.Recovery.Policy
   alias ExGAM.Domain.Sequencer
   alias ExGAM.Governance.Builder, as: GovernanceBuilder
   alias ExGAM.GovernedAct.{Class, State}
@@ -13,8 +14,8 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   alias Spectre.Server.GAM.{Effect, Managed}
 
   alias Spectre.Server.GAM.Managed.{
-    Authority,
     Approval,
+    Authority,
     Binding,
     Broker,
     Executor,
@@ -40,7 +41,7 @@ defmodule Spectre.Server.GAM.Managed.Bootstrap do
   def open(opts, owner) do
     with {:ok, opts, session} <- Session.restore(opts),
          :ok <- load_shared_schemas(opts[:storage]),
-         {:ok, policy} <- ExGAM.Domain.Recovery.Policy.normalize(opts[:recovery_policy]),
+         {:ok, policy} <- Policy.normalize(opts[:recovery_policy]),
          opts = Keyword.put(opts, :recovery_policy, policy),
          {:ok, opts} <- Reviewer.normalize(opts),
          {:ok, opts} <- Approval.normalize(opts),

@@ -1,6 +1,8 @@
 defmodule Spectre.Server.Operations do
   @moduledoc false
 
+  alias Spectre.Server.GAM
+
   def record(state, worker, {:governed, %{act: %{ref: act_ref} = act, outcome: outcome}} = result) do
     if terminal?(outcome) do
       operations =
@@ -52,7 +54,7 @@ defmodule Spectre.Server.Operations do
 
     if id do
       previous = Map.get(state.operations, id, %{})
-      {:ok, key} = Spectre.Server.GAM.result_key(result)
+      {:ok, key} = GAM.result_key(result)
 
       operation = %{
         act_ref: act.ref,

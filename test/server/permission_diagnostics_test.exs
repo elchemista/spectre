@@ -1,7 +1,7 @@
 defmodule Spectre.Server.PermissionDiagnosticsTest do
   use ExUnit.Case, async: true
-  alias Spectre.Server.PermissionDiagnostics
   alias Spectre.Activity.Mount
+  alias Spectre.Server.PermissionDiagnostics
 
   defmodule Agent do
     def __spectre_activity_mounts__ do

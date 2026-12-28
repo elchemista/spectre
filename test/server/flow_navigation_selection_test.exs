@@ -1,6 +1,7 @@
 defmodule Spectre.Server.FlowNavigationSelectionTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Reply.Sanitizer
   alias Spectre.Server
   alias Spectre.Server.Store.Disk
 
@@ -15,8 +16,13 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
 
   # The input text is the model output.
   defmodule Echo do
+    def generate(%{input: %{text: "menu"}, assigns: %{navigation: menu}}, _context, _opts) do
+      json = JSON.encode!(menu)
+      {:generated, %{text: json, model_output: json, proposals: [], planning: false}}
+    end
+
     def generate(%{input: %{text: text}}, _context, _opts) do
-      public = Spectre.Reply.Sanitizer.sanitize(text)
+      public = Sanitizer.sanitize(text)
       {:generated, %{text: public, model_output: text, proposals: [], planning: false}}
     end
   end
@@ -26,6 +32,8 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
 
     def handle_flow(:unmatched, _input, ctx),
       do: generate(ctx, ctx.navigation.prompt, navigation: Output, on_result: :chat)
+
+    def handle_flow({[:other, :booking], _}, _, ctx), do: respond(ctx, "nested booking")
 
     def handle_flow({flow, _label}, _input, ctx), do: respond(ctx, "route #{flow || :interrupt}")
 
@@ -42,6 +50,21 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
 
     def handle_result(_, {:error, reason}, ctx), do: respond(ctx, "error #{reason}")
     def handle_result(tag, result, ctx), do: super(tag, result, ctx)
+  end
+
+  defmodule RepeatedName do
+    use Spectre.Agent, server: App
+    router(strategies: [:regex], semantic_cache?: false)
+
+    flow :other do
+      flow :booking do
+        on(:other_details, regex: ~r/^(other|details)$/)
+      end
+    end
+
+    flow :booking, navigation: [description: "Reservations", prompt: :booking] do
+      on(:reservation, regex: ~r/^(reserve|details)$/)
+    end
   end
 
   defmodule Yacht do
@@ -82,6 +105,62 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
   defp italian(text), do: %{Spectre.Input.new(text) | meta: %{language: "it"}}
   defp topic(pid), do: Server.status(pid).navigation
 
+  test "reset starts an empty, navigable chat with the original catalog" do
+    pid = start(gam: [storage: :ephemeral], identity: %{subject: "passenger"})
+    assert say(pid, "ENTER booking") == "moved booking"
+    assert say(pid, "account") == "route account"
+    assert :ok = Server.reset(pid)
+    assert topic(pid) == %{active: :chat, suspended: []}
+    assert %{"active" => "chat", "choices" => [_, _]} = JSON.decode!(say(pid, "menu"))
+    assert say(pid, "details") == "route booking"
+    assert say(pid, "ENTER policies") == "moved policies"
+    GenServer.stop(pid)
+  end
+
+  @tag :tmp_dir
+  test "a repeated name in a different branch cannot take the topic's priority", %{tmp_dir: dir} do
+    store = start_supervised!({Disk, path: Path.join(dir, "names")})
+    opts = [agent: RepeatedName, checkpoint: {store, "trip"}]
+    pid = start(opts)
+    assert say(pid, "ENTER booking") == "moved booking"
+    assert say(pid, "details") == "route booking"
+    assert say(pid, "other") == "nested booking"
+    GenServer.stop(pid)
+
+    pid = start(opts)
+    assert say(pid, "details") == "nested booking"
+    assert say(pid, "reserve") == "route booking"
+    assert say(pid, "details") == "route booking"
+    GenServer.stop(pid)
+  end
+
+  test "the menu keeps visible return destinations when the active topic is hidden" do
+    pid = start()
+    say(pid, "ENTER booking")
+    say(pid, italian("ENTER pricing"))
+    menu = JSON.decode!(say(pid, "menu"))
+    assert menu["active"] == "chat"
+    assert menu["suspended"] == ["booking"]
+    refute inspect(menu) =~ "pricing"
+    assert topic(pid).active == :pricing
+    assert say(pid, "LEAVE") == "moved booking"
+    GenServer.stop(pid)
+  end
+
+  test "a full stack hides new pushes but still follows an explicit route" do
+    agent = Module.concat(__MODULE__, "FullStack")
+    compile(agent, ~w(a b c d e f g h i)a)
+    pid = start(agent: agent)
+    for id <- ~w(a b c d e f g h), do: assert(say(pid, "ENTER " <> id) == "moved " <> id)
+    menu = JSON.decode!(say(pid, "menu"))
+    assert Enum.map(menu["choices"], & &1["id"]) == ~w(a b c d e f g h)
+    assert say(pid, "ENTER i") == "error flow_stack_full"
+    assert say(pid, "select i") == "route i"
+    assert topic(pid) == %{active: :i, suspended: ~w(chat b c d e f g h)a}
+    assert say(pid, "LEAVE") == "moved h"
+    GenServer.stop(pid)
+  end
+
   test "entering a suspended topic resumes it, as an ordinary route does" do
     for back <- ["ENTER booking", "<think>back to it</think>\nENTER booking", "reserve"] do
       pid = start()
@@ -97,6 +176,30 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
     pid = start()
     assert say(pid, "<think>ENTER booking</think>\nHello!") == "Hello!"
     assert say(pid, "<think>ENTER booking") == "error incomplete_reasoning"
+    assert topic(pid) == %{active: :chat, suspended: []}
+    GenServer.stop(pid)
+  end
+
+  test "only visible prose or one contiguous command can complete a turn" do
+    pid = start()
+
+    for text <- [
+          "ENTER booking</think>Ciao",
+          "<think>a<think>b</think>ENTER booking</think>Ciao",
+          "<think>ENTER booking</think >Ciao"
+        ] do
+      assert say(pid, text) == "Ciao"
+    end
+
+    for text <- [
+          "ENT<think>x</think>ER booking",
+          "ENTER <think>x</think>booking",
+          "ENTER book<think>x</think>ing"
+        ] do
+      assert say(pid, text) == "error fragmented_control"
+    end
+
+    assert say(pid, "<intent>ciao</intent>") == "error missing_answer"
     assert topic(pid) == %{active: :chat, suspended: []}
     GenServer.stop(pid)
   end
@@ -208,7 +311,7 @@ defmodule Spectre.Server.FlowNavigationSelectionTest do
       for name <- topics do
         """
         flow :#{name}, navigation: [description: "Topic", prompt: :#{name}, mode: :push] do
-          on :#{name}_route, regex: ~r/^details$/
+          on :#{name}_route, regex: ~r/^(details|select #{name})$/
         end
         """
       end

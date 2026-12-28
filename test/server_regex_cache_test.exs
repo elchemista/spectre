@@ -1,6 +1,8 @@
 defmodule Spectre.ServerRegexCacheTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Server.Router
+
   test "explicit regex remains hard evidence when a cache proposes another route" do
     agent = Module.concat(__MODULE__, "Agent#{System.unique_integer([:positive])}")
 
@@ -23,7 +25,7 @@ defmodule Spectre.ServerRegexCacheTest do
     end
 
     assert {:ok, {:memory, :map}, %{route: %{strategy: :regex}, candidates: candidates}} =
-             Spectre.Server.Router.route(agent, "mappa memoria", semantic_lookup: cache)
+             Router.route(agent, "mappa memoria", semantic_lookup: cache)
 
     assert Enum.any?(candidates, &(&1.provider == :regex and &1.strength == :hard))
     refute_receive {:cache_called, true}

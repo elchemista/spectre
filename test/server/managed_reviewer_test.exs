@@ -2,6 +2,7 @@ defmodule Spectre.Server.ManagedReviewerTest do
   use ExUnit.Case, async: false
 
   alias Spectre.Server
+  alias Spectre.Server.GAM.Managed
 
   defmodule Effect do
     @behaviour Spectre.Server.GAM.EffectAdapter
@@ -121,7 +122,7 @@ defmodule Spectre.Server.ManagedReviewerTest do
              Spectre.GAM.resolve_duty(server, duty.ref, :ratify)
 
     assert {:error, :untrusted_governance_transport} =
-             Server.GAM.Managed.dispose(
+             Managed.dispose(
                :sys.get_state(server).managed_owner,
                duty.ref,
                :ratify,

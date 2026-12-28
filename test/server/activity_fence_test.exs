@@ -5,6 +5,7 @@ defmodule Spectre.Server.ActivityFenceTest do
   alias Spectre.Server.Activities
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Store.Port, as: Store
+  alias Spectre.Test.Processes
 
   defmodule Effect do
     @behaviour Spectre.Server.GAM.EffectAdapter
@@ -375,7 +376,7 @@ defmodule Spectre.Server.ActivityFenceTest do
 
   test "a stopped managed owner cannot fence an activity or close its presentation" do
     {owner, control, _opts} = start_managed(:memory, nil)
-    Spectre.Test.Processes.stop(owner)
+    Processes.stop(owner)
 
     assert {:error, :activity_fence_unavailable} =
              Managed.register_activity(owner, control, "stopped-activity")

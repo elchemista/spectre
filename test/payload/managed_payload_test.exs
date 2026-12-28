@@ -3,6 +3,7 @@ defmodule Spectre.Server.GAM.Managed.PayloadTest do
 
   alias ExGAM.Evidence
   alias Spectre.Server.Checkpoint
+  alias Spectre.Server.GAM.Managed.Content
   alias Spectre.Server.GAM.Managed.Payload
 
   defmodule Store do
@@ -67,7 +68,7 @@ defmodule Spectre.Server.GAM.Managed.PayloadTest do
     consequence = %{"payload" => %{"spectre_payload" => 1, "reference" => "application-data"}}
 
     assert {:ok, ^consequence} =
-             Spectre.Server.GAM.Managed.Content.consequence(nil, consequence, "domain")
+             Content.consequence(nil, consequence, "domain")
   end
 
   test "a malformed external operation bundle is rejected before effect preparation" do
@@ -78,7 +79,7 @@ defmodule Spectre.Server.GAM.Managed.PayloadTest do
       config = {Store, owner: self(), bytes: bytes}
 
       assert {:error, :invalid_operation_payload} =
-               Spectre.Server.GAM.Managed.Content.consequence(
+               Content.consequence(
                  config,
                  %{"payload" => marker},
                  "domain"

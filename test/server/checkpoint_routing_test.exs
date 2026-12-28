@@ -1,6 +1,7 @@
 defmodule Spectre.Server.CheckpointRoutingTest do
   use ExUnit.Case, async: true
   alias Spectre.Server.{Checkpoint, Command, Router}
+  alias Spectre.Server.Store.Disk
 
   # Public data-driven Activity definitions use the same mount/materialization
   # contract as the DSL and can carry inference constraints from an adapter.
@@ -75,7 +76,7 @@ defmodule Spectre.Server.CheckpointRoutingTest do
       )
 
     on_exit(fn -> File.rm(path) end)
-    start_supervised!({Spectre.Server.Store.Disk, path: path})
+    start_supervised!({Disk, path: path})
   end
 
   test "a 0.4.1 mount checkpoint fails explicitly without modifying either key" do
@@ -85,14 +86,14 @@ defmodule Spectre.Server.CheckpointRoutingTest do
     original = state(store)
     with_key = fn key -> put_in(original.opts[:checkpoint], {store, key}) end
     Checkpoint.save(with_key.(old_key))
-    assert {:ok, saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
+    assert {:ok, saved} = Disk.fetch(store, old_key)
 
     assert_raise ArgumentError, ~r/incompatible_0_4_1_mount_checkpoint/, fn ->
       Checkpoint.load(with_key.(new_key))
     end
 
-    assert {:ok, ^saved} = Spectre.Server.Store.Disk.fetch(store, old_key)
-    assert :not_found = Spectre.Server.Store.Disk.fetch(store, new_key)
+    assert {:ok, ^saved} = Disk.fetch(store, old_key)
+    assert :not_found = Disk.fetch(store, new_key)
 
     Checkpoint.save(with_key.(new_key))
     assert %{checkpoint_revision: revision} = Checkpoint.load(with_key.(new_key))

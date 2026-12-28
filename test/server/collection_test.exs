@@ -1,6 +1,8 @@
 defmodule Spectre.Server.CollectionTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Server.Router
+
   defmodule Model do
     def complete(_, _), do: {:ok, "DELETE"}
   end
@@ -30,12 +32,12 @@ defmodule Spectre.Server.CollectionTest do
 
   test "protected eligibility reads declarative route metadata and allows only explicit host opt-in" do
     assert {:ok, _, %{protected: true}} =
-             Spectre.Server.Router.route(Definition, "delete my account", test_pid: self())
+             Router.route(Definition, "delete my account", test_pid: self())
 
     refute_receive {:collected, _, _}
 
     assert {:ok, _, _} =
-             Spectre.Server.Router.route(Definition, "delete my account",
+             Router.route(Definition, "delete my account",
                test_pid: self(),
                semantic_learn_protected?: true
              )

@@ -1,6 +1,7 @@
 defmodule Spectre.Server.StorageRecoveryTest do
   use ExUnit.Case, async: false
   alias Spectre.Server
+  alias Spectre.Server.GAM.Managed
 
   defmodule Policy do
     @behaviour ExGAM.Domain.Recovery.Policy
@@ -197,7 +198,7 @@ defmodule Spectre.Server.StorageRecoveryTest do
                      {:output, {:response, _, "activity_mount survives", _}}}},
                    5_000
 
-    assert Spectre.Server.GAM.Managed.info(root.managed_owner).domain == domain
+    assert Managed.info(root.managed_owner).domain == domain
     assert elem(:sys.get_state(server).opts[:checkpoint_domain], 1) == domain
     assert elem(:sys.get_state(child).opts[:checkpoint_domain], 1) == domain
   end
@@ -216,7 +217,7 @@ defmodule Spectre.Server.StorageRecoveryTest do
     assert {:ok, _} = Server.input(server, "before retry")
     assert_receive {Server, ^server, {:response, _, "before retry", _}}, 5_000
     previous = :sys.get_state(server)
-    before = Spectre.Server.GAM.Managed.info(previous.managed_owner)
+    before = Managed.info(previous.managed_owner)
     assert :ok = Server.recover_storage(server, :retry)
 
     assert_receive {Server, ^server, {:storage_recovered, %{previous_domain: old, domain: old}}},

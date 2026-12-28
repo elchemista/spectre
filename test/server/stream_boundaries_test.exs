@@ -3,6 +3,7 @@ defmodule Spectre.Server.StreamBoundariesTest do
 
   alias Spectre.Inference.ProviderEvent
   alias Spectre.Server
+  alias Spectre.Server.Services
   alias Spectre.Server.Stream
 
   defmodule Model do
@@ -161,9 +162,7 @@ defmodule Spectre.Server.StreamBoundariesTest do
     events = [ProviderEvent.delta("Ten euros"), ProviderEvent.completed("Ten euros")]
 
     assert {:generated, %{text: "Ten euros", proposals: []}} =
-             Spectre.Server.Services.generate(request, context,
-               stream_adapter: {Transport, events: events}
-             )
+             Services.generate(request, context, stream_adapter: {Transport, events: events})
   end
 
   test "Activity preview, preview close and the default reply use the Root envelope" do

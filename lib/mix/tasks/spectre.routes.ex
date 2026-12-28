@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Spectre.Routes do
   """
   use Mix.Task
 
+  alias Spectre.Server.Router
+
   @shortdoc "Show Agent intents, scoped flows and Server destinations"
 
   @impl true
@@ -39,7 +41,7 @@ defmodule Mix.Tasks.Spectre.Routes do
           dispatch:
             rule
             |> Spectre.Route.from_rule(:declared, nil)
-            |> Spectre.Server.Router.dispatch_key()
+            |> Router.dispatch_key()
             |> inspect(),
           handler: rule.handler |> elem(0) |> Atom.to_string(),
           protected: Keyword.get(rule.opts, :protected, false)

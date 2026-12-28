@@ -1,7 +1,7 @@
 defmodule Spectre.Server.TransportGuardTest do
   use ExUnit.Case, async: true
-  alias Spectre.Server.{Stream, TransportGuard}
   alias Spectre.Inference.ProviderEvent
+  alias Spectre.Server.{Stream, TransportGuard}
 
   defmodule Transport do
     def capabilities(_, _), do: MapSet.new([:stream, :pull_transport])

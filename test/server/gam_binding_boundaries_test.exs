@@ -6,8 +6,8 @@ defmodule Spectre.Server.GAMBindingBoundariesTest do
   alias ExGAM, as: GAM
   alias ExGAM.{Domain, Scope}
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server.GAM, as: Bridge
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use ExGAM.Mind, ref: "mind:binding-boundaries"

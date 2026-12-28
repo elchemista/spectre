@@ -1,6 +1,8 @@
 defmodule Spectre.Server.ManagedOperationTest do
   use ExUnit.Case, async: false
   alias Spectre.{GAM, Server}
+  alias Spectre.Server.GAM.Managed.Idempotency
+  alias Spectre.Server.Runtime.Submissions
 
   defmodule Effect do
     @behaviour Spectre.Server.GAM.EffectAdapter
@@ -430,7 +432,7 @@ defmodule Spectre.Server.ManagedOperationTest do
     for {input, key, fingerprint} <- prepared do
       :sys.replace_state(server, fn state ->
         {:reply, reply, next} =
-          Server.Runtime.Submissions.commit(state, caller, :task, input, [], key, fingerprint)
+          Submissions.commit(state, caller, :task, input, [], key, fingerprint)
 
         send(caller, {:submitted, reply})
         next
@@ -480,7 +482,7 @@ defmodule Spectre.Server.ManagedOperationTest do
       end)
 
       if claimed do
-        assert :ok = Server.GAM.Managed.Idempotency.claim_external(state, key, :task, args, id)
+        assert :ok = Idempotency.claim_external(state, key, :task, args, id)
       end
 
       GenServer.stop(server)

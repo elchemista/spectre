@@ -37,8 +37,13 @@ defmodule Spectre.Server.Runtime.Navigation do
       )
       when is_atom(name) and not is_nil(name) do
     case routed_topic(state, topic, route, event) do
-      {:ok, next} -> %{state | navigation: next}
-      _ -> %{state | navigation: %{topic | preferred: {name, scope}}}
+      {:ok, next} ->
+        %{state | navigation: next}
+
+      _ ->
+        path = Map.get(route.rule, :flow_path, [])
+        target = if match?([_, _ | _], path), do: path, else: name
+        %{state | navigation: %{topic | preferred: {target, scope}}}
     end
   end
 
@@ -52,21 +57,26 @@ defmodule Spectre.Server.Runtime.Navigation do
        )
        when name != :chat do
     if is_nil(Port.owner(route)),
-      do: Navigation.transition(topic, {:enter, Atom.to_string(name)}, visible(state, event))
+      do: Navigation.routed(topic, Atom.to_string(name), visible(state, event))
   end
 
   defp routed_topic(_, _, _, _), do: nil
 
   # The last explicit selection wins, whether it was a route or a move.
-  def preference(%{navigation: %{preferred: {flow, scope}}}, _event), do: {flow, scope}
-
-  def preference(%{navigation: %{active: :chat}}, _event), do: {nil, nil}
-
-  def preference(%{navigation: %{active: name}} = state, event) do
-    if Enum.any?(visible(state, event), &(&1.name == name)), do: {name, :agent}, else: {nil, nil}
+  def preference(%{navigation: %{preferred: {target, scope}}}, _event) do
+    path = List.wrap(target)
+    {List.last(path), scope, path}
   end
 
-  def preference(state, _event), do: {state.current_flow, state.current_scope}
+  def preference(%{navigation: %{active: :chat}}, _event), do: {nil, nil, nil}
+
+  def preference(%{navigation: %{active: name}} = state, event) do
+    if Enum.any?(visible(state, event), &(&1.name == name)),
+      do: {name, :agent, [name]},
+      else: {nil, nil, nil}
+  end
+
+  def preference(state, _event), do: {state.current_flow, state.current_scope, nil}
 
   def execute(state, move, opts, event) do
     worker = %{

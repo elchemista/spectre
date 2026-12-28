@@ -1,7 +1,8 @@
 defmodule Spectre.Server.StoreBindingTest do
   use ExUnit.Case, async: true
-  alias Spectre.Server.Store.Binding
   alias Spectre.Server.GAM.Managed.Store, as: Memory
+  alias Spectre.Server.Store.Binding
+  alias Spectre.Stack.Runtime
 
   defmodule Agent do
     use Spectre.Agent
@@ -31,18 +32,16 @@ defmodule Spectre.Server.StoreBindingTest do
   end
 
   test "only configured Stack resources are selected; absence preserves the fallback" do
-    empty = start_supervised!({Spectre.Stack.Runtime, stack: Stack}, id: :empty)
+    empty = start_supervised!({Runtime, stack: Stack}, id: :empty)
 
     assert {:ok, {Memory, :fallback}} =
              Binding.resolve([agent: StoredAgent, stack_runtime: empty], {Memory, :fallback})
 
     runtime =
-      start_supervised!(
-        {Spectre.Stack.Runtime, stack: Stack, packages: [store_binding: [enabled: true]]}
-      )
+      start_supervised!({Runtime, stack: Stack, packages: [store_binding: [enabled: true]]})
 
     {:ok, resource} = Spectre.Stack.resolve(Stack, :resource, :journal)
-    {:ok, store} = Spectre.Stack.Runtime.resolve(runtime, resource)
+    {:ok, store} = Runtime.resolve(runtime, resource)
 
     assert {:ok, {Memory, ^store}} =
              Binding.configured(agent: StoredAgent, stack_runtime: runtime)

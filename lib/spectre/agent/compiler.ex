@@ -1,7 +1,7 @@
 defmodule Spectre.Agent.Compiler do
   @moduledoc false
 
-  alias Spectre.Agent.{Options, Rules}
+  alias Spectre.Agent.{Navigation, Options, Rules}
   alias Spectre.Definition
   alias Spectre.Definition.Validator
   alias Spectre.Extension
@@ -219,7 +219,7 @@ defmodule Spectre.Agent.Compiler do
         config
       end
 
-    config = Spectre.Agent.Navigation.compile!(module, config, local_rules)
+    config = Navigation.compile!(module, config, local_rules)
     router = Rules.compile_router!(module)
 
     %{

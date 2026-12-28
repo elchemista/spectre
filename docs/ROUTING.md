@@ -334,16 +334,23 @@ such as passenger count in `ctx.assigns.booking`. Interpolate only relevant
 fields for each topic. Navigation does not re-run memory retrieval, install
 tools or change permissions. A change of topic never invokes a route handler.
 
+If the active topic is hidden for an input, that turn gets the chat prompt
+and only the suspended topics visible to that input. This fallback preserves
+the stored stack. A session reset starts a new chat with an empty stack and
+the same configured destinations.
+
 Implement `c:Spectre.Flow.Navigation.Decoder.decode/1` for the format the model
 emits. Return `:reply` for prose, `{:navigate, move}` for one complete control
 or `{:error, reason}` for malformed or mixed output. The worker calls the
 decoder on consolidated `model_output` after removing `<think>` reasoning.
 A control that appears only in reasoning is never decoded. Other markup such as
 `<al>` reaches the decoder unchanged. An unfinished reasoning block returns
-`{:error, :incomplete_reasoning}`. Reasoning without an answer returns
-`{:error, :missing_answer}`. A public reply follows the usual
-cleaned `text` path. Previews are disabled. Keep `planning: false` and use
-the normal proposal path for actions in a separate step. A custom generation
+`{:error, :incomplete_reasoning}`. A move assembled from text on both sides
+of a reasoning block returns `{:error, :fragmented_control}`. A blank model
+response or an empty public reply after cleanup returns `{:error, :missing_answer}`.
+A valid move can still have an empty public projection. Previews are disabled.
+Keep `planning: false` and use the normal proposal path for actions in a
+separate step. A custom generation
 service must return `{:generated, %{text: text, model_output: raw,
 planning: false, proposals: []}}` or an error and honor `preview: :off`.
 
@@ -360,12 +367,20 @@ empty pops, stacks beyond eight suspended topics and moves
 during a foreground wait. Errors arrive as `{:error, reason}`. A second move
 in the same interaction returns `{:error, :navigation_limit}`.
 
+At eight suspended topics the menu hides destinations requiring another push.
+Replacements and resumes remain available. If an ordinary route selects a new
+push destination at capacity, the Server drops the oldest suspended topic
+after chat. This keeps the prompt aligned with the selected handler and
+preserves the immediate return destination.
+
 The last explicit selection sets the next router preference, whether it was an
 ordinary route or a successful move. Interrupts retain priority and leave the
-preference unchanged. Ordinary routes into navigable topics also update the
-stack. A route into any other flow, such as `account`, takes the preference but
-keeps the active topic and its stack. The next move or route into a topic takes
-it back.
+preference unchanged. The preference uses the selected path and its descendants.
+For example, selecting `[:booking]` gives no priority to `[:other, :booking]`.
+Ordinary routes into navigable topics also update the stack. A route into any
+other flow, such as `account`, takes the preference but keeps the active topic
+and its stack. The next move or route into a topic takes it back.
+
 The route, effect partition and any pending approvals retain their own
 identities. Inspect `Spectre.Server.status(pid).navigation` for the active and
 suspended topics. A checkpoint restores them together with application assigns.

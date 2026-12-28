@@ -3,6 +3,8 @@ defmodule Spectre.Server.Runtime.Commands do
 
   # Executes acquired outbox entries in order. Checkpoint the start of an
   # irreversible command before dispatch and preserve outstanding continuations.
+  alias ExGAM.Canonical.Value
+
   alias Spectre.Server.{
     ActivityBinding,
     ActivityMounts,
@@ -10,6 +12,7 @@ defmodule Spectre.Server.Runtime.Commands do
     Command,
     PendingLifecycle,
     Runtime,
+    Services,
     Tool
   }
 
@@ -48,7 +51,7 @@ defmodule Spectre.Server.Runtime.Commands do
       event,
       opts,
       fn state ->
-        Spectre.Server.Services.respond(content, Workers.service_context(state, event), opts)
+        Services.respond(content, Workers.service_context(state, event), opts)
       end
     )
   end
@@ -327,7 +330,7 @@ defmodule Spectre.Server.Runtime.Commands do
           }
       end
 
-    binding = Map.get(state.services, kind, Spectre.Server.Services)
+    binding = Map.get(state.services, kind, Services)
     context = Workers.service_context(state, event)
 
     if kind == :generate and Keyword.has_key?(opts, :navigation) do
@@ -402,7 +405,7 @@ defmodule Spectre.Server.Runtime.Commands do
         pending_id: pending.id
       }
 
-      event_id = "consent-expired:" <> ExGAM.Canonical.Value.digest!({pending.id, revision})
+      event_id = "consent-expired:" <> Value.digest!({pending.id, revision})
       Results.receive_result(state, worker, {:consent, :expired}, event_id)
     end
   end

@@ -3,7 +3,7 @@ defmodule Spectre.Server.Runtime.Workers do
 
   # Builds service contexts and starts monitored work for the Runtime owner.
   # Timers and worker replies share the original Runtime envelope.
-  alias Spectre.Server.{ActivityBinding, ActivityMounts, Runtime}
+  alias Spectre.Server.{ActivityBinding, ActivityMounts, InferenceBudget, Metrics, Runtime}
   alias Spectre.Server.GAM.Managed
   alias Spectre.Server.Runtime.Turn
 
@@ -76,9 +76,9 @@ defmodule Spectre.Server.Runtime.Workers do
 
   def start(state, kind, tag, event, opts, function, extra \\ []) do
     owner = self()
-    started_at = Spectre.Server.Metrics.now()
+    started_at = Metrics.now()
 
-    Spectre.Server.Metrics.emit(
+    Metrics.emit(
       state,
       [:worker, :start],
       %{active: map_size(state.workers) + 1},
@@ -120,7 +120,7 @@ defmodule Spectre.Server.Runtime.Workers do
       Task.Supervisor.start_child(
         Spectre.Server.TaskSupervisor,
         fn ->
-          if budget_token, do: Spectre.Server.InferenceBudget.bind(owner, budget_token)
+          if budget_token, do: InferenceBudget.bind(owner, budget_token)
           send(owner, {Runtime, ref, :result, function.(snapshot)})
         end
       )

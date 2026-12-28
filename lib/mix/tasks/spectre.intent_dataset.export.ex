@@ -11,6 +11,8 @@ defmodule Mix.Tasks.Spectre.IntentDataset.Export do
   """
   use Mix.Task
 
+  alias Spectre.Router.SemanticCache.Learned.Snapshot
+
   @shortdoc "Export intent dataset examples without recomputing embeddings"
 
   @impl true
@@ -46,7 +48,7 @@ defmodule Mix.Tasks.Spectre.IntentDataset.Export do
   end
 
   defp write(rows, path) do
-    case Spectre.Router.SemanticCache.Learned.Snapshot.write(rows, path) do
+    case Snapshot.write(rows, path) do
       {:ok, ^path} ->
         Mix.shell().info("Exported #{length(rows)} intent examples to #{path}")
         :ok

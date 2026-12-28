@@ -6,7 +6,13 @@ defmodule Spectre.Flow.NavigationTest do
   alias Spectre.Server.{Command, Context}
 
   @catalog (for name <- ~w(a b c d e f g h i)a do
-              %{id: Atom.to_string(name), name: name, mode: :push}
+              %{
+                id: Atom.to_string(name),
+                name: name,
+                mode: :push,
+                description: "Topic",
+                prompt: name
+              }
             end)
 
   test "a bounded stack unwinds to the exact suspended entry" do
@@ -19,6 +25,14 @@ defmodule Spectre.Flow.NavigationTest do
     assert :ok = Navigation.validate_snapshot(full, @catalog)
     assert {:ok, ^full} = Navigation.transition(full, {:enter, "h"}, @catalog)
     assert {:error, :flow_stack_full} = Navigation.transition(full, {:enter, "i"}, @catalog)
+
+    replacement = %{List.last(@catalog) | mode: :replace}
+    assert [%{id: "i"}] = Navigation.view(full, [replacement]).choices
+
+    assert {:ok, %{active: :i, suspended: stack}} =
+             Navigation.transition(full, {:enter, "i"}, [replacement])
+
+    assert stack == full.suspended
 
     assert {:ok, %{active: :a, suspended: [:chat]}} =
              Navigation.transition(full, {:enter, "a"}, @catalog)
@@ -54,6 +68,8 @@ defmodule Spectre.Flow.NavigationTest do
           %{base | attempted: 42},
           %{base | preferred: :account},
           %{base | preferred: {nil, :agent}},
+          %{base | preferred: {[], :agent}},
+          %{base | preferred: {[:other, "a"], :agent}},
           %{base | preferred: {:account, :unknown}},
           Map.delete(base, :preferred),
           %{base | active: :a},
@@ -156,6 +172,8 @@ defmodule Spectre.Flow.NavigationTest do
 
     assert {:navigate, :leave} = interpret.("<think>x</think><al>GO a</al>")
     assert {:error, :mixed} = interpret.("<think>x</think>Sure, GO a")
+    assert {:error, :fragmented_control} = interpret.("<al>G<think>x</think>O a</al>")
+    assert {:error, :fragmented_control} = interpret.("GO <think>GO a</think>a")
 
     for text <- ["<think>GO a</think>\nHello!", "GO a</think>Hello!", "<thinking>Hello!"] do
       assert {:generated, %{text: "public", model_output: ^text}} = interpret.(text)
@@ -165,9 +183,28 @@ defmodule Spectre.Flow.NavigationTest do
       assert {:error, :incomplete_reasoning} = interpret.(text), text
     end
 
-    for text <- ["<think>GO a</think>", "GO a</think> \n"] do
+    for text <- ["", "  \n", "<think>GO a</think>", "GO a</think> \n"] do
       assert {:error, :missing_answer} = interpret.(text), text
     end
+  end
+
+  test "public projections preserve redactions and must contain an answer" do
+    result = %{text: "  ", model_output: "hello", planning: false, proposals: []}
+    assert {:error, :missing_answer} = Decoder.interpret({:generated, result}, EchoDecoder, false)
+
+    assert {:navigate, :leave} =
+             Decoder.interpret(
+               {:generated, %{result | model_output: "<al>GO a</al>"}},
+               EchoDecoder,
+               false
+             )
+
+    assert {:generated, %{text: "redacted"}} =
+             Decoder.interpret(
+               {:generated, %{result | text: "private</think>redacted"}},
+               EchoDecoder,
+               false
+             )
   end
 
   test "navigation generation rejects planning, public previews and mixed output" do

@@ -21,9 +21,15 @@ defmodule Spectre.Server.GAM do
   """
   alias ExGAM, as: GAM
   alias ExGAM.{Candidate, Presentation, Scope}
+  alias ExGAM.Canonical.Value
   alias ExGAM.Domain.Sequencer
   alias ExGAM.Facade.Proposal
   alias ExGAM.Mind.Turn
+  alias Spectre.Server.Catalog
+  alias Spectre.Server.GAM.Invocation
+  alias Spectre.Server.GAM.Lifecycle
+  alias Spectre.Server.GAM.Managed.Balance
+  alias Spectre.Server.GAM.Managed.Idempotency
   alias Spectre.Server.Store.Port, as: Store
 
   @type result_reference :: %{
@@ -48,7 +54,7 @@ defmodule Spectre.Server.GAM do
     with {:ok, config} <- config(opts),
          true <- lifecycle_configured?(config),
          {:ok, scope} <- scope(config, context) do
-      Spectre.Server.GAM.Lifecycle.record(scope, event, observation_options(config))
+      Lifecycle.record(scope, event, observation_options(config))
     else
       false -> {:error, :lifecycle_not_configured}
       {:error, _} = error -> error
@@ -64,10 +70,10 @@ defmodule Spectre.Server.GAM do
          {:ok, config} <- config(opts),
          {:ok, binding} <- binding(config, operation),
          :ok <-
-           Spectre.Server.Catalog.validate(operation, context.proposal_metadata, binding, context),
+           Catalog.validate(operation, context.proposal_metadata, binding, context),
          {:ok, scope} <- scope(config, context),
          {:ok, invocation_refs} <-
-           Spectre.Server.GAM.Invocation.record(
+           Invocation.record(
              scope,
              context,
              operation,
@@ -171,12 +177,12 @@ defmodule Spectre.Server.GAM do
   end
 
   defp claim_operation(config, %{managed: _, managed_operation: _} = context, args),
-    do: Spectre.Server.GAM.Managed.Idempotency.claim(config, context, args)
+    do: Idempotency.claim(config, context, args)
 
   defp claim_operation(_, _, _), do: :ok
 
   defp check_availability(scope, candidate, %{managed: _}),
-    do: Spectre.Server.GAM.Managed.Balance.preflight(scope, candidate)
+    do: Balance.preflight(scope, candidate)
 
   defp check_availability(_, _, _), do: :ok
 
@@ -361,7 +367,7 @@ defmodule Spectre.Server.GAM do
   @spec result_key(term()) :: {:ok, String.t()} | {:error, term()}
   def result_key(result) do
     with {:ok, reference} <- result_reference(result),
-         do: {:ok, "gam-result:" <> ExGAM.Canonical.Value.digest!(reference)}
+         do: {:ok, "gam-result:" <> Value.digest!(reference)}
   end
 
   @doc "Resolves references through the host's authenticated Scope without executing an effect."

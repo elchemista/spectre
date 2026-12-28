@@ -6,6 +6,7 @@ defmodule Spectre.Doctor do
   alias Spectre.Action.Schema, as: ActionSchema
   alias Spectre.Action.Spec, as: ActionSpec
   alias Spectre.ActionConfig
+  alias Spectre.Agent.Compiler
   alias Spectre.Definition
   alias Spectre.Doctor.Report
   alias Spectre.EffectConfig
@@ -305,7 +306,7 @@ defmodule Spectre.Doctor do
   end
 
   defp legacy_checks(definition) do
-    case Spectre.Agent.Compiler.unsupported(definition) do
+    case Compiler.unsupported(definition) do
       [] ->
         []
 

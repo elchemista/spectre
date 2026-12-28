@@ -8,6 +8,7 @@ defmodule Spectre.Server.Registry do
   the user's authentication or permission to act for the Subject.
   """
   alias Spectre.AgentRef
+  alias Spectre.Server.Ref
   alias Spectre.Subject
 
   @type key :: {String.t(), String.t()}
@@ -47,7 +48,7 @@ defmodule Spectre.Server.Registry do
   def register_identity(opts) do
     case {opts[:subject], opts[:name]} do
       {subject, {:via, Registry, {registry, key}}} when not is_nil(subject) ->
-        ref = Spectre.Server.Ref.new(Keyword.fetch!(opts, :agent), subject, opts)
+        ref = Ref.new(Keyword.fetch!(opts, :agent), subject, opts)
         Registry.update_value(registry, key, fn _ -> ref end)
 
       _ ->
@@ -80,7 +81,7 @@ defmodule Spectre.Server.Registry do
   def ensure_started(supervisor, agent, subject, opts \\ []) do
     registry = Keyword.get(opts, :server_registry, __MODULE__)
     subject = Subject.new(subject)
-    ref = Spectre.Server.Ref.new(agent, subject, opts).agent_ref
+    ref = Ref.new(agent, subject, opts).agent_ref
     name = via(ref, subject, registry)
 
     case Keyword.get(opts, :name, name) do

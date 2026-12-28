@@ -18,7 +18,11 @@ constraint and opening existing stores.
   removed before decoding and cannot request a move.
 - Give the last explicit selection, a route or a move, the routing preference.
   Entering a suspended topic resumes it. Leaving skips topics hidden from the
-  current input. See [Routing](docs/ROUTING.md).
+  current input. Match the selected branch by path, retain the catalog on
+  reset and keep the menu consistent at stack capacity. See [Routing](docs/ROUTING.md).
+- Suppress nested reasoning and discard text before unmatched closing tags
+  in final replies. Reject empty navigation replies and moves assembled
+  across a reasoning block.
 - Return `{:error, :invalid_stream_open}` when an adapter returns a malformed
   stream handle, preventing a failed open from being treated as a response.
 

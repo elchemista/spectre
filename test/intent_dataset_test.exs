@@ -33,7 +33,9 @@ end
 defmodule Spectre.IntentDatasetTest do
   use ExUnit.Case, async: false
 
+  alias Spectre.Classifier.Trainer
   alias Spectre.IntentDataset
+  alias Spectre.Training.Dataset
 
   @agent Spectre.IntentDatasetTest.Agent
 
@@ -254,7 +256,7 @@ defmodule Spectre.IntentDatasetTest do
       ])
     )
 
-    assert {:ok, rows} = Spectre.Training.Dataset.from_agent(@agent, source: source)
+    assert {:ok, rows} = Dataset.from_agent(@agent, source: source)
     # Preserve the existing training artifact label codec.
     assert Enum.sort(Enum.map(rows, & &1.label)) == ["ACCOUNT", "PRICING"]
     dataset = Path.join(dir, "dataset.json")
@@ -262,7 +264,7 @@ defmodule Spectre.IntentDatasetTest do
     artifact = Path.join(dir, "artifacts")
 
     assert {:ok, %{examples: 2, dimensions: 2}} =
-             Spectre.Classifier.Trainer.train(dataset, artifact,
+             Trainer.train(dataset, artifact,
                embedding_adapter: Spectre.IntentDatasetTest.Embedding,
                test_pid: self()
              )

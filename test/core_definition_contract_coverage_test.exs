@@ -22,6 +22,7 @@ end
 defmodule SpectreCoreDefinitionContractCoverageTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Definition
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Canonical.Lowerer
@@ -30,7 +31,6 @@ defmodule SpectreCoreDefinitionContractCoverageTest do
   alias Spectre.Execution.Program
   alias Spectre.Extension.Mount, as: ExtensionMount
   alias Spectre.Prompt.Operation
-  alias Spectre.Activity.Definition, as: ActivityDefinition
 
   alias SpectreCoreDefinitionContractCoverageTest.Agent
 

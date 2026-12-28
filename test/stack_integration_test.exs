@@ -4,10 +4,11 @@ defmodule Spectre.Stack.IntegrationTest do
   alias Spectre.Inference
   alias Spectre.Inference.Selector
   alias Spectre.Integration
+  alias Spectre.Prompt.Plan
   alias Spectre.Server
   alias Spectre.Server.{Command, Tool}
   alias Spectre.Stack
-  alias Spectre.Stack.{Definition, Installation, Tools}
+  alias Spectre.Stack.{Binding, Definition, Installation, Tools}
 
   defmodule Select do
     @behaviour Selector
@@ -327,7 +328,7 @@ defmodule Spectre.Stack.IntegrationTest do
     assert Stack.service(LibraryAgent, Selector) == {Select, source: :documents}
     assert Stack.service(SelectedAgent, Selector) == {Select, source: :other}
 
-    assert {:ok, plan} = Spectre.Prompt.Plan.compose("Select a model", [], [])
+    assert {:ok, plan} = Plan.compose("Select a model", [], [])
     ctx = %Spectre.Context{agent: LibraryAgent, opts: []}
     request = Inference.Request.new(purpose: :response_generation, plan: plan)
 
@@ -362,11 +363,11 @@ defmodule Spectre.Stack.IntegrationTest do
     assert message =~ "duplicate operation :existing"
 
     assert_raise ArgumentError, ~r/multiple Stack providers/, fn ->
-      Spectre.Stack.Binding.compile_services!([stack: ProviderStack], [])
+      Binding.compile_services!([stack: ProviderStack], [])
     end
 
     assert_raise ArgumentError, ~r/unknown Stack provider/, fn ->
-      Spectre.Stack.Binding.compile_services!(
+      Binding.compile_services!(
         [stack: ProviderStack, services: %{Selector => :missing}],
         []
       )
@@ -375,7 +376,6 @@ defmodule Spectre.Stack.IntegrationTest do
 
   test "legacy inference selectors share the typed service selection slot" do
     alias Spectre.Extension.Mount
-    alias Spectre.Stack.Binding
 
     existing = Mount.new(LegacySelect, as: :library)
 

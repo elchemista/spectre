@@ -8,6 +8,9 @@ end
 defmodule Spectre.ServerPromptTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Server.ServiceContext
+  alias Spectre.Server.Services
+
   defp agent do
     module = Module.concat(__MODULE__, "Agent#{System.unique_integer([:positive])}")
 
@@ -44,7 +47,7 @@ defmodule Spectre.ServerPromptTest do
     }
 
     assert {:generated, %{text: "generated answer", proposals: []}} =
-             Spectre.Server.Services.generate(request, context, test_pid: self())
+             Services.generate(request, context, test_pid: self())
 
     assert_receive {:server_model_prompt, prompt}
     assert prompt =~ "server-specific prompt"
@@ -126,7 +129,7 @@ defmodule Spectre.ServerPromptTest do
       options: [prompt_root: server_root, runtime_scope: {:activity_mount, :billing}]
     }
 
-    provider_ctx = Spectre.Server.ServiceContext.build(context, context.input, [], %{})
+    provider_ctx = ServiceContext.build(context, context.input, [], %{})
 
     assert {:ok, "server prompt"} =
              Spectre.Prompt.render_asset(agent, :answer, provider_ctx, provider_ctx.opts)

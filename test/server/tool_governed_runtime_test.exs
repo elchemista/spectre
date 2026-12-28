@@ -6,12 +6,12 @@ defmodule Spectre.Server.ToolGovernedRuntimeTest do
   alias ExGAM, as: GAM
   alias ExGAM.{Candidate, Consent, Domain, Presentation, Scope}
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   # Low-level bridge protocol fixture; public managed integration has separate tests.
-  alias Spectre.Server.Store.Disk
   alias Spectre.Server.{Checkpoint, Command, Tool}
+  alias Spectre.Server.Store.Disk
 
   defmodule Mind do
     use GAM.Mind, ref: "mind:tool-runtime"

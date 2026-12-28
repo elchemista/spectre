@@ -38,11 +38,11 @@ end
 defmodule SpectreRuntimeActivityDefinitionTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias Spectre.Definition
   alias Spectre.Definition.Canonical
   alias Spectre.Definition.Component
   alias Spectre.Operation.Registry
-  alias Spectre.Activity.Definition, as: ActivityDefinition
   alias SpectreRuntimeActivityDefinitionTest.Agent
   alias SpectreRuntimeActivityDefinitionTest.CompiledActivity
 

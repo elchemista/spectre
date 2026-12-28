@@ -3,10 +3,10 @@ defmodule Spectre.Definition.Validator do
   Compile-time validation for Agent definitions and mounted Activities.
   """
 
+  alias Spectre.Activity.Mount
   alias Spectre.Definition
   alias Spectre.Prompt.Operation
   alias Spectre.Router.Adapter.Compiler, as: RouterAdapterCompiler
-  alias Spectre.Activity.Mount
   alias Spectre.Stack.Definition, as: StackDefinition
   alias Spectre.Stack.Ref
 

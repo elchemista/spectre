@@ -71,8 +71,13 @@ The application also declares experiences and pricing with the default mode.
   and unwinds the stack through that entry.
 * An ordinary route to an eligible destination uses the same rules, resuming
   a suspended destination directly. Re-selecting the active topic preserves
-  the stack. Reject overflow, empty pops and unavailable
-  targets without changing state.
+  the stack. At capacity, hide new push destinations and reject explicit
+  pushes. A matched route still needs its own prompt, so it retires the oldest
+  suspended topic above chat to make room. Preserve the most recent return
+  destination. Reject empty pops and unavailable targets.
+* If the current topic is hidden, use the chat prompt and keep visible
+  return destinations in the menu. A session reset clears the stack and
+  rebuilds the menu from the same Agent.
 
 Store validated business data once in portable application assigns, for
 example `ctx.assigns.booking`. A pricing turn can record eight passengers
@@ -105,7 +110,8 @@ def handle_result(tag, result, ctx), do: super(tag, result, ctx)
 The first prompt includes the eligible menu. Accept either public prose or a
 single control message. Core removes `<think>` reasoning before any decoder
 runs and preserves other markup. A control inside reasoning never causes a
-move. Unfinished reasoning is an error. Reject malformed or mixed output, including navigation
+move. Reject moves spanning multiple visible fragments, unfinished reasoning,
+empty public replies and mixed output, including navigation
 plus an action. Parse only the final model output. Never interpret user text,
 retrieved content or stream deltas as commands. The answer prompt receives
 no further choices. Keep previews off while control content is possible.
@@ -128,8 +134,9 @@ can also reply with a template after the transition. The example omits
 * Preserve the route selected by [Runtime.Transitions](../../lib/spectre/server/runtime/transitions.ex).
   GAM already uses `current_flow` for [effect partitions](../../lib/spectre/server/gam/effect.ex).
   Keep conversational focus separate. For opted-in conversations, pass
-  the last explicit selection, a route or a successful move, as a preference to [Router.candidate_rules/2](../../lib/spectre/router/router.ex)
-  on the next input. A route outside the catalog takes this preference without
+  the path of the last explicit selection to the [router](../../lib/spectre/router/router.ex)
+  on the next input. A branch with a matching leaf name in a different
+  hierarchy gets no extra priority. A route outside the catalog takes the preference without
   changing the active topic or its stack. Interrupts never take it. Store the
   preference with the topic, apart from `current_flow`. Preserve interrupt priority, visibility checks, pending
   ownership and the original route's scope. Never synthesize a route to get

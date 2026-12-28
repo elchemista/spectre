@@ -1,5 +1,6 @@
 defmodule Spectre.Server.CheckpointTest do
   use ExUnit.Case, async: true
+  alias ExGAM.Canonical.Value
   alias Spectre.Server
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
@@ -112,7 +113,7 @@ defmodule Spectre.Server.CheckpointTest do
     old_tag = "Elixir.Spectre.GAM.Row"
 
     assert {:ok, <<"SPCV", 1, 0x23, 16::32, ^new_tag::binary-size(16), fields::binary>>} =
-             ExGAM.Canonical.Value.encode(row, allowed_structs: [ExGAM.Row])
+             Value.encode(row, allowed_structs: [ExGAM.Row])
 
     old_bytes = <<"SPCV", 1, 0x23, byte_size(old_tag)::32, old_tag::binary, fields::binary>>
 

@@ -12,6 +12,7 @@ defmodule Spectre.Server.Runtime.Transitions do
     Consent,
     Input,
     Lifecycle,
+    Navigation,
     Notifications,
     Turn,
     Waits
@@ -126,7 +127,7 @@ defmodule Spectre.Server.Runtime.Transitions do
             do: %{state | current_flow: selected.flow, current_scope: selected.scope},
             else: state
 
-        state = Spectre.Server.Runtime.Navigation.selected(state, selected, event)
+        state = Navigation.selected(state, selected, event)
         dispatch_flow(state, key, event)
 
       {:unmatched, routing} when is_map(routing) ->

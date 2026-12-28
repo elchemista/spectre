@@ -236,6 +236,8 @@ end
 defmodule SpectreCoverageFloorTest.BoundStack do
   @moduledoc false
 
+  alias Spectre.Stack.Definition
+
   def __spectre_stack_definition__ do
     SpectreCoverageFloorTest.StackFixture.bound_definition(__MODULE__)
   end
@@ -243,7 +245,7 @@ defmodule SpectreCoverageFloorTest.BoundStack do
   def __spectre_stack_manifest__ do
     __MODULE__
     |> SpectreCoverageFloorTest.StackFixture.bound_definition()
-    |> Spectre.Stack.Definition.manifest()
+    |> Definition.manifest()
   end
 end
 
@@ -374,6 +376,7 @@ defmodule SpectreCoverageFloorTest do
 
   alias Spectre.Effect
   alias Spectre.Extension.Mount
+  alias Spectre.Router.SemanticCache.Learned.Online
   alias Spectre.Stack.Binding
   alias Spectre.Stack.Contract.V1
   alias Spectre.Stack.Definition, as: StackDefinition
@@ -395,7 +398,7 @@ defmodule SpectreCoverageFloorTest do
         Application.put_env(:spectre, :classifier, previous_classifier)
       end
 
-      Spectre.Router.SemanticCache.Learned.Online.clear_rows(SpectreCoverageFloorTest.BasicAgent)
+      Online.clear_rows(SpectreCoverageFloorTest.BasicAgent)
     end)
 
     :ok
@@ -794,8 +797,6 @@ defmodule SpectreCoverageFloorTest do
   end
 
   test "online semantic rows support default and unlimited capacity" do
-    alias Spectre.Router.SemanticCache.Learned.Online
-
     row = %{
       agent: SpectreCoverageFloorTest.BasicAgent,
       id: "default-row",

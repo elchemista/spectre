@@ -6,9 +6,10 @@ defmodule Spectre.ServerGAMTest do
   use ExUnit.Case, async: false
   alias ExGAM, as: GAM
   alias ExGAM.{Candidate, Consent, Domain, Presentation, Scope}
+  alias ExGAM.Domain.Sequencer
   alias ExGAM.Mind.Turn
-  alias Spectre.Test.GAM.{Fixture, Runtime}
   alias Spectre.Server.GAM, as: Bridge
+  alias Spectre.Test.GAM.{Fixture, Runtime}
 
   defmodule Mind do
     use ExGAM.Mind, ref: "mind:server-bridge-test"
@@ -101,11 +102,11 @@ defmodule Spectre.ServerGAMTest do
   end
 
   defmodule HoldConfirmedBridge do
-    defdelegate propose(operation, args, context, opts), to: Spectre.Server.GAM
-    defdelegate recover_command(id, context, opts), to: Spectre.Server.GAM
+    defdelegate propose(operation, args, context, opts), to: Bridge
+    defdelegate recover_command(id, context, opts), to: Bridge
 
     def confirm(pending, input, context, opts) do
-      result = Spectre.Server.GAM.confirm(pending, input, context, opts)
+      result = Bridge.confirm(pending, input, context, opts)
       recipient = :ets.lookup_element(Spectre.ServerGAMTest.FixtureRegistry, "observer", 2)
       send(recipient, {:confirmed_before_continuation, self()})
 
@@ -116,8 +117,8 @@ defmodule Spectre.ServerGAMTest do
   end
 
   defmodule FailingResumeBridge do
-    defdelegate propose(operation, args, context, opts), to: Spectre.Server.GAM
-    defdelegate confirm(pending, input, context, opts), to: Spectre.Server.GAM
+    defdelegate propose(operation, args, context, opts), to: Bridge
+    defdelegate confirm(pending, input, context, opts), to: Bridge
     def resume(_pending, _input, _context, _opts), do: {:error, :presentation_failed}
   end
 
@@ -344,7 +345,7 @@ defmodule Spectre.ServerGAMTest do
     proposition =
       Presentation.approval_proposition(pending.presentation.ref, pending.show.primary.act.ref)
 
-    projection = ExGAM.Domain.Sequencer.projection(c.fixture.server)
+    projection = Sequencer.projection(c.fixture.server)
 
     [rejection] =
       projection.evidence |> Map.values() |> Enum.filter(&(&1.proposition == proposition))
@@ -517,7 +518,7 @@ defmodule Spectre.ServerGAMTest do
 
     opts = [bridge_config: config]
     {:pending, pending} = Bridge.propose(:refund, %{amount: 500}, c.context, opts)
-    before = ExGAM.Domain.Sequencer.projection(c.fixture.server)
+    before = Sequencer.projection(c.fixture.server)
 
     task =
       Task.async(fn -> Bridge.confirm(pending, %Spectre.Input{text: "yes"}, c.context, opts) end)
@@ -526,7 +527,7 @@ defmodule Spectre.ServerGAMTest do
     Process.sleep(max(pending.expires_at - System.system_time(:millisecond) + 1, 1))
     send(worker, :release)
     assert {:error, :consent_expired} = Task.await(task)
-    assert ExGAM.Domain.Sequencer.projection(c.fixture.server) == before
+    assert Sequencer.projection(c.fixture.server) == before
     refute_receive {:effect, "refund.issue"}, 50
   end
 

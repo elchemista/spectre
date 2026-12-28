@@ -5,7 +5,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
 
   # Component fixtures start Runtime directly: they exercise OTP/checkpoint
   # behavior independently of the public Server automatic GAM bootstrap.
-  alias Spectre.Server.{Checkpoint, Command}
+  alias Spectre.Server.{Checkpoint, Command, Runtime, Tool}
   alias Spectre.Server.Store.Disk
 
   defmodule Adapter do
@@ -210,9 +210,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
     refute_receive {:invoked, _, _, _, _}
 
     assert {:error, _} =
-             Spectre.Server.Runtime.start_link(
-               options(c, init_arg: {self(), {:submit, :ok, [bad: true]}})
-             )
+             Runtime.start_link(options(c, init_arg: {self(), {:submit, :ok, [bad: true]}}))
   end
 
   test "unknown operations, invalid prepared data and adapter exceptions become typed results",
@@ -318,7 +316,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
     forged = %{state | outbox: Map.put(state.outbox, id, %{entry | command: command})}
 
     assert_raise ArgumentError, ~r/tool_contract_mismatch/, fn ->
-      Spectre.Server.Tool.validate_persisted!(forged)
+      Tool.validate_persisted!(forged)
     end
   end
 
@@ -406,7 +404,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
 
   test "mismatched runtime Stack fails startup and direct reserved metadata is rejected", c do
     Process.flag(:trap_exit, true)
-    assert {:error, _} = Spectre.Server.Runtime.start_link(options(c, agent: OtherAgent))
+    assert {:error, _} = Runtime.start_link(options(c, agent: OtherAgent))
 
     assert {:error, :reserved_tool_options} =
              Command.validate(%Command{
@@ -425,7 +423,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
   test "code changes reject nonportable assigns before adopting them", c do
     server = start_server(c)
     :ok = :sys.suspend(server)
-    assert {:error, _} = :sys.change_code(server, Spectre.Server.Runtime, :old, :bad_assign)
+    assert {:error, _} = :sys.change_code(server, Runtime, :old, :bad_assign)
     :ok = :sys.resume(server)
     refute Map.has_key?(Server.status(server).assigns, :bad)
   end
@@ -457,10 +455,10 @@ defmodule Spectre.Server.ToolRuntimeTest do
       GenServer.stop(server)
       rewrite_old_tool_origin(c, id)
 
-      assert {:error, _} = Spectre.Server.Runtime.start_link(options(c, checkpoint_version: 2))
+      assert {:error, _} = Runtime.start_link(options(c, checkpoint_version: 2))
 
       assert {:error, _} =
-               Spectre.Server.Runtime.start_link(
+               Runtime.start_link(
                  options(c,
                    checkpoint_version: 2,
                    checkpoint_migrator: {__MODULE__, :tamper_migration}
@@ -501,11 +499,11 @@ defmodule Spectre.Server.ToolRuntimeTest do
       )
 
     fresh = %{state | opts: opts} |> Checkpoint.refresh_fingerprint()
-    loaded = fresh |> Checkpoint.load() |> Spectre.Server.Tool.validate_persisted!()
+    loaded = fresh |> Checkpoint.load() |> Tool.validate_persisted!()
     assert Map.delete(loaded.outbox[id], :tool_contract_changed) == original.outbox[id]
     assert loaded.outbox[id].tool_contract_changed
 
-    assert Spectre.Server.Tool.validate_persisted!(%{loaded | tool_bindings: %{}}).outbox ==
+    assert Tool.validate_persisted!(%{loaded | tool_bindings: %{}}).outbox ==
              loaded.outbox
 
     saved = Checkpoint.save(loaded)
@@ -514,7 +512,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
     restored =
       %{saved | opts: Keyword.delete(opts, :checkpoint_migrator)}
       |> Checkpoint.load()
-      |> Spectre.Server.Tool.validate_persisted!()
+      |> Tool.validate_persisted!()
 
     assert restored.outbox == loaded.outbox
     refute Map.has_key?(restored, :checkpoint_migrated)
@@ -544,7 +542,7 @@ defmodule Spectre.Server.ToolRuntimeTest do
   end
 
   defp start_server(context, extra \\ []) do
-    start_supervised!({Spectre.Server.Runtime, options(context, extra)},
+    start_supervised!({Runtime, options(context, extra)},
       id: make_ref(),
       restart: :temporary
     )

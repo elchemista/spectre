@@ -1,6 +1,7 @@
 defmodule Spectre.Server.PlanningBoundariesTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Action.Spec
   alias Spectre.Server.{Catalog, Context, Plan, PublicProjection}
 
   defmodule Projection do
@@ -11,7 +12,7 @@ defmodule Spectre.Server.PlanningBoundariesTest do
   end
 
   defmodule LocalActions do
-    def __spectre_actions__, do: [Spectre.Action.Spec.new(name: :price, via: :local)]
+    def __spectre_actions__, do: [Spec.new(name: :price, via: :local)]
     def price(_), do: raise("catalog validation must not execute an action")
   end
 
@@ -109,7 +110,7 @@ defmodule Spectre.Server.PlanningBoundariesTest do
     assert {:error, :proposal_provider_unavailable} =
              Catalog.validate({:missing_provider, :price}, metadata, %{}, context)
 
-    schema = Spectre.Action.Spec.new(name: :price, via: :local).schema_hash
+    schema = Spec.new(name: :price, via: :local).schema_hash
     local = %{context | options: [actions: LocalActions]}
     assert :ok = Catalog.validate(:price, %{metadata | schema_hash: schema}, %{}, local)
 

@@ -1,6 +1,7 @@
 defmodule Spectre.Prompt.ReceiptTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Canonical.Value
   alias Spectre.Prompt.{Fragment, Receipt}
 
   setup do
@@ -15,7 +16,7 @@ defmodule Spectre.Prompt.ReceiptTest do
         trust: :data
       })
 
-    definition = "sha256:" <> Spectre.Canonical.Value.digest!(%{id: :support})
+    definition = "sha256:" <> Value.digest!(%{id: :support})
     {:ok, receipt} = Receipt.new(fragment, "parcel ready", definition, %{tracking: "private-id"})
     %{receipt: receipt, fragment: fragment, definition: definition}
   end

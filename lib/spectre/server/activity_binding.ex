@@ -2,7 +2,7 @@ defmodule Spectre.Server.ActivityBinding do
   @moduledoc false
 
   alias Spectre.Integration
-  alias Spectre.Server.{Activities, Command, GAM.Managed, Runtime}
+  alias Spectre.Server.{Activities, ActivityMounts, Command, GAM.Managed, Runtime}
   alias Spectre.Stack.Definition
 
   @spec owner(map(), :existing | :start) :: {:ok, {pid(), reference()} | nil} | {:error, term()}
@@ -38,7 +38,7 @@ defmodule Spectre.Server.ActivityBinding do
   def start(state, type, args, opts) do
     if opts[:mounted] do
       {:mount, key} = type
-      Spectre.Server.ActivityMounts.restart(state, key, opts[:retry_of])
+      ActivityMounts.restart(state, key, opts[:retry_of])
     else
       start_registered(state, type, args, opts)
     end

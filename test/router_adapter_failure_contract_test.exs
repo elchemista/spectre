@@ -88,6 +88,7 @@ end
 defmodule SpectreRouterAdapterFailureContractTest do
   use ExUnit.Case, async: false
 
+  alias Spectre.Activity.Mount
   alias Spectre.Definition
   alias Spectre.Router.Adapter
   alias Spectre.Router.Adapter.Compiler
@@ -99,7 +100,6 @@ defmodule SpectreRouterAdapterFailureContractTest do
   alias Spectre.Router.Context, as: RouterContext
   alias Spectre.Router.RecentChat
   alias Spectre.Rule
-  alias Spectre.Activity.Mount
 
   @provider SpectreRouterAdapterFailureContractTest.Provider
   @descriptor_probe SpectreRouterAdapterFailureContractTest.DescriptorProbe

@@ -267,6 +267,7 @@ defmodule SpectreInferenceStreamContractTest do
 
   alias Spectre.Inference.ProviderEvent
   alias Spectre.Inference.StreamAdapter
+  alias Spectre.Inference.StreamAdapter.Conformance
   @adapter SpectreInferenceStreamContractTest.PullAdapter
   test "stream adapters fail closed when push transport has no upstream bound" do
     assert {:error, {:streaming_unsupported, :unbounded_push_transport}} =
@@ -296,7 +297,7 @@ defmodule SpectreInferenceStreamContractTest do
               events: 5,
               terminal: :completed
             }} =
-             Spectre.Inference.StreamAdapter.Conformance.run(
+             Conformance.run(
                @adapter,
                descriptor,
                messages,

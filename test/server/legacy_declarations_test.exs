@@ -1,6 +1,8 @@
 defmodule Spectre.Server.LegacyDeclarationsTest do
   use ExUnit.Case, async: true
 
+  alias Spectre.Server.Runtime.Bootstrap
+
   defmodule App do
     use Spectre.Server
   end
@@ -11,7 +13,7 @@ defmodule Spectre.Server.LegacyDeclarationsTest do
 
   test "late binding distinguishes a declared shutdown from the identical default" do
     assert_raise ArgumentError, ~r/unsupported AgentServer.*shutdown/, fn ->
-      Spectre.Server.Runtime.Bootstrap.initial_state(agent: ExplicitShutdown, server: App)
+      Bootstrap.initial_state(agent: ExplicitShutdown, server: App)
     end
   end
 
@@ -52,7 +54,7 @@ defmodule Spectre.Server.LegacyDeclarationsTest do
 
   test "late binding cannot turn a metadata-only protection into a live Server" do
     assert_raise ArgumentError, ~r/unsupported AgentServer.*protect/, fn ->
-      Spectre.Server.Runtime.Bootstrap.initial_state(agent: OldAgent, server: App)
+      Bootstrap.initial_state(agent: OldAgent, server: App)
     end
 
     assert {:ok, report} = Spectre.Doctor.run(agent: OldAgent)

@@ -17,6 +17,7 @@ defmodule Spectre.Prompt.Plan do
 
   alias Spectre.Prompt.Fragment
   alias Spectre.Prompt.Operation
+  alias Spectre.Run.Value
 
   @targets [:instructions, :context, :task]
   @legacy_context_open ~s(<spectre-context trust="data">)
@@ -126,7 +127,7 @@ defmodule Spectre.Prompt.Plan do
   def append_context_data(%__MODULE__{} = plan, content, opts \\ [])
       when is_binary(content) and is_list(opts) do
     fragment = %Fragment{
-      id: Keyword.get(opts, :id, Spectre.Run.Value.token("prompt-data", content)),
+      id: Keyword.get(opts, :id, Value.token("prompt-data", content)),
       content: content,
       scope: Keyword.get(opts, :scope, :inference_control),
       target: :context,

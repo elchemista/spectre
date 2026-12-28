@@ -3,6 +3,7 @@ defmodule Spectre.Server.Runtime.Diagnostics do
 
   # Combines local and mounted diagnostics and handles unavailable sources.
   alias Spectre.Server.{ActivityMounts, Runtime}
+  alias Spectre.Server.Diagnostics, as: ServerDiagnostics
   alias Spectre.Server.Runtime.Workers
 
   @spec managed_call_safe(map(), atom(), list()) :: term()
@@ -50,10 +51,10 @@ defmodule Spectre.Server.Runtime.Diagnostics do
 
   @spec diagnostic_local(map(), term(), keyword()) :: {:ok, map()} | {:error, term()}
   defp diagnostic_local(state, :operational, opts),
-    do: Spectre.Server.Diagnostics.read(state, opts)
+    do: ServerDiagnostics.read(state, opts)
 
   defp diagnostic_local(state, {:trace, interaction}, opts),
-    do: Spectre.Server.Diagnostics.read_trace(state, interaction, opts)
+    do: ServerDiagnostics.read_trace(state, interaction, opts)
 
   defp diagnostic_local(_, _, _), do: {:error, :invalid_diagnostic_query}
 

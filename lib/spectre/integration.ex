@@ -13,6 +13,7 @@ defmodule Spectre.Integration do
   """
 
   alias Spectre.Flow.Port
+  alias Spectre.Server.Checkpoint
   alias Spectre.Stack.{Tools, Value}
 
   defstruct version: 1, services: %{}, tools: %{}, activities: %{}, flows: %{}
@@ -222,7 +223,7 @@ defmodule Spectre.Integration do
   end
 
   defp path(options) do
-    max_bytes = Keyword.get(options, :max_bytes, Spectre.Server.Checkpoint.max_bytes())
+    max_bytes = Keyword.get(options, :max_bytes, Checkpoint.max_bytes())
 
     case Keyword.fetch(options, :governed) do
       :error ->

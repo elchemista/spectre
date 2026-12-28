@@ -6,16 +6,19 @@ defmodule Spectre.Inference do
   selector and immutable profiles through `Spectre.Extension`.
   """
 
-  alias Spectre.Inference.Profile
   alias Spectre.Inference.Descriptor
   alias Spectre.Inference.FrozenSelection
   alias Spectre.Inference.Prepared
+  alias Spectre.Inference.Profile
   alias Spectre.Inference.Request
   alias Spectre.Inference.Response
   alias Spectre.Inference.Selection
   alias Spectre.Inference.Selector.Default
   alias Spectre.Inference.StreamAdapter
+  alias Spectre.Inference.Usage
   alias Spectre.Reply.Sanitizer.Runtime, as: SanitizerRuntime
+  alias Spectre.Run.Value
+  alias Spectre.Server.InferenceBudget
 
   @doc false
   @spec prepare(module(), Request.t(), Spectre.Context.t()) ::
@@ -199,7 +202,7 @@ defmodule Spectre.Inference do
   @spec complete(module(), Request.t(), Spectre.Context.t()) ::
           {:ok, Response.t()} | {:error, term()}
   def complete(agent, %Request{} = request, %Spectre.Context{} = ctx) when is_atom(agent) do
-    Spectre.Server.InferenceBudget.run(fn -> complete_request(agent, request, ctx) end)
+    InferenceBudget.run(fn -> complete_request(agent, request, ctx) end)
   end
 
   @doc false
@@ -208,7 +211,7 @@ defmodule Spectre.Inference do
     emit_selection(selection, request, opts)
     started = System.monotonic_time()
 
-    case Spectre.Server.InferenceBudget.run(transport) do
+    case InferenceBudget.run(transport) do
       {:ok, response} ->
         response = normalize_response(response, selection, elapsed_ms(started))
         emit_stop(response, request, opts, :ok)
@@ -296,7 +299,7 @@ defmodule Spectre.Inference do
   end
 
   defp recoverable_binding?(model) do
-    not is_function(model) and match?(:ok, Spectre.Run.Value.validate(model))
+    not is_function(model) and match?(:ok, Value.validate(model))
   end
 
   defp reply_class(reply) when is_tuple(reply), do: elem(reply, 0)
@@ -747,7 +750,7 @@ defmodule Spectre.Inference do
   end
 
   defp usage_measurements(response) do
-    usage = Spectre.Inference.Usage.new(response.usage)
+    usage = Usage.new(response.usage)
 
     for key <- [:input_tokens, :output_tokens, :total_tokens, :cost],
         Map.has_key?(response.usage, key) or Map.has_key?(response.usage, Atom.to_string(key)),

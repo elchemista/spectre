@@ -1,6 +1,7 @@
 defmodule Spectre.Server.ManagedGateTest do
   use ExUnit.Case, async: true
   alias Spectre.Server.GAM.Managed.Gate
+  alias Spectre.Server.GAM.Managed.Ingress
 
   setup do
     owner = self()
@@ -39,7 +40,7 @@ defmodule Spectre.Server.ManagedGateTest do
     }
 
     assert {:error, :consent_transport_proof_required} =
-             Spectre.Server.GAM.Managed.Ingress.observe(
+             Ingress.observe(
                %{},
                envelope,
                System.system_time(:millisecond),

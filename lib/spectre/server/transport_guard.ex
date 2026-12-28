@@ -1,6 +1,8 @@
 defmodule Spectre.Server.TransportGuard do
   @moduledoc false
 
+  alias Spectre.Server.Runtime
+
   def start(adapter, transport, context, generation) do
     caller = self()
     token = make_ref()
@@ -79,7 +81,7 @@ defmodule Spectre.Server.TransportGuard do
 
   defp finish_transport(adapter, transport, context, generation, status) do
     if is_pid(context[:consumer]) do
-      Spectre.Server.Runtime.notify_service(
+      Runtime.notify_service(
         context,
         {:preview_end, context.interaction, generation, status}
       )
