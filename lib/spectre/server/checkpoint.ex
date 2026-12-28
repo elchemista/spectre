@@ -190,7 +190,7 @@ defmodule Spectre.Server.Checkpoint do
           Map.get(projection, :inference_usage, Spectre.Server.InferenceBudget.empty())
         ),
       chat_summary: Map.get(projection, :chat_summary),
-      navigation: projection[:navigation] || state[:navigation],
+      navigation: Spectre.Server.Runtime.Navigation.restored(projection, state[:navigation]),
       dead_letters: Map.get(projection, :dead_letters, %{}),
       operations: Map.get(projection, :operations, %{}),
       external_submissions: Map.get(projection, :external_submissions, %{}),

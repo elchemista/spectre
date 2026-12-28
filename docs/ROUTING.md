@@ -337,7 +337,11 @@ tools or change permissions. A change of topic never invokes a route handler.
 Implement `c:Spectre.Flow.Navigation.Decoder.decode/1` for the format the model
 emits. Return `:reply` for prose, `{:navigate, move}` for one complete control
 or `{:error, reason}` for malformed or mixed output. The worker calls the
-decoder on consolidated `model_output`. A public reply follows the usual
+decoder on consolidated `model_output` after removing `<think>` reasoning.
+A control that appears only in reasoning is never decoded. Other markup such as
+`<al>` reaches the decoder unchanged. An unfinished reasoning block returns
+`{:error, :incomplete_reasoning}`. Reasoning without an answer returns
+`{:error, :missing_answer}`. A public reply follows the usual
 cleaned `text` path. Previews are disabled. Keep `planning: false` and use
 the normal proposal path for actions in a separate step. A custom generation
 service must return `{:generated, %{text: text, model_output: raw,
@@ -345,19 +349,23 @@ planning: false, proposals: []}}` or an error and honor `preview: :off`.
 
 | Move passed to `navigate/3` | Result |
 | --- | --- |
-| `{:enter, "booking"}` | Replace the topic, retaining the chat base. A destination with `mode: :push` suspends the current topic. |
-| `:leave` | Return to the top suspended topic. |
-| `{:resume, "booking"}` | Return to a suspended booking, dropping intervening topics. |
+| `{:enter, "booking"}` | Replace the topic, retaining the chat base. A destination with `mode: :push` suspends the current topic. If booking is already suspended, resume it. If it is active, keep the stack. |
+| `:leave` | Return to the nearest suspended topic available for this input, dropping hidden levels above it. Chat is always available. |
+| `{:resume, "booking"}` | Return to a suspended booking, dropping intervening topics. Return `{:error, :flow_not_suspended}` otherwise. |
 
 A Server can also call `navigate/3` directly with declared atoms. Use it alone
 in a callback for the current input. The default continuation tag is
 `:navigate`. The runtime rechecks eligibility and rejects unavailable targets,
-duplicate pushes, empty pops, stacks beyond eight suspended topics and moves
+empty pops, stacks beyond eight suspended topics and moves
 during a foreground wait. Errors arrive as `{:error, reason}`. A second move
 in the same interaction returns `{:error, :navigation_limit}`.
 
-The active topic influences the next router preference. Interrupts retain
-priority. Ordinary routes into navigable topics also update the stack.
+The last explicit selection sets the next router preference, whether it was an
+ordinary route or a successful move. Interrupts retain priority and leave the
+preference unchanged. Ordinary routes into navigable topics also update the
+stack. A route into any other flow, such as `account`, takes the preference but
+keeps the active topic and its stack. The next move or route into a topic takes
+it back.
 The route, effect partition and any pending approvals retain their own
 identities. Inspect `Spectre.Server.status(pid).navigation` for the active and
 suspended topics. A checkpoint restores them together with application assigns.

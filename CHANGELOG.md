@@ -14,7 +14,11 @@ constraint and opening existing stores.
 - Pass a decoder to `generate/3` to expose eligible topics to the response
   model and receive a validated command shape from consolidated output.
   Previews are disabled for these generations. Only `navigate/3` applies
-  the move, at most once per interaction. See [Routing](docs/ROUTING.md).
+  the move, at most once per interaction. Reasoning in `<think>` blocks is
+  removed before decoding and cannot request a move.
+- Give the last explicit selection, a route or a move, the routing preference.
+  Entering a suspended topic resumes it. Leaving skips topics hidden from the
+  current input. See [Routing](docs/ROUTING.md).
 - Return `{:error, :invalid_stream_open}` when an adapter returns a malformed
   stream handle, preventing a failed open from being treated as a response.
 

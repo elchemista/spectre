@@ -7,7 +7,8 @@ For 0.4.1 Agents, see the [mount API changes and checkpoint error table](MIGRATI
 Conversational navigation is opt-in. The `navigation:` option on a flow or
 generation is now reserved for this feature. Agents without a catalog omit
 navigation from checkpoints. An older projection without a navigation field
-starts at chat when navigation is enabled. Changing a compiled Agent or
+starts at chat when navigation is enabled and keeps its last route as the
+routing preference. Changing a compiled Agent or
 Server still requires the usual [checkpoint migration](AGENT_SERVER.md#checkpoints-and-reconciliation).
 Update or remove saved topics in the migrator when removing destinations.
 

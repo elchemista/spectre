@@ -20,10 +20,21 @@ defmodule Spectre.Flow.NavigationTest do
     assert {:ok, ^full} = Navigation.transition(full, {:enter, "h"}, @catalog)
     assert {:error, :flow_stack_full} = Navigation.transition(full, {:enter, "i"}, @catalog)
 
-    assert {:error, :flow_already_suspended} =
+    assert {:ok, %{active: :a, suspended: [:chat]}} =
              Navigation.transition(full, {:enter, "a"}, @catalog)
 
-    assert {:error, :unavailable_flow} = Navigation.transition(full, :leave, [])
+    assert {:error, :flow_not_suspended} =
+             Navigation.transition(full, {:resume, "i"}, @catalog)
+
+    assert {:error, :unavailable_flow} = Navigation.transition(full, {:enter, "a"}, [])
+
+    # Leaving skips hidden levels and always reaches chat.
+    visible = Enum.reject(@catalog, &(&1.name in [:f, :g]))
+
+    assert {:ok, %{active: :e, suspended: [:chat, :a, :b, :c, :d]}} =
+             Navigation.transition(full, :leave, visible)
+
+    assert {:ok, %{active: :chat, suspended: []}} = Navigation.transition(full, :leave, [])
 
     assert {:ok, %{active: :b, suspended: [:chat, :a]}} =
              Navigation.transition(full, {:resume, "b"}, @catalog)
@@ -41,6 +52,10 @@ defmodule Spectre.Flow.NavigationTest do
           false,
           %{},
           %{base | attempted: 42},
+          %{base | preferred: :account},
+          %{base | preferred: {nil, :agent}},
+          %{base | preferred: {:account, :unknown}},
+          Map.delete(base, :preferred),
           %{base | active: :a},
           %{base | suspended: [:chat]},
           %{base | active: :unknown, suspended: [:chat]},
@@ -114,6 +129,45 @@ defmodule Spectre.Flow.NavigationTest do
   defmodule InvalidDecoder do
     def decode("invalid"), do: {:navigate, {:enter, 1}}
     def decode(_), do: {:navigate, :leave, :action}
+  end
+
+  defmodule EchoDecoder do
+    def decode("GO " <> id), do: {:navigate, {:enter, id}}
+    def decode("<al>GO " <> _), do: {:navigate, :leave}
+    def decode(text), do: if(text =~ "GO", do: {:error, :mixed}, else: :reply)
+  end
+
+  test "reasoning is removed before decoding and can never request a move" do
+    interpret = fn text ->
+      result = %{text: "public", model_output: text, planning: false, proposals: []}
+      Decoder.interpret({:generated, result}, EchoDecoder, false)
+    end
+
+    for text <- [
+          "GO a",
+          "<think>maybe GO b</think>GO a",
+          "<THINK type=\"x\">GO b</THINK >\n\nGO a\n",
+          "GO a<think>done</think>",
+          "<think>x<think>GO b</think>GO c</think>GO a",
+          "template opened it, GO b</think>\nGO a"
+        ] do
+      assert {:navigate, {:enter, "a"}} = interpret.(text), text
+    end
+
+    assert {:navigate, :leave} = interpret.("<think>x</think><al>GO a</al>")
+    assert {:error, :mixed} = interpret.("<think>x</think>Sure, GO a")
+
+    for text <- ["<think>GO a</think>\nHello!", "GO a</think>Hello!", "<thinking>Hello!"] do
+      assert {:generated, %{text: "public", model_output: ^text}} = interpret.(text)
+    end
+
+    for text <- ["<think>GO a", "Hello <think>GO a", "<think", "<think>a<think>b</think>GO a"] do
+      assert {:error, :incomplete_reasoning} = interpret.(text), text
+    end
+
+    for text <- ["<think>GO a</think>", "GO a</think> \n"] do
+      assert {:error, :missing_answer} = interpret.(text), text
+    end
   end
 
   test "navigation generation rejects planning, public previews and mixed output" do

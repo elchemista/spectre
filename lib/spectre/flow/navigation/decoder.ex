@@ -5,11 +5,16 @@ defmodule Spectre.Flow.Navigation.Decoder do
   action proposals and malformed requests. Return `:reply` only for public
   prose. The Server retains the provider's cleaned text for a public reply.
 
+  The runtime removes `<think>` reasoning before calling the decoder. Other
+  markup, including `<al>`, is preserved. An unfinished reasoning block or a
+  response without an answer is an error and never reaches the decoder.
+
   A decoded move is delivered to `handle_result/3`. The application can
   reject it or call `Spectre.Server.navigate/3` for runtime validation.
   """
 
   alias Spectre.Flow.Navigation
+  alias Spectre.Reply.Sanitizer
 
   @callback decode(String.t()) :: :reply | {:navigate, Navigation.move()} | {:error, atom()}
 
@@ -20,12 +25,9 @@ defmodule Spectre.Flow.Navigation.Decoder do
         limited?
       )
       when is_binary(text) and is_binary(public) do
-    case decoder.decode(text) do
-      :reply -> result
-      {:navigate, _} when limited? -> {:error, :navigation_limit}
-      {:navigate, move} -> normalize_move(move)
-      {:error, reason} when is_atom(reason) -> {:error, reason}
-      _ -> {:error, :invalid_navigation_output}
+    case Sanitizer.strip_reasoning(text) do
+      {:ok, answer} -> decode(answer, result, decoder, limited?)
+      {:error, _} = error -> error
     end
   catch
     _, _ -> {:error, :navigation_decoder_failed}
@@ -33,6 +35,16 @@ defmodule Spectre.Flow.Navigation.Decoder do
 
   def interpret({:error, _} = error, _, _), do: error
   def interpret(_, _, _), do: {:error, :invalid_navigation_output}
+
+  defp decode(answer, result, decoder, limited?) do
+    case decoder.decode(answer) do
+      :reply -> result
+      {:navigate, _} when limited? -> {:error, :navigation_limit}
+      {:navigate, move} -> normalize_move(move)
+      {:error, reason} when is_atom(reason) -> {:error, reason}
+      _ -> {:error, :invalid_navigation_output}
+    end
+  end
 
   defp normalize_move(move) do
     case Navigation.normalize(move) do

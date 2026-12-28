@@ -5,6 +5,10 @@ defmodule Spectre.Flow.Navigation do
   Topics normally replace one another. A destination with `mode: :push`
   suspends the previous topic. Chat is the base of the stack.
 
+  Entering a suspended topic resumes it. `:resume` accepts only suspended
+  topics. `:leave` returns to the nearest suspended topic that is available
+  for the current input and drops the levels above it.
+
   Read `ctx.navigation` in a Server callback and use `Spectre.Server.navigate/3`
   to request a transition. The runtime keeps the stack and dispatch provenance
   separate. Navigation never selects a handler or executes an action.
@@ -37,26 +41,36 @@ defmodule Spectre.Flow.Navigation do
 
   @doc false
   def initial([]), do: nil
-  def initial(_catalog), do: %{active: :chat, suspended: [], attempted: nil}
+  def initial(_catalog), do: %{active: :chat, suspended: [], attempted: nil, preferred: nil}
 
   @doc false
   def validate_snapshot(nil, _catalog), do: :ok
 
   def validate_snapshot(
-        %{active: active, suspended: stack, attempted: id} = value,
+        %{active: active, suspended: stack, attempted: id, preferred: preferred} = value,
         [_ | _] = catalog
       )
-      when map_size(value) == 3 and is_list(stack) and (is_nil(id) or is_binary(id)) do
+      when map_size(value) == 4 and is_list(stack) and (is_nil(id) or is_binary(id)) do
     path = stack ++ [active]
     names = [:chat | Enum.map(catalog, & &1.name)]
 
     if length(stack) <= @max_depth and hd(path) == :chat and
-         path == Enum.uniq(path) and Enum.all?(path, &(&1 in names)),
+         path == Enum.uniq(path) and Enum.all?(path, &(&1 in names)) and
+         valid_preference?(preferred),
        do: :ok,
        else: {:error, :invalid_navigation_checkpoint}
   end
 
   def validate_snapshot(_, _), do: {:error, :invalid_navigation_checkpoint}
+
+  # An ordinary route outside the topic catalog takes routing priority until
+  # the next explicit selection. `nil` gives priority to the active topic.
+  defp valid_preference?(nil), do: true
+
+  defp valid_preference?({flow, scope}) when is_atom(flow) and not is_nil(flow),
+    do: scope == :agent or match?({:activity_mount, _}, scope)
+
+  defp valid_preference?(_), do: false
 
   @doc false
   def visible(catalog, nil), do: catalog
@@ -100,8 +114,11 @@ defmodule Spectre.Flow.Navigation do
   @doc false
   def transition(%{suspended: []}, :leave, _visible), do: {:error, :empty_flow_stack}
 
-  def transition(state, :leave, visible),
-    do: transition(state, {:resume, Atom.to_string(List.last(state.suspended))}, visible)
+  # Skip topics hidden from this input. The menu does not show them either.
+  def transition(state, :leave, visible) do
+    names = [:chat | Enum.map(visible, & &1.name)]
+    resume(state, state.suspended |> Enum.reverse() |> Enum.find(:chat, &(&1 in names)))
+  end
 
   def transition(state, {:resume, "chat"}, _visible), do: resume(state, :chat)
 
@@ -118,25 +135,25 @@ defmodule Spectre.Flow.Navigation do
   defp resume(state, name) do
     case Enum.split_while(state.suspended, &(&1 != name)) do
       {_, []} -> {:error, :flow_not_suspended}
-      {remaining, _} -> {:ok, %{state | active: name, suspended: remaining}}
+      {remaining, _} -> {:ok, %{state | active: name, suspended: remaining, preferred: nil}}
     end
   end
 
-  defp enter(%{active: name} = state, %{name: name}), do: {:ok, state}
+  defp enter(%{active: name} = state, %{name: name}), do: {:ok, %{state | preferred: nil}}
 
   defp enter(state, entry) do
     push? = state.active == :chat or entry.mode == :push
 
     cond do
       entry.name in state.suspended ->
-        {:error, :flow_already_suspended}
+        resume(state, entry.name)
 
       push? and length(state.suspended) >= @max_depth ->
         {:error, :flow_stack_full}
 
       true ->
         stack = if push?, do: state.suspended ++ [state.active], else: state.suspended
-        {:ok, %{state | active: entry.name, suspended: stack}}
+        {:ok, %{state | active: entry.name, suspended: stack, preferred: nil}}
     end
   end
 end

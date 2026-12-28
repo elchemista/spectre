@@ -74,6 +74,50 @@ defmodule Spectre.Reply.Sanitizer do
     |> Runtime.sanitize(opts)
   end
 
+  @reasoning_tag ~r/<(\/?)think(?:\s[^>]*)?(?:>|\z)/i
+
+  # Isolates the answer for control decoders. Unlike `sanitize/2`, it keeps
+  # control markup and treats unbalanced reasoning conservatively: text before
+  # an orphan closing tag is reasoning whose opening tag the provider omitted.
+  @doc false
+  @spec strip_reasoning(String.t()) ::
+          {:ok, String.t()} | {:error, :incomplete_reasoning | :missing_answer}
+  def strip_reasoning(text) when is_binary(text) do
+    case Regex.scan(@reasoning_tag, text, return: :index) do
+      [] -> {:ok, text}
+      tags -> strip_reasoning(tags, text, 0, 0, [])
+    end
+  end
+
+  defp strip_reasoning([], text, from, 0, kept) do
+    rest = binary_part(text, from, byte_size(text) - from)
+
+    case [kept, rest] |> IO.iodata_to_binary() |> String.trim() do
+      "" -> {:error, :missing_answer}
+      answer -> {:ok, answer}
+    end
+  end
+
+  defp strip_reasoning([], _text, _from, _depth, _kept), do: {:error, :incomplete_reasoning}
+
+  defp strip_reasoning([[{start, size}, {_, slash}] | rest], text, from, depth, kept) do
+    next = start + size
+
+    case {slash, depth} do
+      {0, 0} ->
+        strip_reasoning(rest, text, next, 1, [kept, binary_part(text, from, start - from)])
+
+      {0, depth} ->
+        strip_reasoning(rest, text, next, depth + 1, kept)
+
+      {1, 0} ->
+        strip_reasoning(rest, text, next, 0, [])
+
+      {1, depth} ->
+        strip_reasoning(rest, text, next, depth - 1, kept)
+    end
+  end
+
   defp sanitize_core(text, opts) do
     if Keyword.get(opts, :sanitize_reply, true) do
       @stripped_blocks

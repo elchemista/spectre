@@ -19,35 +19,48 @@ defmodule Spectre.Server.Runtime.Navigation do
   defp visible(state, event),
     do: Navigation.visible(catalog(state.agent), if(event, do: event.input))
 
+  # Older checkpoints have no topic. Keep their last route as the preference.
+  def restored(%{navigation: %{} = saved}, _initial), do: saved
+
+  def restored(%{current_flow: flow, current_scope: scope}, %{} = initial)
+      when not is_nil(flow),
+      do: %{initial | preferred: {flow, scope}}
+
+  def restored(_, initial), do: initial
+
   # A route can change the topic. A topic request cannot manufacture a route.
+  # Interrupts leave both the topic and the routing preference untouched.
   def selected(
-        %{navigation: topic} = state,
-        %{scope: :agent, flow: name, rule: %{flow_path: [name]}} = route,
+        %{navigation: %{} = topic} = state,
+        %{flow: name, scope: scope, rule: %{global?: false}} = route,
         event
       )
-      when not is_nil(topic) and is_atom(name) and name not in [nil, :chat] and
-             name != topic.active do
-    op = if name in topic.suspended, do: :resume, else: :enter
-
-    with nil <- Port.owner(route),
-         {:ok, next} <-
-           Navigation.transition(topic, {op, Atom.to_string(name)}, visible(state, event)) do
-      %{state | navigation: next}
-    else
-      _ -> state
+      when is_atom(name) and not is_nil(name) do
+    case routed_topic(state, topic, route, event) do
+      {:ok, next} -> %{state | navigation: next}
+      _ -> %{state | navigation: %{topic | preferred: {name, scope}}}
     end
   end
 
   def selected(state, _, _), do: state
 
-  def preference(%{navigation: %{active: :chat}} = state, _) do
-    # Leaving a routed topic clears its priority, but preserves ordinary
-    # routing behavior for unrelated flows that did not opt in.
-    if state.current_scope == :agent and
-         Enum.any?(catalog(state.agent), &(&1.name == state.current_flow)),
-       do: {nil, nil},
-       else: {state.current_flow, state.current_scope}
+  defp routed_topic(
+         state,
+         topic,
+         %{flow: name, scope: :agent, rule: %{flow_path: [name]}} = route,
+         event
+       )
+       when name != :chat do
+    if is_nil(Port.owner(route)),
+      do: Navigation.transition(topic, {:enter, Atom.to_string(name)}, visible(state, event))
   end
+
+  defp routed_topic(_, _, _, _), do: nil
+
+  # The last explicit selection wins, whether it was a route or a move.
+  def preference(%{navigation: %{preferred: {flow, scope}}}, _event), do: {flow, scope}
+
+  def preference(%{navigation: %{active: :chat}}, _event), do: {nil, nil}
 
   def preference(%{navigation: %{active: name}} = state, event) do
     if Enum.any?(visible(state, event), &(&1.name == name)), do: {name, :agent}, else: {nil, nil}

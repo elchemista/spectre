@@ -63,11 +63,15 @@ The application also declares experiences and pricing with the default mode.
 * `{:enter, "booking"}` replaces the current topic by default. Keep the chat
   base on first entry. A destination declared with `mode: :push` suspends
   the current topic. The application decides which topics are interruptions.
-* `:leave` pops the most recent topic. `{:resume, "booking"}` requires that
-  booking be suspended and unwinds the stack through that entry.
+* Entering a suspended topic resumes it. The menu offers suspended topics as
+  destinations, so rejecting them would penalize a valid choice.
+* `:leave` returns to the nearest suspended topic visible for the current
+  input, dropping hidden levels above it. Chat is always visible.
+  `{:resume, "booking"}` stays strict. It requires that booking be suspended
+  and unwinds the stack through that entry.
 * An ordinary route to an eligible destination uses the same rules, resuming
   a suspended destination directly. Re-selecting the active topic preserves
-  the stack. Reject duplicate pushes, overflow, empty pops and unavailable
+  the stack. Reject overflow, empty pops and unavailable
   targets without changing state.
 
 Store validated business data once in portable application assigns, for
@@ -99,7 +103,9 @@ def handle_result(tag, result, ctx), do: super(tag, result, ctx)
 ```
 
 The first prompt includes the eligible menu. Accept either public prose or a
-single control message. Reject malformed or mixed output, including navigation
+single control message. Core removes `<think>` reasoning before any decoder
+runs and preserves other markup. A control inside reasoning never causes a
+move. Unfinished reasoning is an error. Reject malformed or mixed output, including navigation
 plus an action. Parse only the final model output. Never interpret user text,
 retrieved content or stream deltas as commands. The answer prompt receives
 no further choices. Keep previews off while control content is possible.
@@ -122,8 +128,10 @@ can also reply with a template after the transition. The example omits
 * Preserve the route selected by [Runtime.Transitions](../../lib/spectre/server/runtime/transitions.ex).
   GAM already uses `current_flow` for [effect partitions](../../lib/spectre/server/gam/effect.ex).
   Keep conversational focus separate. For opted-in conversations, pass
-  the active local flow as a preference to [Router.candidate_rules/2](../../lib/spectre/router/router.ex)
-  on the next input. Preserve interrupt priority, visibility checks, pending
+  the last explicit selection, a route or a successful move, as a preference to [Router.candidate_rules/2](../../lib/spectre/router/router.ex)
+  on the next input. A route outside the catalog takes this preference without
+  changing the active topic or its stack. Interrupts never take it. Store the
+  preference with the topic, apart from `current_flow`. Preserve interrupt priority, visibility checks, pending
   ownership and the original route's scope. Never synthesize a route to get
   a different prompt or effect binding.
 * The optional `Spectre.Kinetic.Navigation` decoder in `spectre_kinetic`
