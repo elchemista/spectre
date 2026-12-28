@@ -411,6 +411,28 @@ def handle_result(:entry, {:error, {:entry_denied, :rejected}}, ctx),
 def handle_result(tag, result, ctx), do: super(tag, result, ctx)
 ```
 
+### Resume after an interrupt
+
+Suppose the user is in `booking`, asks for `refund` and then asks for help
+before deciding. Declare a free interrupt alongside the Agent's flows.
+
+```elixir
+interrupt :help, regex: ~r/^help$/, entry_policy: :free
+```
+
+The Server suspends the refund request and runs the help handler. Any
+effect proposed by that handler runs in the interrupt's own context.
+To return to the request, call `resume_pending(ctx, pending.id)` and
+[present the fresh request](MANAGED_GAM.md#present-consent-through-the-trusted-consumer).
+Only the new presentation reference can approve entry. The refund handler
+receives the original `"refund"` input.
+
+Repeated interrupts preserve the original flow and scope for the entry
+check, with or without `navigation:`. If the user instead switches from
+`booking` to `information` before approving, the old entry returns
+`{:error, {:entry_denied, :stale_entry}}`. Asking for help again cannot
+hide that change. [Failed presentations and retries](PENDING_LIFECYCLE.md#resuming-an-entry-request).
+
 The permit records authorization to enter. It makes no claim about the result
 of the handler. Changes to the set of governed entry modes affect durable
 Domain authority. See [compatibility](COMPATIBILITY.md#moving-from-053)

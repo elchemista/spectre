@@ -11,6 +11,11 @@ the authority fingerprint of a persistent Domain. Plan an explicit migration
 before changing that set. Existing free Agents keep their operation set.
 The routes task adds `--tree` and a JSON `entry_policy` field.
 
+When an interrupt runs on an Agent with governed entry, the checkpoint can
+also retain the preceding flow and scope in `interrupted_route`. Older
+checkpoints without this optional field use the saved current flow and
+scope. If these no longer match a suspended request, start a new request.
+
 Conversational navigation is opt-in. The `navigation:` option on a flow or
 generation is now reserved for this feature. Agents without a catalog omit
 navigation from checkpoints. An older projection without a navigation field

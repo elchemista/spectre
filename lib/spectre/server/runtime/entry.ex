@@ -73,9 +73,19 @@ defmodule Spectre.Server.Runtime.Entry do
     |> Commands.enqueue([command], event, %{explicit_on_result: explicit})
   end
 
+  # GAM must see the interrupt's own flow and scope while it runs. For
+  # entry checks, keep the last ordinary selection across repeated interrupts.
+  def track_source(%{entry_policies: %{modes: []}} = state, _route), do: state
+
+  def track_source(state, %{flow: nil, rule: %{global?: true}}),
+    do: Map.put_new(state, :interrupted_route, {state.current_flow, state.current_scope})
+
+  def track_source(state, _route), do: Map.delete(state, :interrupted_route)
+
   defp source(state) do
+    {flow, scope} = state[:interrupted_route] || {state.current_flow, state.current_scope}
     topic = if state.navigation, do: Map.take(state.navigation, [:active, :suspended, :preferred])
-    %{flow: state.current_flow, scope: state.current_scope, topic: topic}
+    %{flow: flow, scope: scope, topic: topic}
   end
 
   def context(context, %{entry_request: %{"policy" => mode}}, {:spectre, :entry, mode}) do
@@ -84,6 +94,12 @@ defmodule Spectre.Server.Runtime.Entry do
   end
 
   def context(context, _, _), do: context
+
+  # A failed refresh belongs to the caller of resume/explain. An OTP
+  # callback can request a refresh without an active input interaction.
+  def complete(state, %{kind: kind} = worker, _pending, {:error, reason})
+      when kind in [:resume_pending, :explain_pending],
+      do: denied(state, worker.tag, reason, worker.event)
 
   def complete(state, worker, pending, result) do
     origin = if pending, do: pending.origin, else: worker.event
@@ -155,7 +171,7 @@ defmodule Spectre.Server.Runtime.Entry do
 
   defp denied(state, tag, reason, event) do
     # In particular, never dispatch even a result callback to a denied Flow Port.
-    event = if tag == :entry, do: %{event | routing: %{}}, else: event
+    event = if tag == :entry and not is_nil(event), do: %{event | routing: %{}}, else: event
     Callbacks.conversation(state, :handle_result, [tag, {:error, {:entry_denied, reason}}], event)
   end
 end

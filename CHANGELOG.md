@@ -13,6 +13,9 @@ constraint and opening existing stores.
   before dispatch or navigation. See [entry policies](docs/ROUTING.md#entry-policies).
 - Inspect inherited policies with `mix spectre.routes MyApp.Agent --tree`
   or read the new `entry_policy` field with `--json`.
+- Preserve the source of a suspended entry across interrupts and restarts.
+  Failed attempts to resume or explain an entry report `{:entry_denied, reason}`.
+  See [resuming an entry request](docs/PENDING_LIFECYCLE.md#resuming-an-entry-request).
 - Finish synchronously handled mounted routes so the next input can run.
 - Opt local Agent flows into conversational navigation. A Server can enter,
   suspend and resume topics while keeping the original route and GAM scope.

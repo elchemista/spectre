@@ -196,6 +196,7 @@ defmodule Spectre.Server.Checkpoint do
         current: projection.current,
         queue: :queue.from_list(projection.queue)
     }
+    |> optional(:interrupted_route, projection[:interrupted_route], nil)
     |> Map.merge(%{
       inference_usage:
         InferenceBudget.validate!(Map.get(projection, :inference_usage, InferenceBudget.empty())),
@@ -507,6 +508,7 @@ defmodule Spectre.Server.Checkpoint do
       queue: Enum.map(:queue.to_list(state.queue), &project_event/1)
     }
     |> optional(:navigation, state[:navigation], nil)
+    |> optional(:interrupted_route, state[:interrupted_route], nil)
     |> optional(:chat_summary, Map.get(state, :chat_summary), nil)
     |> optional(
       :inference_usage,

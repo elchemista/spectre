@@ -117,6 +117,9 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     def handle_flow({:test, :protected}, input, ctx),
       do: propose(ctx, :deliver, %{body: input.text}, on_result: :sent)
 
+    def handle_flow({nil, :help}, input, ctx),
+      do: propose(ctx, :deliver, %{body: input.text}, on_result: :sent)
+
     def handle_pending(%{kind: :consent} = pending, %{text: "procedi pure"}, ctx),
       do: confirm_pending(ctx, pending.id)
 
@@ -172,8 +175,10 @@ defmodule Spectre.Server.ManagedRuntimeTest do
 
   defmodule EntryAgent do
     use Spectre.Agent, stack: Stack, server: App
+    interrupt(:help, regex: ~r/^help$/)
 
     flow :test, entry_policy: :confirm do
+      on(:send, regex: ~r/^ordinary$/, entry_policy: :free)
       on(:protected, regex: ~r/^send$/, protected: true)
     end
   end
@@ -253,15 +258,32 @@ defmodule Spectre.Server.ManagedRuntimeTest do
     material["presentation_ref"]
   end
 
+  defp start_entry_agent do
+    start_supervised!(
+      {Server,
+       agent: EntryAgent,
+       consumer: self(),
+       identity: %{subject: "entry"},
+       gam: [operations: %{deliver: []}]}
+    )
+  end
+
+  test "GAM executes an interrupt's own effect outside the interrupted flow" do
+    server = start_entry_agent()
+    assert {:ok, _} = Server.input(server, "ordinary")
+    assert_receive {:effect, %{body: "ordinary"}, %{current_flow: :test}}, 5_000
+    assert {:ok, _} = Server.input(server, "send")
+    entry = presentation()
+    assert :ok = Server.presented(server, entry)
+    assert_receive {Server, ^server, {:pending, _, _}}, 5_000
+
+    assert {:ok, _} = Server.input(server, "help")
+    assert_receive {:effect, %{body: "help"}, %{current_flow: nil}}, 5_000
+    assert [%{status: :suspended}] = Server.status(server).pending
+  end
+
   test "entry approval never confirms an effect proposed by its handler" do
-    server =
-      start_supervised!(
-        {Server,
-         agent: EntryAgent,
-         consumer: self(),
-         identity: %{subject: "entry"},
-         gam: [operations: %{deliver: []}]}
-      )
+    server = start_entry_agent()
 
     assert {:ok, _} = Server.input(server, "send")
     entry = presentation()

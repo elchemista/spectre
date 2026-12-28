@@ -35,12 +35,15 @@ defmodule Spectre.Server.EntryPolicyTest do
     end
 
     def handle_result(:chat, {:navigate, move}, ctx), do: navigate(ctx, move)
+    def handle_result(:pending_lifecycle, _, ctx), do: no_response(ctx)
 
     def handle_result(:entry, {:governed_unknown, _}, ctx),
       do: respond(ctx, inspect(ctx.routing[:route_key]))
 
-    def handle_result(tag, result, ctx),
-      do: respond(ctx, inspect({tag, result, ctx.input && ctx.input.text, ctx.navigation.active}))
+    def handle_result(tag, result, ctx) do
+      topic = ctx.navigation && ctx.navigation.active
+      respond(ctx, inspect({tag, result, ctx.input && ctx.input.text, topic}))
+    end
   end
 
   defmodule Agent do
@@ -70,6 +73,24 @@ defmodule Spectre.Server.EntryPolicyTest do
 
     flow :payments, navigation: [description: "Payments", prompt: :payments, mode: :push] do
       on(:checkout, regex: ~r/^pay$/)
+      on(:refund, regex: ~r/^refund$/)
+    end
+  end
+
+  defmodule WithoutNavigation do
+    use Spectre.Agent, server: App
+    router(strategies: [:regex], log_decisions: false)
+    interrupt(:help, regex: ~r/^help$/)
+
+    flow :information do
+      on(:prices, regex: ~r/^prices$/)
+    end
+
+    flow :booking do
+      on(:availability, regex: ~r/^book$/)
+    end
+
+    flow :payments, entry_policy: :confirm do
       on(:refund, regex: ~r/^refund$/)
     end
   end
@@ -189,6 +210,72 @@ defmodule Spectre.Server.EntryPolicyTest do
     refute_receive {Server, ^pid, {:response, _, _, _}}
   end
 
+  defp interrupt_request(pid, text, destination) do
+    ref = present(pid, input(pid, text), destination)
+    assert response(pid, input(pid, "help")) =~ ":help"
+    assert [%{status: :suspended}] = Server.status(pid).pending
+    ref
+  end
+
+  defp approve_resumed(pid, old_ref, destination) do
+    send(pid, :resume_first)
+    fresh = present(pid, nil, destination)
+    refute fresh == old_ref
+    assert {:error, _} = Server.decide(pid, nil, old_ref, :confirm)
+    assert {:ok, id} = Server.decide(pid, nil, fresh, :confirm)
+    response(pid, id)
+  end
+
+  for agent <- [Agent, WithoutNavigation], from <- [:chat, :booking] do
+    test "resume a refund from #{from} after help with #{inspect(agent)}" do
+      pid = start(unquote(agent))
+
+      if unquote(from) == :booking,
+        do: assert(response(pid, input(pid, "book")) =~ ":availability")
+
+      ref = interrupt_request(pid, "refund", "refund")
+      assert approve_resumed(pid, ref, "refund") =~ ~s({{:payments, :refund}, "refund",)
+      assert Server.status(pid).pending == []
+    end
+  end
+
+  test "a second interrupt preserves the suspended navigation request" do
+    pid = start()
+    assert response(pid, input(pid, "book")) =~ ":availability"
+    ref = interrupt_request(pid, "enter", "payments")
+    assert response(pid, input(pid, "help")) =~ ":help"
+    assert approve_resumed(pid, ref, "payments") =~ "{:moved, {:navigated, :payments}"
+    assert Server.status(pid).navigation == %{active: :payments, suspended: [:chat, :booking]}
+  end
+
+  test "a later interrupt cannot hide a real flow change from the entry check" do
+    pid = start(WithoutNavigation)
+    assert response(pid, input(pid, "book")) =~ ":availability"
+    ref = interrupt_request(pid, "refund", "refund")
+    assert response(pid, input(pid, "prices")) =~ ":prices"
+    assert response(pid, input(pid, "help")) =~ ":help"
+    assert approve_resumed(pid, ref, "refund") =~ "{:entry_denied, :stale_entry}"
+  end
+
+  test "a failed re-presentation reports entry denial and keeps the request suspended" do
+    pid = start()
+    ref = interrupt_request(pid, "refund", "refund")
+    assert {:ok, _} = Spectre.GAM.revoke(pid)
+    send(pid, :resume_first)
+    assert response(pid, nil) =~ "{:entry, {:error, {:entry_denied, :presentation_not_shown}}"
+    assert [%{status: :suspended}] = Server.status(pid).pending
+    assert {:error, _} = Server.decide(pid, nil, ref, :confirm)
+  end
+
+  test "a failed explanation uses the navigation tag and keeps the original topic" do
+    pid = start()
+    present(pid, input(pid, "enter"), "payments")
+    assert {:ok, _} = Spectre.GAM.revoke(pid)
+    reply = response(pid, input(pid, "explain"))
+    assert reply =~ "{:moved, {:error, {:entry_denied, :presentation_not_shown}}"
+    assert Server.status(pid).navigation.active == :chat
+  end
+
   test "route overrides can reject without changing topic or executing the handler" do
     pid = start()
     ref = present(pid, input(pid, "cancel booking"), "cancellation")
@@ -263,9 +350,19 @@ defmodule Spectre.Server.EntryPolicyTest do
   end
 
   @tag :tmp_dir
-  test "a disk restart requires a fresh presentation and keeps the original routing context", %{
-    tmp_dir: dir
-  } do
+  test "a disk restart requires a fresh presentation for a foreground entry", %{tmp_dir: dir} do
+    verify_restart(dir, fn pid -> present(pid, input(pid, "pay"), "checkout") end)
+  end
+
+  @tag :tmp_dir
+  test "a disk restart after help preserves the source of the suspended entry", %{tmp_dir: dir} do
+    verify_restart(dir, fn pid ->
+      assert response(pid, input(pid, "book")) =~ ":availability"
+      interrupt_request(pid, "pay", "checkout")
+    end)
+  end
+
+  defp verify_restart(dir, request) do
     opts = [
       agent: Agent,
       consumer: self(),
@@ -274,17 +371,15 @@ defmodule Spectre.Server.EntryPolicyTest do
     ]
 
     {:ok, first} = Server.start_link(opts)
-    ref = present(first, input(first, "pay"), "checkout")
+    ref = request.(first)
     :ok = GenServer.stop(first, :normal, 35_000)
     {:ok, second} = Server.start_link(opts)
     on_exit(fn -> Spectre.Test.Processes.stop(second) end)
     assert [%{status: :suspended}] = Server.status(second).pending
     assert {:error, _} = Server.decide(second, nil, ref, :confirm)
-    send(second, :resume_first)
-    fresh = present(second, nil, "checkout")
-    refute fresh == ref
-    assert {:ok, decision} = Server.decide(second, nil, fresh, :confirm)
-    assert response(second, decision) == ~s({{:payments, :checkout}, "pay", :payments})
+
+    assert approve_resumed(second, ref, "checkout") ==
+             ~s({{:payments, :checkout}, "pay", :payments})
   end
 
   test "invalid or repeated policies are rejected during compilation" do

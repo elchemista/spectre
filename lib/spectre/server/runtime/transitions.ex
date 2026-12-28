@@ -223,7 +223,15 @@ defmodule Spectre.Server.Runtime.Transitions do
     origin = if pending, do: pending.origin, else: event
 
     if match?(%{entry_request: _}, origin) and
-         worker.kind in [:propose, :confirm_pending, :reject_pending, :delivery, :consent_expiry] do
+         worker.kind in [
+           :propose,
+           :confirm_pending,
+           :reject_pending,
+           :resume_pending,
+           :explain_pending,
+           :delivery,
+           :consent_expiry
+         ] do
       Entry.complete(state, worker, pending, result)
     else
       Callbacks.conversation(state, :handle_result, [tag, result], event)
@@ -235,9 +243,12 @@ defmodule Spectre.Server.Runtime.Transitions do
     selected = Map.get(event.routing, :route)
 
     state =
-      if selected,
-        do: %{state | current_flow: selected.flow, current_scope: selected.scope},
-        else: state
+      if selected do
+        state = Entry.track_source(state, selected)
+        %{state | current_flow: selected.flow, current_scope: selected.scope}
+      else
+        state
+      end
 
     state = Navigation.selected(state, selected, event)
     dispatch_flow(state, key, event)
